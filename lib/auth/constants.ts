@@ -15,4 +15,5 @@ export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 
-export const PUBLIC_PATHS = ["/login"] as const;
+/** Pages anyone can open: sign-in, and customers' receipt links (/r/<random token>). */
+export const PUBLIC_PATHS = ["/login", "/r"] as const;

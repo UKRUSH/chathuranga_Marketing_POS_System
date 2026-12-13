@@ -24,11 +24,17 @@ export function LineItemsEditor({
   mode,
   initial = [],
   showCost = true,
+  search = searchInventoryProducts,
+  findByCode = findInventoryProduct,
 }: {
   formId: string;
-  mode: "receipt" | "adjustment";
+  /** "load": quantity to take out of the warehouse, checked against free stock. */
+  mode: "receipt" | "adjustment" | "load";
   initial?: EditorLine[];
   showCost?: boolean;
+  /** Product search / scan lookups (Server Actions); default to the inventory ones. */
+  search?: (q: string) => Promise<PickerProduct[]>;
+  findByCode?: (code: string) => Promise<PickerProduct | null>;
 }) {
   const [lines, setLines] = useState<EditorLine[]>(initial);
   const [query, setQuery] = useState("");
@@ -39,9 +45,9 @@ export function LineItemsEditor({
 
   useEffect(() => {
     if (query.trim().length < 2) return;
-    const timer = setTimeout(() => startSearch(async () => setResults(await searchInventoryProducts(query))), 250);
+    const timer = setTimeout(() => startSearch(async () => setResults(await search(query))), 250);
     return () => clearTimeout(timer);
-  }, [query]);
+  }, [query, search]);
 
   function add(product: PickerProduct) {
     setLines((prev) => {
@@ -58,7 +64,7 @@ export function LineItemsEditor({
         ...prev,
         {
           product,
-          quantity: mode === "receipt" ? "1" : "",
+          quantity: mode === "adjustment" ? "" : "1",
           unitCost: mode === "receipt" ? product.costPrice.toFixed(2) : "",
         },
       ];
@@ -75,7 +81,7 @@ export function LineItemsEditor({
     if (!code) return;
     if (results.length === 1) return add(results[0]);
     startScan(async () => {
-      const product = await findInventoryProduct(code);
+      const product = await findByCode(code);
       if (product) add(product);
       else toast.error(`No active product with barcode or SKU “${code}”.`);
     });
@@ -151,8 +157,9 @@ export function LineItemsEditor({
           {lines.map((line) => {
             const p = line.product;
             const q = parseQuantity(line.quantity, p.unit, { signed: mode === "adjustment" });
-            const qtyInvalid = line.quantity !== "" && (Number.isNaN(q) || (mode === "receipt" && q <= 0) || q === 0);
-            const after = Number.isNaN(q) ? null : roundQty(p.onHand + q);
+            const free = roundQty(p.onHand - p.reserved);
+            const qtyInvalid = line.quantity !== "" && (Number.isNaN(q) || (mode !== "adjustment" && q <= 0) || q === 0 || (mode === "load" && q > free));
+            const after = Number.isNaN(q) ? null : mode === "load" ? roundQty(free - q) : roundQty(p.onHand + q);
             const cost = parseMoney(line.unitCost);
             return (
               <li key={p.id} className="surface-muted grid gap-3 rounded-lg p-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
@@ -165,7 +172,7 @@ export function LineItemsEditor({
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="grid gap-1">
-                    <span className="text-[11px] font-semibold text-subtle">{mode === "receipt" ? `Qty (${p.unit})` : `Change (${p.unit})`}</span>
+                    <span className="text-[11px] font-semibold text-subtle">{mode === "adjustment" ? `Change (${p.unit})` : `Qty (${p.unit})`}</span>
                     <Input
                       value={line.quantity}
                       onChange={(e) => update(p.id, { quantity: e.target.value })}
@@ -190,11 +197,11 @@ export function LineItemsEditor({
                     </label>
                   )}
                   <div className="grid min-w-24 gap-1 text-right">
-                    <span className="text-[11px] font-semibold text-subtle">{mode === "receipt" ? "Line total" : "After"}</span>
+                    <span className="text-[11px] font-semibold text-subtle">{mode === "receipt" ? "Line total" : mode === "load" ? "Free after" : "After"}</span>
                     <span
                       className={cn(
                         "flex h-10 items-center justify-end text-sm font-semibold tabular-nums",
-                        mode === "adjustment" && after != null && after < 0 && "text-destructive",
+                        mode !== "receipt" && after != null && after < 0 && "text-destructive",
                       )}
                     >
                       {mode === "receipt"

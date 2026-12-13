@@ -16,6 +16,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { authorize } from "@/lib/auth/dal";
 import { can, ROLE_INFO } from "@/lib/auth/permissions";
 import { getTeam, listDeliveries } from "@/lib/data/delivery";
+import { teamSalesBySeller } from "@/lib/data/pos";
 import { firstParam } from "@/lib/data/search";
 import { TEAM_ROLES, VEHICLE_STATUS, VEHICLE_TYPES } from "@/lib/delivery-labels";
 import { formatMoney, todayIso } from "@/lib/format";
@@ -61,6 +62,8 @@ async function TeamDetail({ params, searchParams }: Props) {
   const done = data.completed + data.failed;
   const leader = members.find((m) => m.role === "leader");
   const statsByUser = new Map(memberStats.map((s) => [s.userId, s]));
+  const salesBySeller = new Map((await teamSalesBySeller(team.id, today)).map((x) => [x.sellerId, x]));
+  const teamSales = [...salesBySeller.values()].reduce((sum, x) => sum + x.value, 0);
 
   const tiles = [
     { label: "Delivered · 30 days", value: String(data.completed), icon: CircleCheck },
@@ -145,7 +148,7 @@ async function TeamDetail({ params, searchParams }: Props) {
           <Card className="animate-in overflow-hidden">
             <CardHeader className="pb-4 sm:pb-4">
               <CardTitle>People</CardTitle>
-              <CardDescription>Outcomes each person recorded in the last 30 days.</CardDescription>
+              <CardDescription>Deliveries each person recorded and their POS sales, last 30 days{teamSales ? ` — team sales ${formatMoney(teamSales)}` : ""}.</CardDescription>
             </CardHeader>
             {members.length === 0 ? (
               <EmptyState icon={CircleX} title="No members" description={manage ? "Edit the team to add a leader and members." : undefined} className="py-10" />
@@ -158,6 +161,7 @@ async function TeamDetail({ params, searchParams }: Props) {
                     <TH>Login</TH>
                     <TH className="text-right">Delivered</TH>
                     <TH className="text-right">Value</TH>
+                    <TH className="text-right">POS sales</TH>
                   </TR>
                 </THead>
                 <TBody>
@@ -203,6 +207,9 @@ async function TeamDetail({ params, searchParams }: Props) {
                           )}
                         </TD>
                         <TD className="text-right whitespace-nowrap tabular-nums">{s ? formatMoney(s.value) : <span className="text-subtle">—</span>}</TD>
+                        <TD className="text-right whitespace-nowrap tabular-nums">
+                          {m.userId && salesBySeller.get(m.userId) ? formatMoney(salesBySeller.get(m.userId)!.value) : <span className="text-subtle">—</span>}
+                        </TD>
                       </TR>
                     );
                   })}
@@ -280,7 +287,20 @@ async function TeamDetail({ params, searchParams }: Props) {
               </span>
               <div className="grid gap-0.5">
                 <p className="font-semibold">Team stock & sales</p>
-                <p className="text-sm text-subtle">The team&apos;s own stock, POS sales and cash collected appear here with Parts 6–8.</p>
+                {vehicle ? (
+                  <p className="text-sm text-subtle">
+                    <Link href={`/vehicles/${vehicle.id}/stock`} className="font-semibold text-primary hover:underline">
+                      Stock on {vehicle.registrationNo}
+                    </Link>{" "}
+                    ·{" "}
+                    <Link href={`/vehicles/${vehicle.id}/daily-report`} className="font-semibold text-primary hover:underline">
+                      daily report
+                    </Link>
+                    . POS sales: {formatMoney(teamSales)} in 30 days. Cash collected arrives with Part 8.
+                  </p>
+                ) : (
+                  <p className="text-sm text-subtle">Give the team a vehicle to carry stock.</p>
+                )}
               </div>
             </CardContent>
           </Card>

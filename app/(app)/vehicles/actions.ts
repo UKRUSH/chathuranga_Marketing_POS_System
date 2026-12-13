@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
+import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { getDb, schema } from "@/lib/db";
 import { VEHICLE_STATUS } from "@/lib/delivery-labels";
 import { formValues, validationError, vehicleSchema, type FormState, type VehicleInput } from "@/lib/validation";
@@ -161,6 +162,7 @@ export async function setVehicleActive(id: string, active: boolean): Promise<For
       .from(schema.deliveries)
       .where(and(eq(schema.deliveries.vehicleId, id), inArray(schema.deliveries.status, ["assigned", "out_for_delivery"])));
     if (n > 0) return { status: "error", message: `${vehicle.registrationNo} has ${n} open deliver${n === 1 ? "y" : "ies"}.` };
+    if (await vehicleHasStock(id)) return { status: "error", message: `${vehicle.registrationNo} still has stock on board. Check its end-of-day return first.` };
   }
   await db.transaction(async (tx) => {
     await tx

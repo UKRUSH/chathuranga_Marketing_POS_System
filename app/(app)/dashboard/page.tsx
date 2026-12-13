@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Barcode, CircleX, Navigation, PackageCheck, Truck, Wrench, CalendarClock, ClipboardList, FilePen, PhoneCall, Plus, CircleCheck, FolderTree, Package, PackageX, TriangleAlert, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
+import { ArrowRight, Barcode, Receipt as ReceiptIcon, ShoppingCart as ShoppingCartIcon, CircleX, Navigation, PackageCheck, Truck, Wrench, CalendarClock, ClipboardList, FilePen, PhoneCall, Plus, CircleCheck, FolderTree, Package, PackageX, TriangleAlert, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
 import { AuditList } from "@/components/audit-list";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -14,6 +14,9 @@ import { coreStats } from "@/lib/data/dashboard";
 import { inventorySummary, lowStockProducts } from "@/lib/data/inventory";
 import { deliveryDashboardStats, getMyTeam, isTeamScoped, unassignedOrderCount } from "@/lib/data/delivery";
 import { orderDashboardStats } from "@/lib/data/orders";
+import { vehicleStockSummary } from "@/lib/data/vehicle-stock";
+import { salesSummary } from "@/lib/data/pos";
+import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { productStats } from "@/lib/data/products";
 import { formatQty, roundQty } from "@/lib/products";
@@ -58,7 +61,13 @@ export default function DashboardPage() {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="grid content-start gap-6 lg:col-span-3">
           <Suspense fallback={null}>
+            <SalesCard />
+          </Suspense>
+          <Suspense fallback={null}>
             <DeliverySummary />
+          </Suspense>
+          <Suspense fallback={null}>
+            <VehicleStockAlerts />
           </Suspense>
           <Suspense fallback={null}>
             <OrdersSummary />
@@ -461,6 +470,81 @@ async function DeliverySummary() {
             ))}
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function VehicleStockAlerts() {
+  const user = await requireUser();
+  if (!canUseVehicleStock(user.role)) return null;
+  const s = await vehicleStockSummary(user);
+  const approver = can(user.role, "transfers.approve");
+  const checker = can(user.role, "returns.manage");
+  const items = [
+    { show: s.pendingLoadings > 0, href: "/transfers?status=pending", text: `${s.pendingLoadings} loading request${s.pendingLoadings === 1 ? "" : "s"} ${approver ? "waiting for your approval" : "waiting for Inventory"}` },
+    { show: s.pendingReturns > 0, href: "/returns?status=pending", text: `${s.pendingReturns} vehicle return${s.pendingReturns === 1 ? "" : "s"} ${checker ? "to count and check" : "waiting for Inventory"}` },
+    {
+      show: s.openDiscrepancies > 0,
+      href: "/returns/discrepancies",
+      text: `${s.openDiscrepancies} open stock discrepanc${s.openDiscrepancies === 1 ? "y" : "ies"}${s.openShortValue ? ` — ${formatMoney(s.openShortValue)} missing` : ""}`,
+    },
+  ].filter((i) => i.show);
+  if (!items.length) return null;
+  return (
+    <Card className="animate-in">
+      <CardHeader>
+        <CardTitle>Vehicle stock</CardTitle>
+        <CardDescription>Loadings, end-of-day returns and count differences that need attention.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-2">
+        {items.map((i) => (
+          <Link key={i.href} href={i.href} className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
+            <Truck className="size-4" aria-hidden />
+            {i.text}
+            <ArrowRight className="ml-auto size-4" />
+          </Link>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function SalesCard() {
+  const user = await requireUser();
+  if (!can(user.role, "sales.view")) return null;
+  const s = await salesSummary(todayIso(), user);
+  const scoped = isTeamScoped(user);
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle>{scoped ? (can(user.role, "discounts.authorize") ? "Team sales" : "My sales") : "Field sales"}</CardTitle>
+          <CardDescription>{formatMoney(s.monthValue)} this month</CardDescription>
+        </div>
+        {can(user.role, "pos.use") ? (
+          <Link href="/pos" className={buttonVariants({ size: "sm" })}>
+            <ShoppingCartIcon /> Open POS
+          </Link>
+        ) : (
+          <Link href="/sales" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            Sales <ArrowRight />
+          </Link>
+        )}
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        <Link href="/sales" className="surface-muted flex items-center gap-3 rounded-lg p-3.5 transition-colors hover:bg-accent/50">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <ReceiptIcon className="size-5" aria-hidden />
+          </span>
+          <span className="grid leading-tight">
+            <span className="text-2xl font-extrabold tabular-nums">{formatMoney(s.todayValue)}</span>
+            <span className="text-xs text-subtle">
+              sold today · {s.todayCount} invoice{s.todayCount === 1 ? "" : "s"}
+              {s.todayVoided ? ` · ${s.todayVoided} voided` : ""}
+            </span>
+          </span>
+        </Link>
       </CardContent>
     </Card>
   );

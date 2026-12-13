@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { ChevronRight, CircleCheck, CircleX, Flag, MapPin, Navigation, PackageCheck, Phone, Truck, Users } from "lucide-react";
+import { Boxes, ChevronRight, CircleCheck, Undo2, CircleX, Flag, MapPin, Navigation, PackageCheck, Phone, Truck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { canWorkOnTeam, getMyTeam, isTeamScoped, teamOptions, teamRun } from "@/lib/data/delivery";
+import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { firstParam } from "@/lib/data/search";
 import { DELIVERY_STATUS, FAILURE_REASONS, VEHICLE_STATUS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
@@ -120,6 +121,10 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
   const onTrip = vehicle?.status === "on_trip";
   const total = deliveries.length;
   const doneCount = finished.length;
+  const unloaded = waiting.filter((d) => !d.onVehicle).length;
+  const hasStock = vehicle ? await vehicleHasStock(vehicle.id) : false;
+  const canLoad = canAct && can(user.role, "transfers.request");
+  const canReturn = canAct && (can(user.role, "transfers.request") || can(user.role, "returns.manage"));
 
   return (
     <>
@@ -185,6 +190,26 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
               </p>
             </div>
           )}
+          {canLoad && unloaded > 0 && vehicle && (
+            <Alert variant="info" title={`${unloaded} deliver${unloaded === 1 ? "y isn't" : "ies aren't"} loaded yet`}>
+              Ask Inventory for the goods before you leave.{" "}
+              <Link href="/transfers/new" className="font-semibold text-primary hover:underline">
+                Request loading
+              </Link>
+            </Alert>
+          )}
+          {vehicle && (hasStock || canReturn) && (
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/vehicles/${vehicle.id}/stock`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Boxes /> Stock on board
+              </Link>
+              {canReturn && hasStock && out.length === 0 && waiting.length === 0 && (
+                <Link href={`/returns/new?vehicle=${vehicle.id}`} className={buttonVariants({ size: "sm" })}>
+                  <Undo2 /> End-of-day return
+                </Link>
+              )}
+            </div>
+          )}
           {vehicle?.status === "maintenance" && waiting.length > 0 && (
             <Alert variant="warning" title="Vehicle in maintenance">
               The run can&apos;t start until the office marks {vehicle.registrationNo} available.
@@ -222,6 +247,7 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
                         </Link>
                         <Badge variant={status.variant}>{status.label}</Badge>
                         {!finishedRow && d.deliveryDate < today && <Badge variant="destructive">Overdue</Badge>}
+                        {d.onVehicle && <Badge variant="solid">Loaded</Badge>}
                       </div>
                       <p className="flex items-start gap-1.5 text-sm text-subtle">
                         <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />

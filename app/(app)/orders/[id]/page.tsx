@@ -269,7 +269,8 @@ async function OrderDetail({ params, searchParams }: Props) {
                 ))}
               </ol>
             )}
-            {assign && current?.status === "assigned" && (
+            {current?.onVehicle && <p className="text-xs text-subtle">The goods are loaded on the vehicle.</p>}
+            {assign && current?.status === "assigned" && !current.onVehicle && (
               <div className="flex flex-wrap gap-2">
                 <AssignDialogButton
                   orderId={o.id}

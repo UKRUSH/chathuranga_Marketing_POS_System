@@ -13,10 +13,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { CardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
-import { authorize } from "@/lib/auth/dal";
+import { authorize, requireUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getCustomer } from "@/lib/data/customers";
 import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
+import { listSales } from "@/lib/data/pos";
 import { firstParam, parsePage } from "@/lib/data/search";
 import { formatDate, formatMoney } from "@/lib/format";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
@@ -185,6 +186,11 @@ async function Customer({ params, searchParams }: Props) {
           <Suspense fallback={<TableSkeleton rows={4} />}>
             <CustomerOrders customerId={c.id} page={parsePage(sp.page)} canSeeOrders={can(user.role, "orders.view")} />
           </Suspense>
+          {can(user.role, "sales.view") && (
+            <Suspense fallback={<TableSkeleton rows={3} />}>
+              <CustomerSales customerId={c.id} />
+            </Suspense>
+          )}
           <Card className="animate-in">
             <CardContent className="flex items-center gap-4">
               <span className="surface-muted flex size-11 shrink-0 items-center justify-center rounded-lg text-primary">
@@ -220,6 +226,37 @@ async function CustomerOrders({ customerId, page, canSeeOrders }: { customerId: 
       {total > ORDER_PAGE_SIZE && (
         <Pagination page={page} pageSize={ORDER_PAGE_SIZE} total={total} hrefFor={(p) => (p > 1 ? `/customers/${customerId}?page=${p}` : `/customers/${customerId}`)} />
       )}
+    </Card>
+  );
+}
+
+async function CustomerSales({ customerId }: { customerId: string }) {
+  const user = await requireUser();
+  const { rows, completed, value } = await listSales({ customerId, page: 1, pageSize: 8 }, user);
+  if (!rows.length) return null;
+  return (
+    <Card className="animate-in overflow-hidden">
+      <CardHeader className="pb-4 sm:pb-4">
+        <CardTitle>POS invoices</CardTitle>
+        <CardDescription>
+          {completed} invoice{completed === 1 ? "" : "s"} · {formatMoney(value)} bought from the vehicles
+        </CardDescription>
+      </CardHeader>
+      <ul className="divide-y divide-border border-t border-border">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <Link href={`/sales/${r.id}`} className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-canvas/80 sm:px-6">
+              <span className="grid leading-tight">
+                <span className="font-mono font-semibold">{r.number}</span>
+                <span className="text-xs text-subtle">
+                  {formatDate(r.createdAt)} · {r.sellerName} · {r.paymentMethod === "cash" ? "cash" : "credit"}
+                </span>
+              </span>
+              <span className={r.status === "voided" ? "text-subtle line-through tabular-nums" : "font-semibold tabular-nums"}>{formatMoney(r.total)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

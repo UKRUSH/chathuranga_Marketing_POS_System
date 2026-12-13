@@ -211,13 +211,23 @@ async function VehicleDetail({ params, searchParams }: Props) {
             </CardContent>
           </Card>
           <Card className="animate-in">
-            <CardContent className="flex items-center gap-4">
-              <span className="surface-muted flex size-11 shrink-0 items-center justify-center rounded-lg text-primary">
-                <Boxes className="size-5" aria-hidden />
-              </span>
-              <div className="grid gap-0.5">
-                <p className="font-semibold">Vehicle stock</p>
-                <p className="text-sm text-subtle">Loading, stock on board and the daily vehicle report arrive with Vehicle Stock (Part 6).</p>
+            <CardContent className="grid gap-3">
+              <div className="flex items-center gap-3">
+                <span className="surface-muted flex size-11 shrink-0 items-center justify-center rounded-lg text-primary">
+                  <Boxes className="size-5" aria-hidden />
+                </span>
+                <div className="grid gap-0.5">
+                  <p className="font-semibold">Vehicle stock</p>
+                  <p className="text-sm text-subtle">What&apos;s on board, every movement, and the daily report.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link href={`/vehicles/${v.id}/stock`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  <Boxes /> Stock on board
+                </Link>
+                <Link href={`/vehicles/${v.id}/daily-report`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  <CalendarClock /> Daily report
+                </Link>
               </div>
             </CardContent>
           </Card>

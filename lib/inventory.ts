@@ -111,13 +111,21 @@ export async function postMovement(tx: Transaction | Database, input: MovementIn
   return { onHand, damaged, reserved: current.reserved };
 }
 
-/** GRN-00001, ADJ-00001, DMG-00001, DLV-00001 from their Postgres sequences. */
+/** GRN-00001, ADJ-00001, DMG-00001, DLV-00001, LOAD-00001, RET-00001, DSC-00001 from their sequences. */
 export async function nextDocumentNumber(
   tx: Transaction | Database,
-  kind: "grn" | "adjustment" | "damage" | "delivery",
+  kind: "grn" | "adjustment" | "damage" | "delivery" | "loading" | "return" | "discrepancy",
 ): Promise<string> {
-  const seq = { grn: "grn_seq", adjustment: "adjustment_seq", damage: "damage_seq", delivery: "delivery_seq" }[kind];
-  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG", delivery: "DLV" }[kind];
+  const seq = {
+    grn: "grn_seq",
+    adjustment: "adjustment_seq",
+    damage: "damage_seq",
+    delivery: "delivery_seq",
+    loading: "loading_seq",
+    return: "vehicle_return_seq",
+    discrepancy: "discrepancy_seq",
+  }[kind];
+  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG", delivery: "DLV", loading: "LOAD", return: "RET", discrepancy: "DSC" }[kind];
   // `seq` comes from the fixed map above, so inlining it is safe.
   const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('${seq}')::text as n`));
   return `${prefix}-${result.rows[0].n.padStart(5, "0")}`;

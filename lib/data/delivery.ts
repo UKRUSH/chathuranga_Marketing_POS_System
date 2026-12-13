@@ -393,6 +393,7 @@ export async function orderDeliveries(orderId: string) {
       deliveredValue: d.deliveredValue,
       assignedByName: d.assignedByName,
       assignedAt: d.assignedAt,
+      onVehicle: d.onVehicle,
     })
     .from(d)
     .innerJoin(t, eq(t.id, d.teamId))
@@ -449,6 +450,7 @@ export async function teamRun(teamId: string, date: string) {
     .select({
       ...deliveryRowColumns,
       receiverName: d.receiverName,
+      onVehicle: d.onVehicle,
       customerPhone: c.phone,
       orderNotes: o.notes,
       units: sql<number>`(select coalesce(sum(${di.quantity}), 0) from ${di} where ${di.deliveryId} = ${d.id})`.mapWith(Number),

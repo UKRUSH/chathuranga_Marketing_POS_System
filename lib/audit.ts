@@ -163,6 +163,35 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "delivery.trip_end": "Trip ended",
     },
   },
+  transfer: {
+    label: "Vehicle loading",
+    actions: {
+      "transfer.request": "Loading requested",
+      "transfer.approve": "Loading approved (stock moved)",
+      "transfer.reject": "Loading rejected",
+      "transfer.cancel": "Loading request cancelled",
+    },
+  },
+  return: {
+    label: "Vehicle returns",
+    actions: { "return.declare": "Return declared", "return.post": "Return checked (stock back)", "return.cancel": "Return cancelled" },
+  },
+  discrepancy: {
+    label: "Stock discrepancies",
+    actions: { "discrepancy.resolve": "Discrepancy resolved" },
+  },
+  sale: {
+    label: "Sales (POS)",
+    actions: { "sale.create": "Sale made", "sale.void": "Sale voided" },
+  },
+  pos: {
+    label: "POS approvals",
+    actions: { "pos.approval_failed": "Wrong team leader password" },
+  },
+  settings: {
+    label: "Settings",
+    actions: { "settings.update": "Setting changed" },
+  },
   system: {
     label: "System",
     actions: { "system.bootstrap": "First-run setup" },

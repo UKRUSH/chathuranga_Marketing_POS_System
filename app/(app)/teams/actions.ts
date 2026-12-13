@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
+import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { getDb, schema } from "@/lib/db";
 import type { TeamMemberRole } from "@/lib/db/schema";
 import { TEAM_ROLES } from "@/lib/delivery-labels";
@@ -140,6 +141,9 @@ export async function saveTeam(teamId: string | null, _prev: FormState, formData
           .from(schema.deliveries)
           .where(and(eq(schema.deliveries.teamId, before.id), eq(schema.deliveries.status, "out_for_delivery")));
         if (out > 0) throw new TeamError("The team is out on a run. Change its vehicle after the trip has ended.");
+        if (before.vehicleId && (await vehicleHasStock(before.vehicleId, tx))) {
+          throw new TeamError("The team's current vehicle still has stock on board. Check its end-of-day return before changing vehicles.");
+        }
       }
 
       const header = { name: data.name, vehicleId: data.vehicleId, notes: data.notes };
@@ -245,6 +249,9 @@ export async function setTeamActive(id: string, active: boolean): Promise<FormSt
         .from(schema.deliveries)
         .where(and(eq(schema.deliveries.teamId, id), inArray(schema.deliveries.status, ["assigned", "out_for_delivery"])));
       if (n > 0) return { status: "error", message: `${team.name} still has ${n} open deliver${n === 1 ? "y" : "ies"}. Move or finish them first.` };
+      if (team.vehicleId && (await vehicleHasStock(team.vehicleId, tx))) {
+        return { status: "error", message: `${team.name}'s vehicle still has stock on board. Check its end-of-day return first.` };
+      }
       const released = await tx.delete(schema.teamMembers).where(eq(schema.teamMembers.teamId, id)).returning({ employeeId: schema.teamMembers.employeeId, role: schema.teamMembers.role });
       await tx.update(schema.teams).set({ isActive: false, vehicleId: null, updatedAt: new Date() }).where(eq(schema.teams.id, id));
       await audit(

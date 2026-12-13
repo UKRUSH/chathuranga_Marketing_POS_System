@@ -173,9 +173,9 @@ built last because it summarises data from every other module. Each part ends wi
 | 3 | Warehouse Inventory Management | 4 | 2 | ✅ Done |
 | 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | ✅ Done |
 | 5 | Delivery Teams & Vehicles | 6 | 1, 4 | ✅ Done |
-| 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | ⏳ Next |
-| 7 | Field Sales POS | 8 | 6 | Planned |
-| 8 | Payment Management | 9 | 4, 7 | Planned |
+| 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | ✅ Done |
+| 7 | Field Sales POS | 8 | 6 | ✅ Done |
+| 8 | Payment Management | 9 | 4, 7 | ⏳ Next |
 | 9 | Reports & Export | 10 | 2–8 | Planned |
 | 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | Planned |
 
@@ -503,55 +503,160 @@ its reservation and being re-sent, the delivered value, team results, the phone 
 audit log.
 
 **Implementation notes for later parts**
-- Delivered stock currently leaves the **warehouse** (`consumeOrderStock` in
-  `app/(app)/deliveries/actions.ts`). Part 6 should load order goods onto the vehicle by
-  consuming the order's warehouse reservation at loading time, then switch `consumeOrderStock`
-  to deduct the **vehicle's** stock, so nothing is counted twice.
+- ~~Delivered stock leaves the warehouse~~ — done in Part 6: loaded deliveries now deduct the
+  vehicle's stock; only deliveries that were never loaded still come from the warehouse.
 - `RESERVING_STATUSES` now includes `out_for_delivery` and `failed`.
 - Per-person results are "outcomes recorded by"; per-rep sales value comes from POS (Part 7).
 
 ---
 
-### Part 6 — Vehicle Stock: Loading, Transfers & Returns
+### Part 6 — Vehicle Stock: Loading, Transfers & Returns ✅
+
+**Status:** Done (13 Dec 2026) — migrations `0004_delivery` **and** `0005_vehicle_stock` must be
+applied to Neon with `npm run db:migrate` before deploying.
 
 **Delivers**
-- **Vehicle stock** ledger (same design as warehouse) per vehicle.
-- **Loading request:** team leader requests products/qty for the day (prefilled from assigned
-  orders + extra sales stock) → **Inventory Manager approves** (can edit qty) → posting moves
-  stock warehouse → vehicle in one transaction. Printable loading sheet.
-- **End-of-day return:** team declares remaining qty; inventory counts physically; system
-  compares *expected = loaded − sold − delivered* vs *counted*; **discrepancy records** with
-  reason, responsible person and resolution (write-off, charge to employee, found later).
-- Damaged-in-vehicle returns go to damaged stock.
-- **Daily vehicle report:** opening, loaded, sold (POS), delivered (orders), returned, damaged,
-  discrepancies, cash collected — printable.
+- **Vehicle stock** per vehicle (`vehicle_stock`) with its own ledger (`vehicle_stock_movements`:
+  loaded, order delivered, sold, returned, returned damaged, count difference), the same
+  lock-check-update-append design as the warehouse. The database refuses negative stock and
+  "reserved > on hand". `/vehicles/[id]/stock` shows what's on board — on board, held for orders,
+  free to sell, value — and every movement.
+- **Order goods travel with their reservation.** Loading an order's goods releases its warehouse
+  reservation and holds the same quantity as "for orders" on the vehicle, so POS (Part 7) can
+  only sell the free part. Delivering a loaded order deducts the **vehicle** (fixing the
+  double-count noted in Part 5); deliveries that were never loaded still come from the warehouse.
+- **Loading request** (`/transfers/new`, phone-friendly): the team leader's assigned, unloaded
+  deliveries for the day are added automatically (fixed quantities) plus extra stock to sell
+  (scan/search, showing free warehouse stock). **Inventory approves** (`/transfers/[id]`) and can
+  change the extra quantities (shortages against free warehouse stock are highlighted), add a
+  note, or reject with a reason; the team can cancel while pending. Approval moves the stock
+  warehouse → vehicle in one transaction (`transfer_out` / `load`), marks the deliveries
+  "Loaded", and notes it on each order's timeline. Orders the office moved away meanwhile are
+  left out. Printable loading sheet with a checked column and signatures. `LOAD-00001`.
+- **End-of-day return** (`/returns/new`): only after every delivery has an outcome; everything on
+  the vehicle comes back. The team declares good and damaged quantities per product (differences
+  flagged live). **Inventory counts** (`/returns/[id]`): expected = what the system says is on
+  the vehicle (loaded − delivered − sold), counted good + damaged, live difference, responsible
+  person (defaults to the team leader). Posting empties the vehicle, puts good stock back in the
+  warehouse and damaged stock into damaged stock, records each difference as a **discrepancy**,
+  and re-reserves warehouse stock for failed orders whose goods were on board (partially, with a
+  note, if goods went missing). One open return per vehicle. Printable return sheet. `RET-00001`.
+- **Discrepancies** (`/returns/discrepancies`): open/resolved lists with the open shortage value;
+  resolve a shortage as **written off** (reason required), **charged to employee**, or **found
+  later** (stock goes back into the warehouse); a surplus as **accepted**. Value at average cost.
+  `DSC-00001`.
+- **Daily vehicle report** (`/vehicles/[id]/daily-report?date=`): per product opening, loaded,
+  delivered, sold (POS, Part 7), returned, damaged, difference, closing; deliveries with outcomes
+  and value; discrepancies; loadings and returns; shortage value; cash collected (Part 8).
+  Printable.
+- **Guards:** a loaded order can't be taken back, moved, re-sent or cancelled until its goods come
+  back with the return; a vehicle with stock on board can't be deactivated, swapped out of its
+  team, or have its team deactivated; a vehicle with a return waiting can't be loaded; a vehicle
+  in maintenance can't be loaded.
+- **Screens updated:** Today's run shows "Loaded" per delivery, prompts to request loading, links
+  to stock on board and the end-of-day return; delivery, order, vehicle and team pages show the
+  loaded state and link to vehicle stock; dashboard card for pending loadings, returns to check
+  and open discrepancies. Menu: **Vehicle Stock** is live (Loading · Returns · Discrepancies).
 
-**Data:** `vehicle_stock`, `vehicle_stock_movements`, `stock_transfers`, `stock_transfer_items`,
-`vehicle_returns`, `vehicle_return_items`, `stock_discrepancies`.
-**Screens:** `/transfers`, `/transfers/new`, `/transfers/[id]`, `/returns`, `/returns/[id]`,
-`/vehicles/[id]/stock`, `/vehicles/[id]/daily-report`.
-**Permissions:** `transfers.request`, `transfers.approve`, `returns.manage`.
+**Data:** `vehicle_stock`, `vehicle_stock_movements`, `stock_transfers`, `stock_transfer_items`
+(order quantity, requested extra, approved extra), `stock_transfer_deliveries`,
+`vehicle_returns`, `vehicle_return_items` (expected / declared / counted, good and damaged),
+`stock_discrepancies`; `deliveries.on_vehicle` and `deliveries.loading_id`; enums
+`vehicle_movement_type`, `discrepancy_resolution`; sequences `loading_seq`,
+`vehicle_return_seq`, `discrepancy_seq`. Migration `0005_vehicle_stock`.
+**Screens:** `/transfers`, `/transfers/new`, `/transfers/[id]`, `/returns`, `/returns/new`,
+`/returns/[id]`, `/returns/discrepancies`, `/vehicles/[id]/stock`, `/vehicles/[id]/daily-report`.
+**Permissions:** `transfers.request` (team leader, own team), `transfers.approve` and
+`returns.manage` (Inventory, Admin). Sales reps can view their own vehicle's stock and report.
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database — 41 of 41
+checks passed, zero browser console errors: request from a phone with the orders' quantities
+prefilled, approval with a changed quantity, exact warehouse and vehicle balances after loading,
+delivering, a partial delivery and a failed delivery (no double deduction), the guards, a
+return with a damaged item and two shortages, warehouse/damaged/re-reserved balances after
+posting, re-sending the failed order, resolving discrepancies (found later puts stock back),
+the daily report figures, permissions for office / team leader / sales rep, and the audit log.
+The Part 5 suite was re-run afterwards: 59 of 59 still pass.
+
+**Implementation notes for later parts**
+- POS sales (Part 7) must call `postVehicleMovement` (`lib/vehicle-stock.ts`) with type `sale`
+  and a negative quantity; it already refuses to sell stock held for orders. Voids use
+  `sale_void`. The daily report already has a Sold column fed by these movements.
+- "Charged to employee" discrepancies record the person and value only; collecting the money
+  belongs to Part 8 (cash hand-over).
 
 ---
 
-### Part 7 — Field Sales POS (mobile responsive)
+### Part 7 — Field Sales POS (mobile responsive) ✅
+
+**Status:** Done (13 Dec 2026) — migration `0006_pos` must be applied to Neon with
+`npm run db:migrate` (after `0004` and `0005`) before deploying.
 
 **Delivers**
-- Full-screen, thumb-friendly POS for phones/tablets.
-- Product search + **barcode scan** (camera via browser BarcodeDetector/ZXing fallback, and
-  hardware scanners as keyboard input).
-- Cart: qty, unit price, line discount; **authorized discounts** (rep limit %, above limit needs
-  team-leader PIN/approval; never below minimum selling price).
-- **Sales limited to the assigned vehicle's stock**; automatic vehicle stock deduction inside a
-  transaction; **no negative stock** (server re-checks with row locks).
-- Customer selection (existing or walk-in) and payment (hands over to Part 8 methods).
-- **Invoice & receipt:** unique invoice no. (`INV-…`), printable 58/80 mm thermal layout and A4
-  layout via browser print; share as PDF / link.
-- Void invoice (same day, with reason, team leader approval) returns stock to the vehicle.
+- **Till** (`/pos`): phone-first — product tiles (photo, price, free quantity on the vehicle),
+  search, and a cart bar at the bottom that opens the cart full screen; on tablets/desktops the
+  cart sits beside the products. Sells from the user's team vehicle (an Admin who isn't in a
+  team can pick any team's vehicle). The cart survives a reload or a locked screen (kept on the
+  device per vehicle).
+- **Barcode scanning:** hardware scanners type into the search box (Enter adds the item);
+  **camera scanning** uses the browser's BarcodeDetector (Chrome/Android) with ZXing
+  (`@zxing/browser` 0.2.1, loaded only when needed) for iPhone Safari; it stays open for several
+  scans and ignores the same code for 1.5 s.
+- **Cart & pricing:** quantity (±), unit price, line discount, sale discount. Same floor rule as
+  orders — never below the product's lowest allowed price (no discount when none is set); the
+  sale discount can't break the floor. Checked live and again on the server.
+- **Authorised discounts:** the discount % is measured against the list price (so re-pricing
+  counts). Above the **sales rep limit** (default 5%, Admin sets it at `/sales/settings`) the
+  **team leader approves on the spot** by entering their own username and password on the
+  rep's phone; wrong passwords count towards the normal sign-in lockout and are audited.
+  Team leaders and admins approve their own. Each approval is stored (`discount_approvals`).
+- **Stock:** only the vehicle's **free** stock can be sold (never what is held for orders); the
+  sale locks the vehicle's product rows, re-checks, and posts `sale` movements in one
+  transaction. Stock can't go negative. Selling stops while the vehicle's end-of-day return is
+  being checked. Cost of goods (average cost) is stored per line for profit reports.
+- **Customer & payment:** walk-in (optional name) or a registered customer (search by phone,
+  name, shop); **cash** (cash received, quick amounts, change) or **on credit** (registered
+  customer only — payments, credit limits and more methods arrive in Part 8).
+- **Invoice & receipt:** gap-free `INV-2026-000001`; receipt screen with **58 mm / 80 mm
+  thermal** and **A4** layouts (choice remembered on the device), print via the browser (or save
+  as PDF), and **share** — the phone share sheet or a copied link to the customer's copy at
+  `/r/<random token>`, which opens without signing in. Voided receipts are stamped VOID.
+- **Void** (`/sales/[id]`): same day only, reason required, team leader approval (or self for a
+  team leader/admin); the goods go back on the vehicle (`sale_void`). Not possible once the
+  vehicle's return has been counted (that becomes a customer return in Part 8).
+- **Sales** (`/sales`): filter by date (today by default), team, status, search; totals. Reps see
+  their own sales, team leaders their team's, Office/Admin everything. Sale page: lines,
+  discounts, payment, approval, cost and estimated profit (for those who may see costs), receipt
+  link.
+- **Elsewhere:** daily vehicle report shows POS sales (cash / credit) and the Sold column;
+  team page shows POS sales per person (30 days); customer page lists their POS invoices;
+  vehicle stock ledger links each sale; dashboard "Field sales" card. Menu: Field POS and
+  **Sales** are live.
 
-**Data:** `sales`, `sale_items`, `discount_approvals`.
-**Screens:** `/pos`, `/pos/receipt/[id]`, `/sales`, `/sales/[id]`.
-**Permissions:** `pos.use`, `discounts.authorize`, `sales.view`.
+**Data:** `sales`, `sale_items`, `discount_approvals`, `app_settings`; enums `sale_status`,
+`sale_payment_method`; sequence `invoice_seq`. Migration `0006_pos`.
+**Screens:** `/pos`, `/pos/receipt/[id]`, `/sales`, `/sales/[id]`, `/sales/settings`, public
+`/r/[token]`.
+**Permissions:** `pos.use`, `discounts.authorize`, `sales.view`; discount limit: `users.manage`.
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database — 36 of 36
+checks passed, zero browser console errors: only free vehicle stock offered, cart kept after a
+reload, quantity / price-floor / no-discount / sale-discount rules, cash change, receipt numbers
+and 58 mm print, exact vehicle balances after sale and void (warehouse untouched), the discount
+limit setting, approval refused with a wrong password and granted by the team leader, credit
+sale to a customer, the public receipt link without sign-in, rep vs team-leader voiding, sales
+scoping, the daily report, customer page, dashboard and audit log. The Part 5 (59/59) and
+Part 6 (41/41) suites were re-run afterwards and still pass.
+Two bugs found and fixed along the way: the cart was rendered twice (duplicate inputs/ids), and
+a modal left open on a page Next.js keeps mounted in the background blocked the next page —
+fixed for every dialog in `components/ui/dialog.tsx`.
+
+**Implementation notes for later parts**
+- Part 8: cash sales already store `cash_received` / `change_given`; create the matching
+  payment records (or treat `payment_method = 'cash'` sales as paid) and add credit-sale
+  balances to the customer's outstanding amount and credit-limit check. Customer returns of
+  older sales (not voidable) belong there too.
+- Part 9: `sale_items.unit_cost` and `sales.cost_total` give profit per product/team/period.
 
 ---
 

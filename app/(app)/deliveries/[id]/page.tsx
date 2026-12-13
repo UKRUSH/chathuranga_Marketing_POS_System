@@ -81,6 +81,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
             <p className="text-xs font-bold tracking-wider text-primary uppercase">Delivery</p>
             <h1 className="flex flex-wrap items-center gap-3 font-mono text-2xl font-extrabold tracking-tight">
               {d.number} <Badge variant={status.variant}>{status.label}</Badge>
+              {d.onVehicle && <Badge variant="solid">On the vehicle</Badge>}
             </h1>
             <p className="text-sm text-subtle">
               {status.hint} · order{" "}
@@ -94,7 +95,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {manage && d.status === "assigned" && (
+            {manage && d.status === "assigned" && !d.onVehicle && (
               <>
                 <AssignDialogButton
                   orderId={o.id}

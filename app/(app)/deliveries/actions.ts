@@ -10,6 +10,7 @@ import type { OrderStatus } from "@/lib/db/schema";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { changeReservations, nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { postVehicleMovement } from "@/lib/vehicle-stock";
 import { ASSIGNABLE_STATUSES, ORDER_STATUS } from "@/lib/order-labels";
 import { formatQty, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
@@ -95,8 +96,18 @@ export async function assignOrders(orderIds: string[], teamId: string, date: str
 
       // Check everything before taking any delivery numbers (sequences don't roll back).
       const problems: string[] = [];
+      const loaded = await tx
+        .select({ orderId: schema.deliveries.orderId, registrationNo: schema.vehicles.registrationNo })
+        .from(schema.deliveries)
+        .leftJoin(schema.vehicles, eq(schema.vehicles.id, schema.deliveries.vehicleId))
+        .where(and(inArray(schema.deliveries.orderId, ids), eq(schema.deliveries.onVehicle, true)));
+      const loadedByOrder = new Map(loaded.map((l) => [l.orderId, l.registrationNo]));
       for (const o of orders) {
         const current = activeByOrder.get(o.id);
+        if (loadedByOrder.has(o.id)) {
+          problems.push(`${o.number}'s goods are still on ${loadedByOrder.get(o.id) ?? "a vehicle"} — send it again after that vehicle's return is checked.`);
+          continue;
+        }
         if (o.status === "out_for_delivery" || current?.status === "out_for_delivery") problems.push(`${o.number} is already out for delivery.`);
         else if (o.status !== "assigned" && !ASSIGNABLE_STATUSES.includes(o.status)) problems.push(`${o.number} is ${ORDER_STATUS[o.status].label.toLowerCase()}.`);
       }
@@ -191,6 +202,7 @@ export async function unassignDelivery(deliveryId: string): Promise<FormState> {
       if (delivery.status !== "assigned") {
         throw new DeliveryError(delivery.status === "out_for_delivery" ? "It's already on the vehicle — the team must record the outcome." : "Only deliveries that haven't left can be withdrawn.");
       }
+      if (delivery.onVehicle) throw new DeliveryError("Its goods are already loaded on the vehicle. Take it back after the vehicle's return has been checked.");
       const [order] = await tx.select().from(schema.orders).where(eq(schema.orders.id, delivery.orderId)).for("update");
       const [team] = await tx.select({ name: schema.teams.name }).from(schema.teams).where(eq(schema.teams.id, delivery.teamId));
       orderId = order.id;
@@ -327,22 +339,40 @@ async function lockForOutcome(tx: Transaction, deliveryId: string, user: Current
 }
 
 /**
- * Stock for a delivered order leaves the warehouse here (it was reserved at confirmation).
- * Part 6 switches this to the vehicle's stock once order goods are loaded onto vehicles.
+ * Takes delivered goods out of stock. Goods loaded onto the vehicle (Part 6) leave the vehicle's
+ * stock; goods delivered without a loading leave the warehouse. Either way the order's
+ * reservation for everything sent is released — what wasn't handed over becomes free stock
+ * (on the vehicle it comes back with the end-of-day return).
  */
 async function consumeOrderStock(
   tx: Transaction,
   lines: { productId: string; sent: number; delivered: number }[],
-  ref: { orderId: string; orderNumber: string; deliveryNumber: string; customer: string },
+  ref: { orderId: string; orderNumber: string; deliveryId: string; deliveryNumber: string; customer: string; vehicleId: string | null; onVehicle: boolean },
   user: CurrentUser,
 ) {
-  // Release the whole reservation for what was sent; what wasn't delivered goes back to available.
+  const sorted = [...lines].sort((a, b) => a.productId.localeCompare(b.productId));
+  if (ref.onVehicle && ref.vehicleId) {
+    for (const l of sorted) {
+      await postVehicleMovement(tx, {
+        vehicleId: ref.vehicleId,
+        productId: l.productId,
+        type: "order_delivery",
+        quantity: -l.delivered,
+        reservedChange: -l.sent,
+        reference: { type: "delivery", id: ref.deliveryId, number: ref.deliveryNumber },
+        note: `${ref.orderNumber} — ${ref.customer}`,
+        actor: user,
+      });
+    }
+    await tx.update(schema.deliveries).set({ onVehicle: false }).where(eq(schema.deliveries.id, ref.deliveryId));
+    return;
+  }
   await changeReservations(
     tx,
     lines.map((l) => ({ productId: l.productId, quantity: l.sent })),
     "release",
   );
-  for (const l of [...lines].sort((a, b) => a.productId.localeCompare(b.productId))) {
+  for (const l of sorted) {
     if (l.delivered <= 0) continue;
     await postMovement(tx, {
       productId: l.productId,
@@ -405,7 +435,15 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       await consumeOrderStock(
         tx,
         lines.map((l) => ({ productId: l.item.productId, sent: l.item.quantity, delivered: l.delivered })),
-        { orderId: order.id, orderNumber: order.number, deliveryNumber: delivery.number, customer: customer.businessName ?? customer.name },
+        {
+          orderId: order.id,
+          orderNumber: order.number,
+          deliveryId: delivery.id,
+          deliveryNumber: delivery.number,
+          customer: customer.businessName ?? customer.name,
+          vehicleId: delivery.vehicleId,
+          onVehicle: delivery.onVehicle,
+        },
         user,
       );
 
@@ -458,7 +496,9 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         },
         tx,
       );
-      message = full ? `${order.number} delivered — ${formatMoney(deliveredValue)}.` : `${order.number} partly delivered (${formatMoney(deliveredValue)}). Undelivered stock is available again.`;
+      message = full
+        ? `${order.number} delivered — ${formatMoney(deliveredValue)}.`
+        : `${order.number} partly delivered (${formatMoney(deliveredValue)}). ${delivery.onVehicle ? "Bring the rest back with the end-of-day return." : "Undelivered stock is available again."}`;
     });
   } catch (error) {
     return fail(error);
@@ -490,7 +530,7 @@ export async function failDelivery(deliveryId: string, reason: string, noteInput
         .set({ status: "failed", failureReason: reason, note, completedAt: now, completedById: user.id, completedByName: user.fullName, updatedAt: now })
         .where(eq(schema.deliveries.id, deliveryId));
       await tx.update(schema.orders).set({ status: "failed", updatedAt: now }).where(eq(schema.orders.id, order.id));
-      await addHistory(tx, order.id, order.status, "failed", user, `${FAILURE_REASONS[reason]}${note ? ` — ${note}` : ""} (${delivery.number}). Stock stays reserved.`);
+      await addHistory(tx, order.id, order.status, "failed", user, `${FAILURE_REASONS[reason]}${note ? ` — ${note}` : ""} (${delivery.number}). ${delivery.onVehicle ? "Goods stay on the vehicle, reserved for this order, until the end-of-day return." : "Stock stays reserved."}`);
       await audit(
         {
           actor: actorOf(user),
@@ -502,7 +542,9 @@ export async function failDelivery(deliveryId: string, reason: string, noteInput
         },
         tx,
       );
-      message = `${order.number} marked not delivered. The office will re-schedule it.`;
+      message = delivery.onVehicle
+        ? `${order.number} marked not delivered. Bring the goods back with the end-of-day return.`
+        : `${order.number} marked not delivered. The office will re-schedule it.`;
     });
   } catch (error) {
     return fail(error);

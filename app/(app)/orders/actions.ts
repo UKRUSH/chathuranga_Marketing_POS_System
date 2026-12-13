@@ -366,6 +366,11 @@ export async function cancelOrder(id: string, reason: string): Promise<FormState
       }
       customerId = order.customerId;
       number = order.number;
+      const [loaded] = await tx
+        .select({ number: schema.deliveries.number })
+        .from(schema.deliveries)
+        .where(and(eq(schema.deliveries.orderId, id), eq(schema.deliveries.onVehicle, true)));
+      if (loaded) throw new StockError(`Its goods are on a vehicle (${loaded.number}). Cancel it after the vehicle's end-of-day return has been checked.`);
       if (RESERVING_STATUSES.includes(order.status)) {
         const items = await tx.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, id));
         await changeReservations(tx, items, "release");

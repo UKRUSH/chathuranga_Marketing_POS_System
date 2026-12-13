@@ -30,6 +30,11 @@ export function Dialog({
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
+    // Next.js keeps recently visited pages mounted but hidden; a modal left open there would stay
+    // in the browser's top layer and block the new page. Hiding runs this cleanup, so close it.
+    return () => {
+      if (dialog.open) dialog.close();
+    };
   }, [open]);
 
   return (

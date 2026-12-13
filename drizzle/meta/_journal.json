@@ -36,6 +36,20 @@
       "when": 1797179767800,
       "tag": "0004_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797181761822,
+      "tag": "0005_vehicle_stock",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797183632662,
+      "tag": "0006_pos",
+      "breakpoints": true
     }
   ]
 }

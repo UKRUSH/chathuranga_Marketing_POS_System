@@ -752,6 +752,13 @@ export const deliveries = pgTable(
     note: text("note"),
     /** Value of what was actually handed over (line prices less the order discount share). */
     deliveredValue: money("delivered_value").notNull().default(0),
+    /**
+     * True while this delivery's goods are on the vehicle (loaded, not yet delivered or returned).
+     * Its order's reservation is then held in the vehicle's stock instead of the warehouse (Part 6).
+     */
+    onVehicle: boolean("on_vehicle").notNull().default(false),
+    /** The loading that put the goods on the vehicle. */
+    loadingId: uuid("loading_id").references((): AnyPgColumn => stockTransfers.id, { onDelete: "restrict" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -791,6 +798,365 @@ export const deliveryItems = pgTable(
   (t) => [index("delivery_items_delivery_idx").on(t.deliveryId)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Vehicle stock: loading, returns & discrepancies (Part 6)            */
+/* ------------------------------------------------------------------ */
+
+export const vehicleMovementType = pgEnum("vehicle_movement_type", [
+  "load", // warehouse → vehicle
+  "return", // vehicle → warehouse (sellable)
+  "damaged_return", // vehicle → warehouse damaged stock
+  "discrepancy", // counted at return ≠ expected
+  "order_delivery", // delivered call-center order
+  "sale", // POS sale (Part 7)
+  "sale_void", // voided POS sale (Part 7)
+]);
+
+export const discrepancyResolution = pgEnum("discrepancy_resolution", [
+  "write_off", // accepted as a loss
+  "charge_employee", // the responsible person pays it back
+  "found_later", // the missing stock turned up and goes back into the warehouse
+  "accepted", // a surplus kept in stock
+]);
+
+export const loadingSeq = pgSequence("loading_seq", { startWith: 1 });
+export const vehicleReturnSeq = pgSequence("vehicle_return_seq", { startWith: 1 });
+export const discrepancySeq = pgSequence("discrepancy_seq", { startWith: 1 });
+
+/** Current stock on each vehicle. Always equal to the sum of its movements. */
+export const vehicleStock = pgTable(
+  "vehicle_stock",
+  {
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    onHand: qty("on_hand").notNull().default(0),
+    /** Loaded for orders on this vehicle — POS can't sell it. Free to sell = on hand − reserved. */
+    reserved: qty("reserved").notNull().default(0),
+    lastMovementAt: timestamp("last_movement_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.vehicleId, t.productId] }),
+    check("vehicle_stock_on_hand_nonneg", sql`${t.onHand} >= 0`),
+    check("vehicle_stock_reserved_nonneg", sql`${t.reserved} >= 0`),
+    check("vehicle_stock_reserved_le_on_hand", sql`${t.reserved} <= ${t.onHand}`),
+  ],
+);
+
+/** The vehicle stock ledger: one row per change. Never updated or deleted. */
+export const vehicleStockMovements = pgTable(
+  "vehicle_stock_movements",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    type: vehicleMovementType("type").notNull(),
+    quantity: qty("quantity").notNull(),
+    balanceAfter: qty("balance_after").notNull(),
+    referenceType: text("reference_type"),
+    referenceId: uuid("reference_id"),
+    referenceNumber: text("reference_number"),
+    note: text("note"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("vehicle_stock_movements_vehicle_idx").on(t.vehicleId, t.createdAt),
+    index("vehicle_stock_movements_product_idx").on(t.vehicleId, t.productId, t.createdAt),
+  ],
+);
+
+/**
+ * Loading requests (warehouse → vehicle). The team leader asks; Inventory approves, which posts
+ * the stock movement. Status: pending → posted, or rejected / cancelled.
+ */
+export const stockTransfers = pgTable(
+  "stock_transfers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** LOAD-00001 */
+    number: text("number").notNull(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    loadDate: date("load_date").notNull(),
+    status: documentStatus("status").notNull().default("pending"),
+    notes: text("notes"),
+    requestedById: uuid("requested_by_id").references(() => users.id, { onDelete: "set null" }),
+    requestedByName: text("requested_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedByName: text("decided_by_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+  },
+  (t) => [
+    uniqueIndex("stock_transfers_number_key").on(t.number),
+    index("stock_transfers_status_idx").on(t.status, t.createdAt),
+    index("stock_transfers_vehicle_idx").on(t.vehicleId, t.loadDate),
+  ],
+);
+
+export const stockTransferItems = pgTable(
+  "stock_transfer_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    transferId: uuid("transfer_id")
+      .notNull()
+      .references(() => stockTransfers.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Needed for the orders on this loading (fixed). */
+    orderQuantity: qty("order_quantity").notNull().default(0),
+    /** Extra stock the team asked for, to sell from the vehicle. */
+    requestedExtra: qty("requested_extra").notNull().default(0),
+    /** Extra stock Inventory approved (filled on approval). */
+    approvedExtra: qty("approved_extra"),
+  },
+  (t) => [uniqueIndex("stock_transfer_items_product_key").on(t.transferId, t.productId)],
+);
+
+/** Deliveries whose goods travel with a loading. */
+export const stockTransferDeliveries = pgTable(
+  "stock_transfer_deliveries",
+  {
+    transferId: uuid("transfer_id")
+      .notNull()
+      .references(() => stockTransfers.id, { onDelete: "cascade" }),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => deliveries.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.transferId, t.deliveryId] }), index("stock_transfer_deliveries_delivery_idx").on(t.deliveryId)],
+);
+
+/**
+ * End-of-day return: everything left on the vehicle comes back. The team declares what it
+ * brings back; Inventory counts it and posts, which records any difference as a discrepancy.
+ */
+export const vehicleReturns = pgTable(
+  "vehicle_returns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** RET-00001 */
+    number: text("number").notNull(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    returnDate: date("return_date").notNull(),
+    status: documentStatus("status").notNull().default("pending"),
+    notes: text("notes"),
+    declaredById: uuid("declared_by_id").references(() => users.id, { onDelete: "set null" }),
+    declaredByName: text("declared_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    checkedById: uuid("checked_by_id").references(() => users.id, { onDelete: "set null" }),
+    checkedByName: text("checked_by_name"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    checkNote: text("check_note"),
+  },
+  (t) => [
+    uniqueIndex("vehicle_returns_number_key").on(t.number),
+    // One open return per vehicle at a time.
+    uniqueIndex("vehicle_returns_pending_key")
+      .on(t.vehicleId)
+      .where(sql`${t.status} = 'pending'`),
+    index("vehicle_returns_status_idx").on(t.status, t.createdAt),
+  ],
+);
+
+export const vehicleReturnItems = pgTable(
+  "vehicle_return_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    returnId: uuid("return_id")
+      .notNull()
+      .references(() => vehicleReturns.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** What the system says is on the vehicle when the return is checked. */
+    expectedQuantity: qty("expected_quantity").notNull().default(0),
+    /** What the team says it brought back (sellable / damaged). */
+    declaredQuantity: qty("declared_quantity").notNull().default(0),
+    declaredDamaged: qty("declared_damaged").notNull().default(0),
+    /** What Inventory physically counted (filled on posting). */
+    countedQuantity: qty("counted_quantity"),
+    countedDamaged: qty("counted_damaged"),
+  },
+  (t) => [uniqueIndex("vehicle_return_items_product_key").on(t.returnId, t.productId)],
+);
+
+export const stockDiscrepancies = pgTable(
+  "stock_discrepancies",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** DSC-00001 */
+    number: text("number").notNull(),
+    returnId: uuid("return_id")
+      .notNull()
+      .references(() => vehicleReturns.id, { onDelete: "restrict" }),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Counted − expected: negative = missing, positive = surplus. */
+    quantity: qty("quantity").notNull(),
+    unitCost: numeric("unit_cost", { precision: 14, scale: 4, mode: "number" }).notNull(),
+    value: money("value").notNull(),
+    reason: text("reason"),
+    responsibleEmployeeId: uuid("responsible_employee_id").references(() => employees.id, { onDelete: "restrict" }),
+    resolution: discrepancyResolution("resolution"),
+    resolutionNote: text("resolution_note"),
+    resolvedById: uuid("resolved_by_id").references(() => users.id, { onDelete: "set null" }),
+    resolvedByName: text("resolved_by_name"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("stock_discrepancies_number_key").on(t.number),
+    index("stock_discrepancies_open_idx").on(t.resolvedAt, t.createdAt),
+    index("stock_discrepancies_return_idx").on(t.returnId),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Settings                                                            */
+/* ------------------------------------------------------------------ */
+
+/** Small admin-editable business settings, e.g. the sales rep discount limit. */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedById: uuid("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+  updatedByName: text("updated_by_name"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ------------------------------------------------------------------ */
+/* Field sales POS (Part 7)                                            */
+/* ------------------------------------------------------------------ */
+
+export const saleStatus = pgEnum("sale_status", ["completed", "voided"]);
+/** How the sale is settled. Part 8 adds the payment records and more methods. */
+export const salePaymentMethod = pgEnum("sale_payment_method", ["cash", "credit"]);
+
+export const invoiceSeq = pgSequence("invoice_seq", { startWith: 1 });
+
+export const sales = pgTable(
+  "sales",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** INV-2026-000001 */
+    number: text("number").notNull(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    sellerId: uuid("seller_id").references(() => users.id, { onDelete: "set null" }),
+    sellerName: text("seller_name").notNull(),
+    /** Null for a walk-in customer. */
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    /** Snapshot shown on the receipt ("Walk-in customer" when unknown). */
+    customerName: text("customer_name").notNull(),
+    customerPhone: text("customer_phone"),
+    status: saleStatus("status").notNull().default("completed"),
+    paymentMethod: salePaymentMethod("payment_method").notNull().default("cash"),
+    subtotal: money("subtotal").notNull(),
+    lineDiscountTotal: money("line_discount_total").notNull().default(0),
+    saleDiscount: money("sale_discount").notNull().default(0),
+    total: money("total").notNull(),
+    /** (line + sale discounts) ÷ subtotal × 100. */
+    discountPercent: numeric("discount_percent", { precision: 5, scale: 2, mode: "number" }).notNull().default(0),
+    /** Cost of the goods sold at the time (average cost), for profit reports. */
+    costTotal: money("cost_total").notNull().default(0),
+    cashReceived: money("cash_received"),
+    changeGiven: money("change_given"),
+    notes: text("notes"),
+    /** Random token for the customer's receipt link (/r/<token>). */
+    publicToken: text("public_token").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    voidedById: uuid("voided_by_id").references(() => users.id, { onDelete: "set null" }),
+    voidedByName: text("voided_by_name"),
+    voidReason: text("void_reason"),
+    voidApprovedById: uuid("void_approved_by_id").references(() => users.id, { onDelete: "set null" }),
+    voidApprovedByName: text("void_approved_by_name"),
+  },
+  (t) => [
+    uniqueIndex("sales_number_key").on(t.number),
+    uniqueIndex("sales_public_token_key").on(t.publicToken),
+    index("sales_created_idx").on(t.createdAt),
+    index("sales_vehicle_idx").on(t.vehicleId, t.createdAt),
+    index("sales_team_idx").on(t.teamId, t.createdAt),
+    index("sales_seller_idx").on(t.sellerId, t.createdAt),
+    index("sales_customer_idx").on(t.customerId, t.createdAt),
+  ],
+);
+
+export const saleItems = pgTable(
+  "sale_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    productName: text("product_name").notNull(),
+    sku: text("sku").notNull(),
+    unit: text("unit").notNull(),
+    quantity: qty("quantity").notNull(),
+    unitPrice: money("unit_price").notNull(),
+    /** Discount amount on this line (not per unit). */
+    discount: money("discount").notNull().default(0),
+    lineTotal: money("line_total").notNull(),
+    unitCost: numeric("unit_cost", { precision: 14, scale: 4, mode: "number" }).notNull().default(0),
+  },
+  (t) => [index("sale_items_sale_idx").on(t.saleId), index("sale_items_product_idx").on(t.productId)],
+);
+
+/** A discount above the seller's limit, approved on the spot by a team leader (or admin). */
+export const discountApprovals = pgTable(
+  "discount_approvals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    saleId: uuid("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    sellerId: uuid("seller_id").references(() => users.id, { onDelete: "set null" }),
+    approvedById: uuid("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+    approvedByName: text("approved_by_name").notNull(),
+    discountAmount: money("discount_amount").notNull(),
+    discountPercent: numeric("discount_percent", { precision: 5, scale: 2, mode: "number" }).notNull(),
+    limitPercent: numeric("limit_percent", { precision: 5, scale: 2, mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("discount_approvals_sale_idx").on(t.saleId)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -812,3 +1178,8 @@ export type Team = typeof teams.$inferSelect;
 export type TeamMemberRole = (typeof teamMemberRole.enumValues)[number];
 export type Delivery = typeof deliveries.$inferSelect;
 export type DeliveryStatus = (typeof deliveryStatus.enumValues)[number];
+export type VehicleMovementType = (typeof vehicleMovementType.enumValues)[number];
+export type DiscrepancyResolution = (typeof discrepancyResolution.enumValues)[number];
+export type Sale = typeof sales.$inferSelect;
+export type SaleStatus = (typeof saleStatus.enumValues)[number];
+export type SalePaymentMethod = (typeof salePaymentMethod.enumValues)[number];
