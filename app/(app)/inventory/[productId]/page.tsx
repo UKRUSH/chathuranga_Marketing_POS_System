@@ -103,7 +103,7 @@ async function StockCard({ params, searchParams }: Props) {
           </div>
           <dl className={cn("grid grid-cols-2 gap-3 sm:grid-cols-3", stats.length === 6 ? "lg:grid-cols-6" : "lg:grid-cols-4")}>
             {stats.map((s) => (
-              <div key={s.label} className="glass-subtle grid gap-0.5 rounded-2xl p-3.5">
+              <div key={s.label} className="surface-muted grid gap-0.5 rounded-lg p-3.5">
                 <dt className="text-xs font-semibold text-subtle">{s.label}</dt>
                 <dd className={cn("text-lg font-extrabold tabular-nums", "strong" in s && s.strong && "text-primary", "danger" in s && s.danger && "text-destructive")}>
                   {s.value}

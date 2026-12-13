@@ -171,9 +171,9 @@ built last because it summarises data from every other module. Each part ends wi
 | 1 | Core Platform, User Roles & Security | 1 | — | ✅ Done |
 | 2 | Product & Category Management | 3 (products) | 1 | ✅ Done |
 | 3 | Warehouse Inventory Management | 4 | 2 | ✅ Done |
-| 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | ⏳ Next |
-| 5 | Delivery Teams & Vehicles | 6 | 1, 4 | Planned |
-| 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | Planned |
+| 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | ✅ Done |
+| 5 | Delivery Teams & Vehicles | 6 | 1, 4 | ✅ Done |
+| 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | ⏳ Next |
 | 7 | Field Sales POS | 8 | 6 | Planned |
 | 8 | Payment Management | 9 | 4, 7 | Planned |
 | 9 | Reports & Export | 10 | 2–8 | Planned |
@@ -380,47 +380,135 @@ single-page GRN printout and print isolation between pages.
 
 ---
 
-### Part 4 — Customers & Call-Center Orders
+### Part 4 — Customers & Call-Center Orders ✅
+
+**Status:** Done (13 Dec 2026)
 
 **Delivers**
-- **Customers:** name, shop/business name, phone (unique, primary search key), second phone,
-  address, area/route, customer type (retail/wholesale), credit limit, notes, active flag.
-  Customer profile shows order history, payment history and outstanding balance.
-- **Phone order entry** built for speed: search customer by phone (create inline if new), add
-  products with **live warehouse availability**, quantities, unit price, line/overall discount,
-  delivery date, delivery address/area, notes.
-- **Unique order IDs** (e.g. `ORD-2026-000123`), order confirmation screen + printable/shareable
-  confirmation.
-- Order statuses: Draft → Confirmed (stock **reserved**) → Assigned → Out for delivery →
-  Delivered / Partially delivered / Failed → Closed; or Cancelled (stock **released**).
-- Status timeline per order (who/when), cancellation with reason, editing confirmed orders
-  re-checks stock.
-- Order list with filters (status, date, area, team, customer) and search by order ID/phone.
+- **Customers (CUS-00001…):** contact name, shop/business name, mobile (unique; stored as
+  `07XXXXXXXX` however it is typed — `+94 77…`, `077-…` all match), second phone, address,
+  area, type (retail / wholesale), credit limit (enforced in Part 8), notes, active/inactive.
+  Search by phone, name, shop or code. Profile with order history, open-order value, delivered
+  value and credit limit (payments & outstanding balance arrive in Part 8).
+- **Areas / routes:** create, rename, deactivate; used by customers and orders (and by delivery
+  teams in Part 5).
+- **Phone order entry** (`/orders/new`), built for a live call: type the caller's number → pick
+  the customer (or add a new one without leaving the screen) → delivery details fill in →
+  scan/search products showing **live available stock** → quantity, unit price, line discount,
+  order discount → Confirm or Save as draft. Works on a phone.
+- **Pricing rule:** a line can be re-priced or discounted down to the product's *lowest allowed
+  price*; with no lowest price set, no discount. The order discount can't take the total below
+  the sum of those floors. Checked live in the form and again on the server.
+- **Unique order numbers** `ORD-2026-000001`, gap-free (a failed confirmation doesn't use up a
+  number).
+- **Statuses:** Draft → Confirmed (**stock reserved**) → Assigned → Out for delivery →
+  Delivered / Partly delivered / Failed → Closed, or Cancelled (**stock released**). Part 4
+  drives Draft / Confirmed / Cancelled; Parts 5 and 8 drive the rest.
+- **Reservations:** confirming reserves stock in one transaction with row locks (products locked
+  in a fixed order to avoid deadlocks); editing a confirmed order releases and re-reserves,
+  re-checking availability; cancelling (reason required) releases. Inventory adjustments and
+  damage records can't take stock that is reserved for orders.
+- **Order page:** items, totals, delivery details, status timeline (who/when/note), confirm,
+  edit, cancel, **print** confirmation and **share** (phone share sheet, or copy a text summary
+  to paste into any messaging app).
+- **Order list:** status tabs with counts (Open, Draft, Confirmed, … All), search by order
+  number / customer / phone, area and delivery-date filters.
+- Dashboard: Orders card (taken today, due today, waiting for a team, drafts, month value).
+- **Visibility:** Office and Admin take and manage orders; Inventory views them; Team Leaders and
+  Sales Reps will see only orders assigned to their team (assignment arrives in Part 5).
 
-**Data:** `customers`, `areas`, `orders`, `order_items`, `order_status_history`.
-**Screens:** `/customers`, `/customers/[id]`, `/orders`, `/orders/new`, `/orders/[id]`.
+**Data:** `areas`, `customers`, `orders`, `order_items` (product name/SKU/unit snapshots,
+`delivered_quantity` for Part 5), `order_status_history`; enums `order_status`,
+`customer_type`; sequences `customer_code_seq`, `order_seq`. Migration `0003_orders`
+(applied to Neon).
+**Screens:** `/customers` (+ `new`, `[id]`, `[id]/edit`, `areas`), `/orders` (+ `new`, `[id]`,
+`[id]/edit`).
 **Permissions:** `customers.view/manage`, `orders.view/create/manage`.
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database — 41 of 41
+checks passed, zero browser console errors. Covered phone normalisation and duplicates, the price
+floor and discount rules, reserve/re-reserve/release with exact reserved quantities, blocked
+over-ordering, drafts not reserving, quick customer creation, past delivery dates, adjustments
+refused on reserved stock, gap-free numbering, Sales Rep restrictions and the phone layout.
+(One earlier run ended because the local test server process exited without any error message;
+it did not happen again on the clean re-run.)
+
+**Implementation notes for later parts**
+- Deliveries (Part 5) must post `order_delivery` movements with `consumesReservation: true` and
+  release any undelivered remainder with `changeReservations(…, "release")`.
+- Take document numbers only after the checks that can fail, or pre-check first — Postgres
+  sequences don't roll back.
+- `scopeFor(user)` in `lib/data/orders.ts` is where team-based visibility plugs in (Part 5).
 
 ---
 
-### Part 5 — Delivery Teams & Vehicles
+### Part 5 — Delivery Teams & Vehicles ✅
+
+**Status:** Done (13 Dec 2026) — migration `0004_delivery` must be applied to Neon with
+`npm run db:migrate` before deploying.
 
 **Delivers**
-- **Vehicles:** registration no., type, capacity, assigned team, status (available / on trip /
-  maintenance), insurance & revenue licence expiry dates, notes.
-- **Teams:** name, team leader (employee), members (employees: sales reps, drivers, helpers),
-  areas/routes covered, assigned vehicle.
-- **Order assignment:** office assigns confirmed orders to a team (bulk assign by area/date).
-- **Delivery workflow** (mobile-first for team leaders): today's delivery list, mark delivered /
-  partially delivered (qty per line) / failed (reason), capture receiver name, delivery
-  confirmation.
-- Separate stock and sales history per team (views fed by Parts 6–8).
-- Team and employee performance (orders delivered, success rate, sales value) — base queries.
+- **Vehicles:** registration no. (stored as `WP CAB-1234`; "wp cab 1234" and "WPCAB1234" count
+  as the same plate), type, make/model, load capacity (kg), status (available / on trip /
+  maintenance), insurance and revenue-licence expiry with "due soon" (30 days) and "expired"
+  warnings, notes. Deactivated, never deleted. The office sets maintenance / available; "on
+  trip" is set by the team starting its run and cleared when it ends the trip.
+- **Teams:** name, one leader, members (sales rep / driver / helper — role guessed from the job
+  title), one vehicle, areas covered, notes. An employee can be in one team; a vehicle belongs
+  to one team. Deactivating a team (only when it has no open deliveries) releases its people and
+  vehicle. Team page: people with login status, vehicle and documents, areas, last-30-day
+  results (delivered, not delivered, success rate, value) and outcomes recorded per person.
+- **Order assignment** (`/deliveries/assign`): pick a run date and area; confirmed orders due
+  that day or earlier (overdue and failed ones included) are listed with the teams covering
+  their area suggested; "Select its areas" ticks a team's orders; assign in bulk. Single orders
+  can be assigned, moved to another team ("Change team") or taken back from the order or
+  delivery page. Stock stays reserved throughout. Delivery numbers `DLV-00001`.
+- **Today's run** (`/deliveries/today`, phone-first): the team's deliveries due today (plus
+  overdue ones) with call buttons and progress; **Start run** puts them out for delivery and the
+  vehicle on trip (refused if the vehicle is in maintenance); **End trip** frees the vehicle once
+  every delivery has an outcome.
+- **Recording the outcome** (`/deliveries/[id]`): quantity handed over per line (± buttons),
+  receiver's name (required), note. All of it → Delivered; less → Partly delivered (the rest is
+  released back to available, the order is finished); nothing → **Not delivered** with a reason
+  (customer not available, shop closed, refused, couldn't pay, wrong address, ran out of time,
+  vehicle breakdown, other). A failed order keeps its reservation and goes back on the assign
+  board as a retry, or can be cancelled. Printable delivery note with signature lines; "Open in
+  Maps" link for the address.
+- **Stock:** a delivery posts `order_delivery` movements (linked to the order in the ledger),
+  consuming the reservation; the delivered value (line prices less the share of the order
+  discount) is stored on the delivery and drives team results and the customer's delivered value.
+- **Visibility:** Team Leaders and Sales Reps see only their own team's deliveries, and only orders
+  that were ever given to their team. Office/Admin manage everything; Inventory views. Office can
+  also record an outcome phoned in by a team. Sales Reps can't open team management.
+- Dashboard: deliveries today (to deliver / delivered / not delivered / value), vehicles on the
+  road, in maintenance, documents expiring, and orders waiting for a team. Menu: new
+  **Deliveries** item; Teams & Vehicles is live.
+- Order screens: delivery history on the order page, Assign / Send again / Change team / Take
+  back buttons, Failed and Partly delivered tabs; out-for-delivery orders can't be cancelled.
 
-**Data:** `vehicles`, `teams`, `team_members`, `team_areas`, `deliveries`, `delivery_items`.
-**Screens:** `/teams`, `/teams/[id]`, `/vehicles`, `/vehicles/[id]`, `/deliveries`,
-`/deliveries/today` (mobile).
+**Data:** `vehicles`, `teams`, `team_members`, `team_areas`, `deliveries`, `delivery_items`
+(product name/unit snapshots); enums `vehicle_status`, `team_member_role`, `delivery_status`;
+sequence `delivery_seq`. Partial unique indexes: one active delivery per order, one leader per
+team, one team per employee and per vehicle. Migration `0004_delivery`.
+**Screens:** `/teams` (+ `new`, `[id]`, `[id]/edit`), `/vehicles` (+ `new`, `[id]`,
+`[id]/edit`), `/deliveries`, `/deliveries/today`, `/deliveries/assign`, `/deliveries/[id]`.
 **Permissions:** `delivery.view`, `delivery.manage`, `delivery.update` (own team).
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database — 59 of 59
+checks passed, zero browser console errors. Covered plate normalisation and duplicates, expiry
+warnings, the one-team-per-person rule (including a forged form submission), bulk and single
+assignment, take back, change team, team scoping for leaders and reps, start run / end trip and
+vehicle status, partial delivery with exact stock and reservation numbers, failed delivery keeping
+its reservation and being re-sent, the delivered value, team results, the phone layouts and the
+audit log.
+
+**Implementation notes for later parts**
+- Delivered stock currently leaves the **warehouse** (`consumeOrderStock` in
+  `app/(app)/deliveries/actions.ts`). Part 6 should load order goods onto the vehicle by
+  consuming the order's warehouse reservation at loading time, then switch `consumeOrderStock`
+  to deduct the **vehicle's** stock, so nothing is counted twice.
+- `RESERVING_STATUSES` now includes `out_for_delivery` and `failed`.
+- Per-person results are "outcomes recorded by"; per-rep sales value comes from POS (Part 7).
 
 ---
 

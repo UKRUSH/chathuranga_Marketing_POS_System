@@ -54,7 +54,7 @@ function DetailSkeleton() {
 function DetailRow({ icon: Icon, label, children }: { icon: typeof Phone; label: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <span className="glass-subtle flex size-9 shrink-0 items-center justify-center rounded-xl text-primary">
+      <span className="surface-muted flex size-9 shrink-0 items-center justify-center rounded-xl text-primary">
         <Icon className="size-4" aria-hidden />
       </span>
       <div className="grid min-w-0 gap-0.5">

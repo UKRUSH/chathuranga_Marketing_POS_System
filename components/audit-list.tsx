@@ -1,5 +1,8 @@
 import {
   CircleAlert,
+  ClipboardList,
+  MapPin,
+  Store,
   CircleX,
   PackageMinus,
   Truck,
@@ -40,6 +43,10 @@ function iconFor(action: string): { icon: LucideIcon; tone: string } {
   if (action.startsWith("inventory.damage")) return { icon: PackageMinus, tone: "text-destructive bg-destructive/12" };
   if (action === "inventory.adjustment_reject") return { icon: CircleX, tone: "text-destructive bg-destructive/12" };
   if (action.startsWith("inventory.")) return { icon: Warehouse, tone: "text-primary bg-primary/12" };
+  if (action === "order.cancel") return { icon: CircleX, tone: "text-destructive bg-destructive/12" };
+  if (action.startsWith("order.")) return { icon: ClipboardList, tone: "text-primary bg-primary/12" };
+  if (action.startsWith("customer.")) return { icon: Store, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14" };
+  if (action.startsWith("area.")) return { icon: MapPin, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14" };
   if (action.startsWith("employee.")) return { icon: UserRound, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14" };
   return { icon: Settings, tone: "text-subtle bg-foreground/6" };
 }
@@ -52,7 +59,7 @@ function MetadataDetails({ entry }: { entry: AuditLog }) {
   return (
     <details className="group mt-2 text-xs">
       <summary className="cursor-pointer font-semibold text-primary select-none hover:underline">Details</summary>
-      <div className="glass-subtle mt-2 grid gap-2 rounded-xl p-3">
+      <div className="surface-muted mt-2 grid gap-2 rounded-xl p-3">
         {changes && Object.keys(changes).length > 0 && (
           <dl className="grid gap-1">
             {Object.entries(changes).map(([field, { from, to }]) => (
@@ -88,7 +95,7 @@ function MetadataDetails({ entry }: { entry: AuditLog }) {
 
 export function AuditList({ entries, compact }: { entries: AuditLog[]; compact?: boolean }) {
   return (
-    <ol className="divide-y divide-glass-border">
+    <ol className="divide-y divide-border">
       {entries.map((entry) => {
         const { icon: Icon, tone } = iconFor(entry.action);
         return (

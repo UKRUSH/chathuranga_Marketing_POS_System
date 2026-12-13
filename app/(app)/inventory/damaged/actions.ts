@@ -1,5 +1,6 @@
 "use server";
 
+import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -47,6 +48,20 @@ export async function recordDamage(_prev: FormState, formData: FormData): Promis
 
   const user = auth.user;
   const db = await getDb();
+  // Pre-check so an obviously impossible request doesn't use up a DMG number
+  // (postMovement re-checks under a row lock inside the transaction).
+  const [stock] = await db
+    .select({ onHand: schema.warehouseStock.onHand, reserved: schema.warehouseStock.reserved })
+    .from(schema.warehouseStock)
+    .where(eq(schema.warehouseStock.productId, productId));
+  const available = (stock?.onHand ?? 0) - (stock?.reserved ?? 0);
+  if (quantity > available) {
+    return {
+      status: "error",
+      fieldErrors: { quantity: [`Only ${formatQty(Math.max(available, 0), product.unit)} of "${product.name}" can be marked damaged (the rest is reserved or not in stock)`] },
+      values,
+    };
+  }
   let number = "";
   try {
     await db.transaction(async (tx) => {

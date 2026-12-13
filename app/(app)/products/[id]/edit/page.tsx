@@ -20,7 +20,7 @@ type Props = PageProps<"/products/[id]/edit">;
 export default function EditProductPage({ params }: Props) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <Suspense fallback={<Skeleton className="h-8 w-40 rounded-full" />}>
+      <Suspense fallback={<Skeleton className="h-8 w-40 rounded-lg" />}>
         <BackLink params={params} />
       </Suspense>
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>

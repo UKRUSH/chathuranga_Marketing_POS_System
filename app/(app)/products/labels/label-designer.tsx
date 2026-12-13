@@ -110,7 +110,7 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
               {searching && <LoaderCircle className="absolute top-1/2 right-4 size-4 -translate-y-1/2 animate-spin text-subtle" />}
             </div>
             {results.length > 0 && (
-              <ul className="glass-subtle grid max-h-64 overflow-y-auto rounded-2xl p-1">
+              <ul className="surface-muted grid max-h-64 overflow-y-auto rounded-lg p-1">
                 {results.map((r) => (
                   <li key={r.id}>
                     <button type="button" onClick={() => add(r)} className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent">
@@ -130,7 +130,7 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
             ) : (
               <ul className="grid gap-2">
                 {lines.map((l) => (
-                  <li key={l.id} className="glass-subtle flex items-center gap-2 rounded-2xl p-2.5 pl-3.5">
+                  <li key={l.id} className="surface-muted flex items-center gap-2 rounded-lg p-2.5 pl-3.5">
                     <div className="grid min-w-0 flex-1">
                       <span className="truncate text-sm font-semibold">{l.name}</span>
                       <span className="font-mono text-[11px] text-subtle">{l.barcode ?? `${l.sku} (SKU)`}</span>
@@ -205,7 +205,7 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
         </Card>
       </div>
 
-      <div className="glass min-w-0 overflow-x-auto rounded-xl p-4 sm:p-6">
+      <div className="surface min-w-0 overflow-x-auto rounded-xl p-4 sm:p-6">
         {sheets.length === 0 ? (
           <p className="py-20 text-center text-sm text-subtle">The label preview appears here.</p>
         ) : (

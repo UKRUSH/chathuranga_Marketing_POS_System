@@ -20,6 +20,7 @@ function referenceHref(type: string | null, id: string | null): string | null {
   if (type === "receipt") return `/inventory/receipts/${id}`;
   if (type === "adjustment") return `/inventory/adjustments/${id}`;
   if (type === "damage") return "/inventory/damaged";
+  if (type === "order") return `/orders/${id}`;
   return null;
 }
 

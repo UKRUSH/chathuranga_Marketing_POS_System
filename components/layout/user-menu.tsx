@@ -33,7 +33,7 @@ export function UserMenu({ name, roleLabel, username }: { name: string; roleLabe
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2.5 rounded-full p-1 pr-2 transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none sm:pr-3"
+        className="flex items-center gap-2.5 rounded-lg p-1 pr-2 transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none sm:pr-3"
       >
         <Avatar name={name} className="size-8" />
         <span className="hidden text-left leading-tight sm:grid">
@@ -46,7 +46,7 @@ export function UserMenu({ name, roleLabel, username }: { name: string; roleLabe
       {open && (
         <div
           role="menu"
-          className="glass-strong animate-in absolute right-0 z-50 mt-2 w-64 rounded-2xl p-2"
+          className="surface-raised animate-in absolute right-0 z-50 mt-2 w-64 rounded-lg p-2"
         >
           <div className="flex items-center gap-3 px-3 py-2.5">
             <Avatar name={name} />
@@ -57,7 +57,7 @@ export function UserMenu({ name, roleLabel, username }: { name: string; roleLabe
               </span>
             </div>
           </div>
-          <div className="my-1 h-px bg-glass-border" />
+          <div className="my-1 h-px bg-border" />
           <Link
             role="menuitem"
             href="/profile"
@@ -70,7 +70,7 @@ export function UserMenu({ name, roleLabel, username }: { name: string; roleLabe
             <span>Theme</span>
             <ThemeToggle />
           </div>
-          <div className="my-1 h-px bg-glass-border" />
+          <div className="my-1 h-px bg-border" />
           <form action={logout}>
             <button
               role="menuitem"

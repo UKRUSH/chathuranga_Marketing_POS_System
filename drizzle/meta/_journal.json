@@ -22,6 +22,20 @@
       "when": 1797165488523,
       "tag": "0002_inventory",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797167138120,
+      "tag": "0003_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797179767800,
+      "tag": "0004_delivery",
+      "breakpoints": true
     }
   ]
 }

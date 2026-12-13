@@ -97,7 +97,7 @@ async function EmployeesTable({ searchParams }: Pick<PageProps<"/employees">, "s
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/employees" className="grid gap-3 border-b border-glass-border p-4 sm:p-5 md:grid-cols-[1fr_11rem_12rem_auto]">
+      <Form action="/employees" className="grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_11rem_12rem_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
           <Input
@@ -201,7 +201,7 @@ async function EmployeesTable({ searchParams }: Pick<PageProps<"/employees">, "s
           </div>
 
           {/* Phone: cards */}
-          <ul className="divide-y divide-glass-border md:hidden">
+          <ul className="divide-y divide-border md:hidden">
             {rows.map((row) => (
               <li key={row.id}>
                 <Link href={`/employees/${row.id}`} className="flex items-center gap-3 px-4 py-3.5 active:bg-accent/60">

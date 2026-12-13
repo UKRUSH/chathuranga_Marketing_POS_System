@@ -111,14 +111,63 @@ export async function postMovement(tx: Transaction | Database, input: MovementIn
   return { onHand, damaged, reserved: current.reserved };
 }
 
-/** GRN-00001, ADJ-00001, DMG-00001 from their Postgres sequences. */
+/** GRN-00001, ADJ-00001, DMG-00001, DLV-00001 from their Postgres sequences. */
 export async function nextDocumentNumber(
   tx: Transaction | Database,
-  kind: "grn" | "adjustment" | "damage",
+  kind: "grn" | "adjustment" | "damage" | "delivery",
 ): Promise<string> {
-  const seq = { grn: "grn_seq", adjustment: "adjustment_seq", damage: "damage_seq" }[kind];
-  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG" }[kind];
+  const seq = { grn: "grn_seq", adjustment: "adjustment_seq", damage: "damage_seq", delivery: "delivery_seq" }[kind];
+  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG", delivery: "DLV" }[kind];
   // `seq` comes from the fixed map above, so inlining it is safe.
   const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('${seq}')::text as n`));
   return `${prefix}-${result.rows[0].n.padStart(5, "0")}`;
+}
+
+/**
+ * Reserves (positive delta) or releases (negative delta) warehouse stock for orders.
+ * Reservations don't change on-hand, so they are not ledger rows; the order's status history
+ * records them. Lines are locked in a fixed order (by product id) so two orders confirming at
+ * the same time can't deadlock.
+ */
+export async function changeReservations(
+  tx: Transaction | Database,
+  lines: { productId: string; quantity: number }[],
+  direction: "reserve" | "release",
+) {
+  const merged = new Map<string, number>();
+  for (const l of lines) merged.set(l.productId, roundQty((merged.get(l.productId) ?? 0) + l.quantity));
+  const productIds = [...merged.keys()].sort();
+  const shortages: string[] = [];
+
+  for (const productId of productIds) {
+    const quantity = merged.get(productId)!;
+    await tx.insert(schema.warehouseStock).values({ productId }).onConflictDoNothing();
+    const [current] = await tx
+      .select({
+        onHand: schema.warehouseStock.onHand,
+        reserved: schema.warehouseStock.reserved,
+        productName: schema.products.name,
+        unit: schema.products.unit,
+      })
+      .from(schema.warehouseStock)
+      .innerJoin(schema.products, eq(schema.products.id, schema.warehouseStock.productId))
+      .where(eq(schema.warehouseStock.productId, productId))
+      .for("update", { of: schema.warehouseStock });
+
+    let reserved: number;
+    if (direction === "reserve") {
+      const available = roundQty(current.onHand - current.reserved);
+      if (quantity > available) {
+        shortages.push(`"${current.productName}" — need ${formatQty(quantity, current.unit)}, only ${formatQty(Math.max(available, 0), current.unit)} available`);
+        continue;
+      }
+      reserved = roundQty(current.reserved + quantity);
+    } else {
+      // Never below zero, even if data were inconsistent.
+      reserved = Math.max(0, roundQty(current.reserved - quantity));
+    }
+    await tx.update(schema.warehouseStock).set({ reserved }).where(eq(schema.warehouseStock.productId, productId));
+  }
+
+  if (shortages.length) throw new StockError(`Not enough stock: ${shortages.join("; ")}.`);
 }

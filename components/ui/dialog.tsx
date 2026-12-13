@@ -40,7 +40,7 @@ export function Dialog({
         if (e.target === ref.current) onClose();
       }}
       className={cn(
-        "glass-strong m-auto w-[calc(100%-2rem)] max-w-md rounded-xl p-0 text-foreground backdrop:bg-black/35 backdrop:backdrop-blur-sm open:animate-in",
+        "surface-raised m-auto w-[calc(100%-2rem)] max-w-md rounded-xl p-0 text-foreground backdrop:bg-slate-950/45 open:animate-in",
         className,
       )}
     >
@@ -53,7 +53,7 @@ export function Dialog({
           <button
             type="button"
             onClick={onClose}
-            className="-m-1 flex size-8 shrink-0 items-center justify-center rounded-full text-subtle hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+            className="-m-1 flex size-8 shrink-0 items-center justify-center rounded-lg text-subtle hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
             aria-label="Close"
           >
             <X className="size-4" />

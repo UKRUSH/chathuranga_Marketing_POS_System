@@ -150,7 +150,7 @@ export function ProductForm({
               </Field>
             )}
             <div className="grid gap-5 sm:grid-cols-2">
-              <label className="glass-subtle flex cursor-pointer items-start gap-3 rounded-2xl p-4">
+              <label className="surface-muted flex cursor-pointer items-start gap-3 rounded-lg p-4">
                 <input type="checkbox" name="taxable" defaultChecked={state.values ? state.values.taxable === "on" : defaults.taxable} className="mt-0.5 size-4 accent-[var(--primary)]" />
                 <span className="grid gap-0.5">
                   <span className="text-sm font-semibold">VAT applicable</span>

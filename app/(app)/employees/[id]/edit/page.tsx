@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "Edit employee" };
 export default function EditEmployeePage({ params }: PageProps<"/employees/[id]/edit">) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <Suspense fallback={<Skeleton className="h-8 w-40 rounded-full" />}>
+      <Suspense fallback={<Skeleton className="h-8 w-40 rounded-lg" />}>
         <BackLink params={params} />
       </Suspense>
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>

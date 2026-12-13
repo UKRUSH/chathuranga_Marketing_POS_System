@@ -1,0 +1,257 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Form from "next/form";
+import Link from "next/link";
+import { ChevronRight, CircleCheck, CircleX, Flag, MapPin, Navigation, PackageCheck, Phone, Truck, Users } from "lucide-react";
+import { AccessDenied } from "@/components/access-denied";
+import { ActionButton } from "@/components/action-button";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Select } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireUser } from "@/lib/auth/dal";
+import { can } from "@/lib/auth/permissions";
+import { canWorkOnTeam, getMyTeam, isTeamScoped, teamOptions, teamRun } from "@/lib/data/delivery";
+import { firstParam } from "@/lib/data/search";
+import { DELIVERY_STATUS, FAILURE_REASONS, VEHICLE_STATUS } from "@/lib/delivery-labels";
+import { formatDate, formatMoney, todayIso } from "@/lib/format";
+import { formatPhone } from "@/lib/phone";
+import { formatQty } from "@/lib/products";
+import { cn } from "@/lib/utils";
+import { endTrip, startRun } from "../actions";
+
+export const metadata: Metadata = { title: "Today's run" };
+
+type Props = PageProps<"/deliveries/today">;
+
+export default function TodayPage({ searchParams }: Props) {
+  return (
+    <Suspense
+      fallback={
+        <div className="grid gap-4">
+          <Skeleton className="h-28 rounded-xl" />
+          {Array.from({ length: 3 }, (_, i) => (
+            <Skeleton key={i} className="h-28 rounded-xl" />
+          ))}
+        </div>
+      }
+    >
+      <Today searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Today({ searchParams }: Pick<Props, "searchParams">) {
+  const user = await requireUser();
+  if (!can(user.role, "delivery.view") && !can(user.role, "delivery.update")) return <AccessDenied />;
+  const sp = await searchParams;
+  const today = todayIso();
+  const scoped = isTeamScoped(user);
+
+  let teamId: string | null = null;
+  let teams: Awaited<ReturnType<typeof teamOptions>> = [];
+  if (scoped) {
+    const mine = await getMyTeam(user);
+    teamId = mine?.isActive ? mine.teamId : null;
+  } else {
+    teams = await teamOptions();
+    const wanted = firstParam(sp.team);
+    teamId = teams.find((t) => t.id === wanted)?.id ?? teams[0]?.id ?? null;
+  }
+
+  const header = (
+    <PageHeader
+      eyebrow={formatDate(today)}
+      title="Today's run"
+      description={scoped ? "Your team's deliveries for today. Tap a delivery to record what was handed over." : "Follow any team's deliveries for today."}
+      actions={
+        !scoped && teams.length > 1 ? (
+          <Form action="/deliveries/today" className="flex gap-2">
+            <Select name="team" defaultValue={teamId ?? ""} aria-label="Team" className="min-w-52">
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+            <Button type="submit" variant="secondary">
+              Show
+            </Button>
+          </Form>
+        ) : undefined
+      }
+    />
+  );
+
+  if (!teamId) {
+    return (
+      <>
+        {header}
+        <Card className="animate-in">
+          <EmptyState
+            icon={Users}
+            title={scoped ? "You're not in a delivery team" : "No active teams"}
+            description={scoped ? "Ask the office to add you to a team. Your deliveries will appear here." : "Create a team under Teams & Vehicles."}
+            action={
+              can(user.role, "delivery.manage") ? (
+                <Link href="/teams/new" className={buttonVariants()}>
+                  New team
+                </Link>
+              ) : undefined
+            }
+          />
+        </Card>
+      </>
+    );
+  }
+
+  const run = await teamRun(teamId, today);
+  if (!run) return header;
+  const { team, vehicle, deliveries } = run;
+  const canAct = await canWorkOnTeam(user, team.id);
+  const waiting = deliveries.filter((d) => d.status === "assigned");
+  const out = deliveries.filter((d) => d.status === "out_for_delivery");
+  const finished = deliveries.filter((d) => d.status !== "assigned" && d.status !== "out_for_delivery");
+  const deliveredValue = finished.reduce((s, d) => s + d.deliveredValue, 0);
+  const onTrip = vehicle?.status === "on_trip";
+  const total = deliveries.length;
+  const doneCount = finished.length;
+
+  return (
+    <>
+      {header}
+      <Card className="animate-in">
+        <CardContent className="grid gap-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="grid gap-1">
+              <p className="text-lg font-bold">{team.name}</p>
+              <p className="flex flex-wrap items-center gap-2 text-sm text-subtle">
+                <Truck className="size-4" aria-hidden />
+                {vehicle ? (
+                  <>
+                    <span className="font-mono font-semibold text-foreground">{vehicle.registrationNo}</span>
+                    <Badge variant={VEHICLE_STATUS[vehicle.status].variant}>{VEHICLE_STATUS[vehicle.status].label}</Badge>
+                  </>
+                ) : (
+                  "No vehicle"
+                )}
+              </p>
+            </div>
+            {canAct && (
+              <div className="flex flex-wrap gap-2">
+                {waiting.length > 0 && (
+                  <ActionButton
+                    variant="primary"
+                    size="md"
+                    action={startRun.bind(null, team.id)}
+                    confirm={{
+                      title: `Start the run with ${waiting.length} deliver${waiting.length === 1 ? "y" : "ies"}?`,
+                      description: vehicle ? `${vehicle.registrationNo} will show as on trip until you end the trip.` : "These orders will show as out for delivery.",
+                      confirmLabel: "Start run",
+                    }}
+                  >
+                    <Navigation /> Start run
+                  </ActionButton>
+                )}
+                {onTrip && out.length === 0 && waiting.length === 0 && (
+                  <ActionButton
+                    variant="outline"
+                    size="md"
+                    action={endTrip.bind(null, team.id)}
+                    confirm={{ title: "Back at the depot?", description: `${vehicle?.registrationNo} becomes available again.`, confirmLabel: "End trip" }}
+                  >
+                    <Flag /> End trip
+                  </ActionButton>
+                )}
+              </div>
+            )}
+          </div>
+          {total > 0 && (
+            <div className="grid gap-2">
+              <div className="h-2 overflow-hidden rounded-full bg-foreground/8" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={doneCount} aria-label="Deliveries finished">
+                <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.round((doneCount / total) * 100)}%` }} />
+              </div>
+              <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
+                <span>
+                  <strong className="text-foreground">{doneCount}</strong> of {total} finished
+                </span>
+                {waiting.length > 0 && <span>{waiting.length} waiting to leave</span>}
+                {out.length > 0 && <span>{out.length} on the road</span>}
+                <span>{formatMoney(deliveredValue)} delivered</span>
+              </p>
+            </div>
+          )}
+          {vehicle?.status === "maintenance" && waiting.length > 0 && (
+            <Alert variant="warning" title="Vehicle in maintenance">
+              The run can&apos;t start until the office marks {vehicle.registrationNo} available.
+            </Alert>
+          )}
+        </CardContent>
+      </Card>
+
+      {total === 0 ? (
+        <Card className="animate-in">
+          <EmptyState icon={PackageCheck} title="Nothing to deliver today" description="Orders appear here when the office assigns them to this team." />
+        </Card>
+      ) : (
+        <ol className="grid gap-3">
+          {deliveries.map((d, i) => {
+            const status = DELIVERY_STATUS[d.status];
+            const finishedRow = d.status !== "assigned" && d.status !== "out_for_delivery";
+            return (
+              <li key={d.id}>
+                <Card className={cn("animate-in relative transition-shadow hover:shadow-[var(--shadow-card)]", finishedRow && "opacity-75")}>
+                  <CardContent className="flex items-start gap-3 p-4 sm:p-5">
+                    <span
+                      className={cn(
+                        "flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold",
+                        d.status === "failed" ? "bg-destructive/12 text-destructive" : finishedRow ? "bg-success/15 text-success" : "bg-primary/12 text-primary",
+                      )}
+                      aria-hidden
+                    >
+                      {d.status === "failed" ? <CircleX className="size-4" /> : finishedRow ? <CircleCheck className="size-4" /> : i + 1}
+                    </span>
+                    <div className="grid min-w-0 flex-1 gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link href={`/deliveries/${d.id}`} className="font-semibold after:absolute after:inset-0 hover:text-primary">
+                          {d.businessName ?? d.customerName}
+                        </Link>
+                        <Badge variant={status.variant}>{status.label}</Badge>
+                        {!finishedRow && d.deliveryDate < today && <Badge variant="destructive">Overdue</Badge>}
+                      </div>
+                      <p className="flex items-start gap-1.5 text-sm text-subtle">
+                        <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                        <span className="line-clamp-2">
+                          {d.deliveryAddress}
+                          {d.areaName ? ` · ${d.areaName}` : ""}
+                        </span>
+                      </p>
+                      <p className="text-xs text-subtle">
+                        <span className="font-mono">{d.orderNumber}</span> · {d.items} product{d.items === 1 ? "" : "s"}, {formatQty(d.units)} units ·{" "}
+                        {finishedRow ? `${formatMoney(d.deliveredValue)} delivered` : formatMoney(d.orderTotal)}
+                        {d.status === "failed" && d.failureReason ? ` · ${FAILURE_REASONS[d.failureReason] ?? d.failureReason}` : ""}
+                        {d.receiverName ? ` · received by ${d.receiverName}` : ""}
+                      </p>
+                    </div>
+                    <div className="relative z-10 flex shrink-0 items-center gap-1">
+                      {!finishedRow && (
+                        <a href={`tel:${d.contactPhone}`} className={buttonVariants({ variant: "outline", size: "icon" })} aria-label={`Call ${formatPhone(d.contactPhone)}`} title={formatPhone(d.contactPhone)}>
+                          <Phone />
+                        </a>
+                      )}
+                      <ChevronRight className="size-5 text-subtle" aria-hidden />
+                    </div>
+                  </CardContent>
+                </Card>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
+  );
+}

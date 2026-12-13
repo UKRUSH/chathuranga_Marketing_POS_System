@@ -2,19 +2,23 @@ import Link from "next/link";
 import { Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function Brand({ className, compact }: { className?: string; compact?: boolean }) {
+/**
+ * Logo mark + name. `tone="nav"` is for the navy sidebar (light text); `"default"` for light
+ * surfaces. Replace the icon with the client's logo when it is supplied.
+ */
+export function Brand({ className, compact, tone = "default" }: { className?: string; compact?: boolean; tone?: "default" | "nav" }) {
   return (
     <Link
       href="/dashboard"
-      className={cn("flex items-center gap-3 rounded-2xl focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none", className)}
+      className={cn("flex items-center gap-3 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none", className)}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-[color-mix(in_oklch,var(--primary)_55%,var(--chart-2))] text-primary-foreground shadow-[0_8px_22px_-8px_var(--primary)]">
-        <Truck className="size-5" aria-hidden />
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
+        <Truck className="size-[18px]" aria-hidden />
       </span>
       {!compact && (
         <span className="grid leading-tight">
-          <span className="text-sm font-extrabold tracking-tight">Chathuranga</span>
-          <span className="text-[11px] font-semibold tracking-wide text-subtle">Marketing &amp; Distribution</span>
+          <span className={cn("text-[15px] font-bold tracking-tight", tone === "nav" ? "text-nav-strong" : "text-foreground")}>Chathuranga</span>
+          <span className={cn("text-[11px] font-medium", tone === "nav" ? "text-nav-muted" : "text-subtle")}>Marketing &amp; Distribution</span>
         </span>
       )}
     </Link>

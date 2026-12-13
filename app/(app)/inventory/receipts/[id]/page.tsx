@@ -105,7 +105,7 @@ async function Receipt({ params, searchParams }: Props) {
               </div>
             ))}
           </dl>
-          {receipt.notes && <p className="glass-subtle rounded-2xl p-3.5 text-sm whitespace-pre-line">{receipt.notes}</p>}
+          {receipt.notes && <p className="surface-muted rounded-lg p-3.5 text-sm whitespace-pre-line">{receipt.notes}</p>}
         </CardContent>
       </Card>
 

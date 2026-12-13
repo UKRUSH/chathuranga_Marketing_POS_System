@@ -1,0 +1,402 @@
+"use server";
+
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { audit } from "@/lib/audit";
+import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
+import { orderProductByCode, searchOrderProducts, type OrderProduct } from "@/lib/data/orders";
+import { getDb, schema, type Database, type Transaction } from "@/lib/db";
+import type { OrderStatus } from "@/lib/db/schema";
+import { formatMoney, todayIso } from "@/lib/format";
+import { changeReservations, StockError } from "@/lib/inventory";
+import { CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
+import { parseMoney, parseQuantity } from "@/lib/products";
+import { orderHeaderSchema, validationError, type FormState } from "@/lib/validation";
+
+const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function refresh(id?: string, customerId?: string) {
+  revalidatePath("/orders", "layout");
+  revalidatePath("/inventory", "layout");
+  revalidatePath("/dashboard");
+  revalidatePath("/deliveries", "layout");
+  if (id) revalidatePath(`/orders/${id}`);
+  if (customerId) revalidatePath(`/customers/${customerId}`);
+}
+
+/* ---------------- Pickers ---------------- */
+
+export async function findOrderProducts(q: string): Promise<OrderProduct[]> {
+  const auth = await authorizeAction("orders.create");
+  if (!auth.ok || q.trim().length < 2) return [];
+  return searchOrderProducts(q.slice(0, 80));
+}
+
+export async function findOrderProductByCode(code: string): Promise<OrderProduct | null> {
+  const auth = await authorizeAction("orders.create");
+  if (!auth.ok || !code.trim()) return null;
+  return orderProductByCode(code.slice(0, 80));
+}
+
+/* ---------------- Validation ---------------- */
+
+type RawLine = { productId?: unknown; quantity?: unknown; unitPrice?: unknown; discount?: unknown };
+
+type ParsedOrder = {
+  header: {
+    customerId: string;
+    deliveryDate: string;
+    deliveryAddress: string;
+    areaId: string | null;
+    contactPhone: string;
+    notes: string | null;
+  };
+  lines: {
+    productId: string;
+    productName: string;
+    sku: string;
+    unit: string;
+    quantity: number;
+    unitPrice: number;
+    discount: number;
+    lineTotal: number;
+  }[];
+  subtotal: number;
+  lineDiscountTotal: number;
+  orderDiscount: number;
+  total: number;
+};
+
+/**
+ * Validates the whole order against current product data. Prices can be changed and discounted
+ * per line or on the whole order, but never below each product's lowest allowed price
+ * (or its selling price when no lowest price is set).
+ */
+async function parseOrder(
+  formData: FormData,
+  opts: { requireFutureDate: boolean; existingAreaId?: string | null },
+): Promise<{ ok: true; order: ParsedOrder } | { ok: false; state: FormState }> {
+  const header = orderHeaderSchema.safeParse({
+    customerId: formData.get("customerId") ?? "",
+    deliveryDate: formData.get("deliveryDate") ?? "",
+    deliveryAddress: formData.get("deliveryAddress") ?? "",
+    areaId: formData.get("areaId") ?? "",
+    contactPhone: formData.get("contactPhone") ?? "",
+    notes: formData.get("notes") ?? "",
+    orderDiscount: formData.get("orderDiscount") ?? "",
+  });
+  if (!header.success) return { ok: false, state: validationError(header.error) };
+  const h = header.data;
+  if (opts.requireFutureDate && h.deliveryDate < todayIso()) {
+    return { ok: false, state: { status: "error", fieldErrors: { deliveryDate: ["The delivery date can't be in the past"] } } };
+  }
+
+  const db = await getDb();
+  const [customer] = await db
+    .select({ isActive: schema.customers.isActive, name: schema.customers.name })
+    .from(schema.customers)
+    .where(eq(schema.customers.id, h.customerId));
+  if (!customer) return { ok: false, state: { status: "error", fieldErrors: { customerId: ["Choose a customer"] } } };
+  if (!customer.isActive) return { ok: false, state: { status: "error", fieldErrors: { customerId: [`${customer.name} is deactivated`] } } };
+  if (h.areaId && h.areaId !== opts.existingAreaId) {
+    const [area] = await db.select({ isActive: schema.areas.isActive }).from(schema.areas).where(eq(schema.areas.id, h.areaId));
+    if (!area?.isActive) return { ok: false, state: { status: "error", fieldErrors: { areaId: ["That area is inactive"] } } };
+  }
+
+  let raw: RawLine[];
+  try {
+    raw = JSON.parse(String(formData.get("lines") ?? "[]"));
+    if (!Array.isArray(raw)) throw new Error();
+  } catch {
+    return { ok: false, state: { status: "error", message: "The order lines could not be read. Reload and try again." } };
+  }
+  if (raw.length === 0) return { ok: false, state: { status: "error", message: "Add at least one product." } };
+  if (raw.length > 100) return { ok: false, state: { status: "error", message: "An order can have at most 100 products." } };
+
+  const ids = raw.map((l) => String(l.productId ?? "")).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  const products = ids.length
+    ? await db
+        .select({
+          id: schema.products.id,
+          name: schema.products.name,
+          sku: schema.products.sku,
+          unit: schema.products.unit,
+          sellingPrice: schema.products.sellingPrice,
+          minSellingPrice: schema.products.minSellingPrice,
+          isActive: schema.products.isActive,
+        })
+        .from(schema.products)
+        .where(inArray(schema.products.id, ids))
+    : [];
+  const byId = new Map(products.map((p) => [p.id, p]));
+
+  const errors: string[] = [];
+  const lines: ParsedOrder["lines"] = [];
+  let floorTotal = 0;
+  const seen = new Set<string>();
+  for (const [i, l] of raw.entries()) {
+    const product = byId.get(String(l.productId ?? ""));
+    if (!product) {
+      errors.push(`Line ${i + 1}: product not found.`);
+      continue;
+    }
+    const label = `"${product.name}"`;
+    if (!product.isActive) {
+      errors.push(`${label} is no longer sold.`);
+      continue;
+    }
+    if (seen.has(product.id)) {
+      errors.push(`${label} is listed twice — combine the quantities.`);
+      continue;
+    }
+    seen.add(product.id);
+    const quantity = parseQuantity(String(l.quantity ?? ""), product.unit);
+    if (Number.isNaN(quantity) || quantity <= 0) {
+      errors.push(`${label}: enter a quantity${product.unit === "kg" || product.unit === "l" ? "" : " (whole number)"}.`);
+      continue;
+    }
+    const unitPrice = parseMoney(String(l.unitPrice ?? ""));
+    if (Number.isNaN(unitPrice) || unitPrice <= 0) {
+      errors.push(`${label}: enter a valid price.`);
+      continue;
+    }
+    const discountText = String(l.discount ?? "").trim();
+    const discount = discountText === "" ? 0 : parseMoney(discountText);
+    const gross = round2(quantity * unitPrice);
+    if (Number.isNaN(discount) || discount > gross) {
+      errors.push(`${label}: the discount can't be more than ${formatMoney(gross)}.`);
+      continue;
+    }
+    const lineTotal = round2(gross - discount);
+    const floor = product.minSellingPrice ?? product.sellingPrice;
+    const lineFloor = round2(quantity * floor);
+    if (lineTotal < lineFloor) {
+      errors.push(
+        product.minSellingPrice == null
+          ? `${label} can't be discounted (no lowest price set) — minimum ${formatMoney(lineFloor)}.`
+          : `${label}: below the lowest allowed price of ${formatMoney(floor)} each (minimum ${formatMoney(lineFloor)} for this line).`,
+      );
+      continue;
+    }
+    floorTotal += lineFloor;
+    lines.push({ productId: product.id, productName: product.name, sku: product.sku, unit: product.unit, quantity, unitPrice, discount: round2(discount), lineTotal });
+  }
+  if (errors.length) return { ok: false, state: { status: "error", message: errors.join(" ") } };
+
+  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0));
+  const lineDiscountTotal = round2(lines.reduce((s, l) => s + l.discount, 0));
+  const orderDiscount = round2(h.orderDiscount ?? 0);
+  const total = round2(subtotal - lineDiscountTotal - orderDiscount);
+  if (total < round2(floorTotal)) {
+    return {
+      ok: false,
+      state: {
+        status: "error",
+        fieldErrors: { orderDiscount: [`Too much discount: the order can't go below ${formatMoney(floorTotal)} (lowest allowed prices).`] },
+      },
+    };
+  }
+
+  const headerData = {
+    customerId: h.customerId,
+    deliveryDate: h.deliveryDate,
+    deliveryAddress: h.deliveryAddress,
+    areaId: h.areaId,
+    contactPhone: h.contactPhone!, // required by the schema
+    notes: h.notes,
+  };
+  return { ok: true, order: { header: headerData, lines, subtotal, lineDiscountTotal, orderDiscount, total } };
+}
+
+async function nextOrderNumber(tx: Database | Transaction) {
+  const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('order_seq')::text as n`));
+  return `ORD-${todayIso().slice(0, 4)}-${result.rows[0].n.padStart(6, "0")}`;
+}
+
+async function addHistory(tx: Transaction, orderId: string, from: OrderStatus | null, to: OrderStatus, user: CurrentUser, note?: string) {
+  await tx.insert(schema.orderStatusHistory).values({ orderId, fromStatus: from, toStatus: to, note: note ?? null, byId: user.id, byName: user.fullName });
+}
+
+/* ---------------- Save (create / edit) ---------------- */
+
+export async function saveOrder(orderId: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  const auth = await authorizeAction(orderId ? "orders.manage" : "orders.create");
+  if (!auth.ok) return { status: "error", message: auth.error };
+  const user = auth.user;
+  const intent = formData.get("intent") === "confirm" ? "confirm" : "draft";
+  const db = await getDb();
+
+  let existing: typeof schema.orders.$inferSelect | undefined;
+  if (orderId) {
+    [existing] = await db.select().from(schema.orders).where(eq(schema.orders.id, orderId));
+    if (!existing) return { status: "error", message: "This order no longer exists." };
+    if (!EDITABLE_STATUSES.includes(existing.status)) {
+      return { status: "error", message: `A ${ORDER_STATUS[existing.status].label.toLowerCase()} order can't be edited.` };
+    }
+  }
+  const willConfirm = intent === "confirm" || existing?.status === "confirmed";
+  const parsed = await parseOrder(formData, { requireFutureDate: willConfirm, existingAreaId: existing?.areaId });
+  if (!parsed.ok) return parsed.state;
+  const { header, lines, subtotal, lineDiscountTotal, orderDiscount, total } = parsed.order;
+
+  let id: string;
+  try {
+    ({ id } = await db.transaction(async (tx) => {
+      const totals = { subtotal, lineDiscountTotal, orderDiscount, total };
+      let order: { id: string; number: string };
+      let previous: OrderStatus | null = null;
+
+      if (existing) {
+        const [locked] = await tx.select().from(schema.orders).where(eq(schema.orders.id, existing.id)).for("update");
+        if (!locked || !EDITABLE_STATUSES.includes(locked.status)) throw new StockError("This order was changed by someone else. Reload and try again.");
+        previous = locked.status;
+        if (RESERVING_STATUSES.includes(locked.status)) {
+          const oldItems = await tx.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, locked.id));
+          await changeReservations(tx, oldItems, "release");
+        }
+        await tx.update(schema.orders).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(schema.orders.id, locked.id));
+        await tx.delete(schema.orderItems).where(eq(schema.orderItems.orderId, locked.id));
+        order = { id: locked.id, number: locked.number };
+      } else {
+        // Reserve before taking an order number: sequences never roll back, so a failed
+        // confirmation must not burn a number (order numbers stay gap-free).
+        if (willConfirm) await changeReservations(tx, lines, "reserve");
+        const [created] = await tx
+          .insert(schema.orders)
+          .values({ ...header, ...totals, number: await nextOrderNumber(tx), createdById: user.id, createdByName: user.fullName })
+          .returning({ id: schema.orders.id, number: schema.orders.number });
+        order = created;
+      }
+      await tx.insert(schema.orderItems).values(lines.map((l) => ({ ...l, orderId: order.id })));
+
+      const nextStatus: OrderStatus = willConfirm ? "confirmed" : "draft";
+      if (nextStatus === "confirmed" && existing) await changeReservations(tx, lines, "reserve");
+      if (nextStatus !== previous) {
+        await tx
+          .update(schema.orders)
+          .set({ status: nextStatus, ...(nextStatus === "confirmed" ? { confirmedAt: new Date() } : {}) })
+          .where(eq(schema.orders.id, order.id));
+        await addHistory(tx, order.id, previous, nextStatus, user, nextStatus === "confirmed" ? "Stock reserved" : undefined);
+      } else if (previous === "confirmed") {
+        await addHistory(tx, order.id, "confirmed", "confirmed", user, "Order edited — stock re-checked and re-reserved");
+      }
+
+      await audit(
+        {
+          actor: actorOf(user),
+          action: !existing ? "order.create" : nextStatus === "confirmed" && previous !== "confirmed" ? "order.confirm" : "order.update",
+          entityType: "order",
+          entityId: order.id,
+          summary: !existing
+            ? `${nextStatus === "confirmed" ? "Took and confirmed" : "Saved draft"} order ${order.number} for ${formatMoney(total)} (${lines.length} product${lines.length === 1 ? "" : "s"})`
+            : `Edited order ${order.number}${nextStatus === "confirmed" && previous !== "confirmed" ? " and confirmed it" : ""} — now ${formatMoney(total)}`,
+          metadata: { total, lines: lines.length, deliveryDate: header.deliveryDate },
+        },
+        tx,
+      );
+      return order;
+    }));
+  } catch (error) {
+    if (error instanceof StockError) return { status: "error", message: error.message };
+    throw error;
+  }
+
+  refresh(id, header.customerId);
+  redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1`);
+}
+
+/* ---------------- Status changes ---------------- */
+
+/** Confirms a saved draft: re-checks prices are still allowed and reserves the stock. */
+export async function confirmOrder(id: string): Promise<FormState> {
+  const auth = await authorizeAction("orders.manage");
+  if (!auth.ok) return { status: "error", message: auth.error };
+  const user = auth.user;
+  const db = await getDb();
+  let customerId = "";
+  try {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(schema.orders).where(eq(schema.orders.id, id)).for("update");
+      if (!order) throw new StockError("This order no longer exists.");
+      if (order.status !== "draft") throw new StockError("Only draft orders can be confirmed.");
+      if (order.deliveryDate < todayIso()) throw new StockError("The delivery date has passed. Edit the order and choose a new date.");
+      customerId = order.customerId;
+      const items = await tx
+        .select({ productId: schema.orderItems.productId, quantity: schema.orderItems.quantity, name: schema.orderItems.productName, isActive: schema.products.isActive })
+        .from(schema.orderItems)
+        .innerJoin(schema.products, eq(schema.products.id, schema.orderItems.productId))
+        .where(eq(schema.orderItems.orderId, id));
+      const inactive = items.filter((i) => !i.isActive).map((i) => i.name);
+      if (inactive.length) throw new StockError(`No longer sold: ${inactive.join(", ")}. Edit the order first.`);
+      await changeReservations(tx, items, "reserve");
+      await tx.update(schema.orders).set({ status: "confirmed", confirmedAt: new Date(), updatedAt: new Date() }).where(eq(schema.orders.id, id));
+      await addHistory(tx, id, "draft", "confirmed", user, "Stock reserved");
+      await audit(
+        { actor: actorOf(user), action: "order.confirm", entityType: "order", entityId: id, summary: `Confirmed order ${order.number} (${formatMoney(order.total)})` },
+        tx,
+      );
+    });
+  } catch (error) {
+    if (error instanceof StockError) return { status: "error", message: error.message };
+    throw error;
+  }
+  refresh(id, customerId);
+  return { status: "success", message: "Order confirmed — stock reserved." };
+}
+
+/** Cancels an order with a reason; reserved stock goes back to available. */
+export async function cancelOrder(id: string, reason: string): Promise<FormState> {
+  const auth = await authorizeAction("orders.manage");
+  if (!auth.ok) return { status: "error", message: auth.error };
+  const note = reason.trim();
+  if (note.length < 3) return { status: "error", message: "Give a reason for cancelling." };
+  const user = auth.user;
+  const db = await getDb();
+  let customerId = "";
+  let number = "";
+  let released = false;
+  try {
+    await db.transaction(async (tx) => {
+      const [order] = await tx.select().from(schema.orders).where(eq(schema.orders.id, id)).for("update");
+      if (!order) throw new StockError("This order no longer exists.");
+      if (!CANCELLABLE_STATUSES.includes(order.status)) {
+        throw new StockError(`A ${ORDER_STATUS[order.status].label.toLowerCase()} order can't be cancelled.`);
+      }
+      customerId = order.customerId;
+      number = order.number;
+      if (RESERVING_STATUSES.includes(order.status)) {
+        const items = await tx.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, id));
+        await changeReservations(tx, items, "release");
+        released = true;
+      }
+      // An assigned order is taken back from its team (it can't be out for delivery here).
+      await tx
+        .update(schema.deliveries)
+        .set({ status: "cancelled", note: `Order cancelled: ${note.slice(0, 300)}`, updatedAt: new Date() })
+        .where(and(eq(schema.deliveries.orderId, id), eq(schema.deliveries.status, "assigned")));
+      await tx
+        .update(schema.orders)
+        .set({ status: "cancelled", cancelReason: note.slice(0, 500), cancelledAt: new Date(), updatedAt: new Date() })
+        .where(eq(schema.orders.id, id));
+      await addHistory(tx, id, order.status, "cancelled", user, note.slice(0, 500));
+      await audit(
+        {
+          actor: actorOf(user),
+          action: "order.cancel",
+          entityType: "order",
+          entityId: id,
+          summary: `Cancelled order ${order.number} (${formatMoney(order.total)})`,
+          metadata: { reason: note, previousStatus: order.status },
+        },
+        tx,
+      );
+    });
+  } catch (error) {
+    if (error instanceof StockError) return { status: "error", message: error.message };
+    throw error;
+  }
+  refresh(id, customerId);
+  return { status: "success", message: `${number} cancelled${released ? " — reserved stock released" : ""}.` };
+}

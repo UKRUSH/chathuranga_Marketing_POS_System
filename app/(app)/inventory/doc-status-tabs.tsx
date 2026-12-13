@@ -11,8 +11,8 @@ export function DocStatusTabs({ base, current, options }: { base: string; curren
           href={o.value ? `${base}?status=${o.value}` : base}
           aria-current={current === o.value ? "true" : undefined}
           className={cn(
-            "rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
-            current === o.value ? "bg-secondary text-secondary-foreground" : "glass-subtle text-subtle hover:text-foreground",
+            "rounded-md px-3 py-1.5 text-xs font-semibold transition-colors",
+            current === o.value ? "bg-secondary text-secondary-foreground" : "border border-border bg-surface text-subtle hover:border-[color-mix(in_oklch,var(--border)_60%,var(--foreground))] hover:text-foreground",
           )}
         >
           {o.label}

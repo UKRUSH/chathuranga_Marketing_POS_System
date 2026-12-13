@@ -17,7 +17,7 @@ export function EmptyState({
 }) {
   return (
     <div className={cn("flex flex-col items-center justify-center gap-3 px-6 py-14 text-center", className)}>
-      <span className="glass-subtle flex size-14 items-center justify-center rounded-2xl text-primary">
+      <span className="flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
         <Icon className="size-6" aria-hidden />
       </span>
       <div className="grid gap-1">

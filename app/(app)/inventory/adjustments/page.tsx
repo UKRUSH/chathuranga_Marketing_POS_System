@@ -27,7 +27,7 @@ export default function AdjustmentsPage({ searchParams }: PageProps<"/inventory/
         title="Stock adjustments"
         description="Corrections for expired, lost, found or miscounted stock. Each one is approved by a second person before stock changes."
         actions={
-          <Suspense fallback={<Skeleton className="h-10 w-36 rounded-full" />}>
+          <Suspense fallback={<Skeleton className="h-10 w-36 rounded-lg" />}>
             <NewButton />
           </Suspense>
         }
@@ -59,7 +59,7 @@ async function Adjustments({ searchParams }: Pick<PageProps<"/inventory/adjustme
 
   return (
     <Card className="animate-in overflow-hidden">
-      <div className="border-b border-glass-border p-4 sm:p-5">
+      <div className="border-b border-border p-4 sm:p-5">
         <DocStatusTabs
           base="/inventory/adjustments"
           current={status}

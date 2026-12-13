@@ -13,7 +13,7 @@ export default function AppError({ error, retry }: { error: Error & { digest?: s
   return (
     <Card className="animate-in">
       <div className="flex flex-col items-center gap-4 px-6 py-16 text-center">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-destructive/12 text-destructive">
+        <span className="flex size-14 items-center justify-center rounded-lg bg-destructive/12 text-destructive">
           <TriangleAlert className="size-6" aria-hidden />
         </span>
         <div className="grid gap-1">

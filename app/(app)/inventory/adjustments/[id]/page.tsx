@@ -91,7 +91,7 @@ async function Adjustment({ params, searchParams }: Props) {
               </div>
             )}
           </dl>
-          {a.notes && <p className="glass-subtle rounded-2xl p-3.5 text-sm whitespace-pre-line">{a.notes}</p>}
+          {a.notes && <p className="surface-muted rounded-lg p-3.5 text-sm whitespace-pre-line">{a.notes}</p>}
           {a.decisionNote && (
             <p className="text-sm">
               <span className="font-semibold">Decision note:</span> {a.decisionNote}

@@ -3,8 +3,9 @@
 @custom-variant dark (&:is(.dark *));
 
 /* ==================================================================== */
-/* Client colour palette (unchanged, except --font-sans also points at   */
-/* the self-hosted Open Sans loaded by next/font in app/layout.tsx).     */
+/* Client colour palette. Colours are unchanged. Two adjustments:         */
+/*  - --font-sans also points at the self-hosted Open Sans (next/font);  */
+/*  - --radius is 0.625rem (was 1.3rem) for a crisper, professional look. */
 /* ==================================================================== */
 
 :root {
@@ -43,7 +44,7 @@
   --font-sans: var(--font-open-sans), Open Sans, sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: Menlo, monospace;
-  --radius: 1.3rem;
+  --radius: 0.625rem;
   --shadow-x: 0px;
   --shadow-y: 2px;
   --shadow-blur: 0px;
@@ -98,7 +99,7 @@
   --font-sans: var(--font-open-sans), Open Sans, sans-serif;
   --font-serif: Georgia, serif;
   --font-mono: Menlo, monospace;
-  --radius: 1.3rem;
+  --radius: 0.625rem;
   --shadow-x: 0px;
   --shadow-y: 2px;
   --shadow-blur: 0px;
@@ -167,11 +168,15 @@
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
 
-  /* Glass tokens exposed to Tailwind (bg-glass, border-glass…) */
-  --color-glass: var(--glass-bg);
-  --color-glass-strong: var(--glass-bg-strong);
-  --color-glass-subtle: var(--glass-bg-subtle);
-  --color-glass-border: var(--glass-border);
+  /* Professional surface tokens (bg-canvas, bg-nav, text-nav-foreground…) */
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-nav: var(--nav-bg);
+  --color-nav-foreground: var(--nav-fg);
+  --color-nav-strong: var(--nav-fg-strong);
+  --color-nav-muted: var(--nav-muted);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-border: var(--nav-border);
 
   /* Status colours derived from the chart palette */
   --color-success: var(--chart-4);
@@ -192,96 +197,74 @@
 }
 
 /* ==================================================================== */
-/* Glass layer — built on top of the palette above                      */
+/* Professional surface layer — solid surfaces built on the palette      */
+/*   canvas  : soft grey-blue page background                            */
+/*   surface : white cards with a hairline border and a quiet shadow     */
+/*   nav     : deep navy sidebar from the palette's --secondary          */
 /* ==================================================================== */
 
 :root {
-  --subtle-foreground: color-mix(in oklch, var(--foreground) 66%, var(--background));
-  --glass-blur: 20px;
-  --glass-bg: color-mix(in oklch, var(--card) 58%, transparent);
-  --glass-bg-strong: color-mix(in oklch, var(--background) 76%, transparent);
-  --glass-bg-subtle: color-mix(in oklch, var(--background) 40%, transparent);
-  --glass-border: color-mix(in oklch, white 70%, transparent);
-  --glass-highlight: inset 0 1px 0 0 color-mix(in oklch, white 80%, transparent);
-  --glass-shadow:
-    0 10px 36px -14px color-mix(in oklch, var(--primary) 28%, transparent),
-    0 2px 8px -3px oklch(0.1884 0.0128 248.5103 / 0.08);
-  --backdrop-orb-1: color-mix(in oklch, var(--primary) 30%, transparent);
-  --backdrop-orb-2: color-mix(in oklch, var(--chart-2) 22%, transparent);
-  --backdrop-orb-3: color-mix(in oklch, var(--chart-3) 22%, transparent);
-  --backdrop-orb-4: color-mix(in oklch, var(--chart-5) 14%, transparent);
+  --subtle-foreground: color-mix(in oklch, var(--foreground) 62%, var(--background));
+  --canvas: oklch(0.9755 0.0042 247);
+  --surface: var(--background);
+  --surface-muted-bg: oklch(0.9805 0.0035 247);
+  --surface-raised-bg: var(--popover);
+  --shadow-card: 0 1px 2px 0 oklch(0.1884 0.0128 248.51 / 0.04), 0 1px 3px 0 oklch(0.1884 0.0128 248.51 / 0.05);
+  --shadow-card-hover: 0 8px 20px -6px oklch(0.1884 0.0128 248.51 / 0.12), 0 2px 6px -2px oklch(0.1884 0.0128 248.51 / 0.06);
+  --shadow-raised: 0 18px 40px -12px oklch(0.1884 0.0128 248.51 / 0.22), 0 4px 10px -4px oklch(0.1884 0.0128 248.51 / 0.08);
+  --nav-bg: var(--secondary);
+  --nav-fg: color-mix(in oklch, var(--secondary-foreground) 74%, var(--secondary));
+  --nav-fg-strong: var(--secondary-foreground);
+  --nav-muted: color-mix(in oklch, var(--secondary-foreground) 46%, var(--secondary));
+  --nav-hover: color-mix(in oklch, var(--secondary-foreground) 8%, var(--secondary));
+  --nav-border: color-mix(in oklch, var(--secondary-foreground) 10%, var(--secondary));
   color-scheme: light;
 }
 
 .dark {
-  --subtle-foreground: color-mix(in oklch, var(--foreground) 64%, var(--background));
-  --glass-bg: color-mix(in oklch, var(--card) 52%, transparent);
-  --glass-bg-strong: color-mix(in oklch, var(--card) 72%, transparent);
-  --glass-bg-subtle: color-mix(in oklch, var(--card) 32%, transparent);
-  --glass-border: color-mix(in oklch, white 9%, transparent);
-  --glass-highlight: inset 0 1px 0 0 color-mix(in oklch, white 8%, transparent);
-  --glass-shadow:
-    0 16px 44px -16px oklch(0 0 0 / 0.7),
-    0 2px 8px -3px oklch(0 0 0 / 0.5);
-  --backdrop-orb-1: color-mix(in oklch, var(--primary) 38%, transparent);
-  --backdrop-orb-2: color-mix(in oklch, var(--chart-2) 22%, transparent);
-  --backdrop-orb-3: color-mix(in oklch, var(--chart-3) 14%, transparent);
-  --backdrop-orb-4: color-mix(in oklch, var(--chart-5) 20%, transparent);
+  --subtle-foreground: color-mix(in oklch, var(--foreground) 62%, var(--background));
+  --canvas: oklch(0.145 0.004 260);
+  --surface: var(--card);
+  --surface-muted-bg: color-mix(in oklch, var(--card) 60%, var(--canvas));
+  --surface-raised-bg: var(--card);
+  --shadow-card: 0 1px 2px 0 oklch(0 0 0 / 0.4);
+  --shadow-card-hover: 0 10px 24px -8px oklch(0 0 0 / 0.7);
+  --shadow-raised: 0 20px 48px -12px oklch(0 0 0 / 0.8);
+  /* The palette's dark --secondary is light, so the dark sidebar uses the sidebar token. */
+  --nav-bg: oklch(0.175 0.006 262);
+  --nav-fg: color-mix(in oklch, var(--foreground) 72%, var(--nav-bg));
+  --nav-fg-strong: var(--foreground);
+  --nav-muted: color-mix(in oklch, var(--foreground) 42%, var(--nav-bg));
+  --nav-hover: color-mix(in oklch, var(--foreground) 7%, var(--nav-bg));
+  --nav-border: var(--border);
   color-scheme: dark;
 }
 
-/* Standard glass surface: cards, panels, tables. */
-@utility glass {
-  background-color: var(--glass-bg);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow);
+body {
+  background-color: var(--canvas);
 }
 
-/* Denser glass for chrome that sits over content: sidebar, top bar, dialogs, menus. */
-@utility glass-strong {
-  background-color: var(--glass-bg-strong);
-  -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 1.4)) saturate(180%);
-  backdrop-filter: blur(calc(var(--glass-blur) * 1.4)) saturate(180%);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-highlight), var(--glass-shadow);
+/* Card / panel. */
+@utility surface {
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
 }
 
-/* Light glass for nested elements (inputs, chips, list rows inside a card). */
-@utility glass-subtle {
-  background-color: var(--glass-bg-subtle);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--glass-border);
+/* Floating layers: menus, dropdowns, dialogs, toasts. */
+@utility surface-raised {
+  background-color: var(--surface-raised-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-raised);
 }
 
-/* Colourful orbs behind everything, so the glass has something to frost. */
-.app-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: -10;
-  pointer-events: none;
-  background-color: var(--background);
-  background-image:
-    radial-gradient(42rem 42rem at 8% -6%, var(--backdrop-orb-1), transparent 62%),
-    radial-gradient(34rem 34rem at 96% 8%, var(--backdrop-orb-2), transparent 60%),
-    radial-gradient(38rem 38rem at 78% 104%, var(--backdrop-orb-3), transparent 60%),
-    radial-gradient(30rem 30rem at 4% 92%, var(--backdrop-orb-4), transparent 60%);
+/* Nested tiles and rows inside a card. */
+@utility surface-muted {
+  background-color: var(--surface-muted-bg);
+  border: 1px solid var(--border);
 }
 
-/* Accessibility: users who ask for less transparency get solid surfaces. */
-@media (prefers-reduced-transparency: reduce) {
-  :root,
-  .dark {
-    --glass-bg: var(--card);
-    --glass-bg-strong: var(--card);
-    --glass-bg-subtle: var(--card);
-    --glass-blur: 0px;
-  }
-}
-
-/* Subtle scrollbars that match the glass look. */
+/* Subtle, thin scrollbars. */
 * {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;

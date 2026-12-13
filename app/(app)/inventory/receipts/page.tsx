@@ -28,7 +28,7 @@ export default function ReceiptsPage({ searchParams }: PageProps<"/inventory/rec
         title="Goods received"
         description="Supplier deliveries (GRNs). Drafts can be edited; posted receipts are final and added to stock."
         actions={
-          <Suspense fallback={<Skeleton className="h-10 w-36 rounded-full" />}>
+          <Suspense fallback={<Skeleton className="h-10 w-36 rounded-lg" />}>
             <NewButton />
           </Suspense>
         }
@@ -61,7 +61,7 @@ async function Receipts({ searchParams }: Pick<PageProps<"/inventory/receipts">,
 
   return (
     <Card className="animate-in overflow-hidden">
-      <div className="border-b border-glass-border p-4 sm:p-5">
+      <div className="border-b border-border p-4 sm:p-5">
         <DocStatusTabs
           base="/inventory/receipts"
           current={status}

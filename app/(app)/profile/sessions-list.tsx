@@ -25,7 +25,7 @@ export function SessionsList({ sessions, now }: { sessions: SessionView[]; now: 
           const mobile = /Android|iPhone|iPad|Mobile/i.test(s.userAgent ?? "");
           const Icon = mobile ? Smartphone : Laptop;
           return (
-            <li key={s.id} className="glass-subtle flex items-center gap-3 rounded-2xl p-3.5">
+            <li key={s.id} className="surface-muted flex items-center gap-3 rounded-lg p-3.5">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Icon className="size-5" aria-hidden />
               </span>

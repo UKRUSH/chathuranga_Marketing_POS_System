@@ -1,0 +1,152 @@
+import "server-only";
+import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { normalizePhone } from "@/lib/phone";
+import { likePattern } from "./search";
+
+export const CUSTOMER_PAGE_SIZE = 25;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const { customers: c, areas: a, orders: o, deliveries: d } = schema;
+
+/* ---------------- Areas ---------------- */
+
+export async function listAreas() {
+  const db = await getDb();
+  return db
+    .select({
+      id: a.id,
+      name: a.name,
+      description: a.description,
+      isActive: a.isActive,
+      customerCount: sql<number>`(select count(*) from ${c} where ${c.areaId} = ${a.id})`.mapWith(Number),
+    })
+    .from(a)
+    .orderBy(asc(a.name));
+}
+
+export async function areaOptions(includeId?: string | null) {
+  const all = await listAreas();
+  return all.filter((x) => x.isActive || x.id === includeId).map((x) => ({ id: x.id, label: x.name }));
+}
+
+/* ---------------- Customers ---------------- */
+
+/** Matches name, shop, code, or phone (however the phone was typed). */
+function customerSearch(q: string): SQL {
+  const pattern = likePattern(q);
+  const digits = normalizePhone(q);
+  const conditions: SQL[] = [ilike(c.name, pattern), ilike(c.businessName, pattern), ilike(c.code, pattern)];
+  if (/\d{3,}/.test(digits)) conditions.push(ilike(c.phone, likePattern(digits)), ilike(c.phone2, likePattern(digits)));
+  return or(...conditions)!;
+}
+
+const orderCount = sql<number>`(select count(*) from ${o} where ${o.customerId} = ${c.id} and ${o.status} <> 'cancelled')`.mapWith(Number);
+const lastOrderAt = sql<Date | null>`(select max(${o.createdAt}) from ${o} where ${o.customerId} = ${c.id})`.mapWith((v) => (v ? new Date(v) : null));
+
+export async function listCustomers(f: { q?: string; areaId?: string; type?: string; status?: string; page: number }) {
+  const db = await getDb();
+  const where: SQL[] = [];
+  if (f.q) where.push(customerSearch(f.q));
+  if (f.areaId === "none") where.push(sql`${c.areaId} is null`);
+  else if (f.areaId && UUID_RE.test(f.areaId)) where.push(eq(c.areaId, f.areaId));
+  if (f.type === "retail" || f.type === "wholesale") where.push(eq(c.type, f.type));
+  if (f.status === "inactive") where.push(eq(c.isActive, false));
+  else if (f.status !== "all") where.push(eq(c.isActive, true));
+  const condition = and(...where);
+
+  const [rows, [{ total }]] = await Promise.all([
+    db
+      .select({
+        id: c.id,
+        code: c.code,
+        name: c.name,
+        businessName: c.businessName,
+        phone: c.phone,
+        type: c.type,
+        isActive: c.isActive,
+        areaName: a.name,
+        orderCount,
+        lastOrderAt,
+      })
+      .from(c)
+      .leftJoin(a, eq(a.id, c.areaId))
+      .where(condition)
+      .orderBy(asc(c.name))
+      .limit(CUSTOMER_PAGE_SIZE)
+      .offset((f.page - 1) * CUSTOMER_PAGE_SIZE),
+    db.select({ total: count() }).from(c).where(condition),
+  ]);
+  return { rows, total };
+}
+
+export async function getCustomer(id: string) {
+  if (!UUID_RE.test(id)) return null;
+  const db = await getDb();
+  const [row] = await db
+    .select({ customer: c, areaName: a.name })
+    .from(c)
+    .leftJoin(a, eq(a.id, c.areaId))
+    .where(eq(c.id, id));
+  if (!row) return null;
+
+  const [stats] = await db
+    .select({
+      orders: sql<number>`count(*) filter (where ${o.status} <> 'cancelled')`.mapWith(Number),
+      open: sql<number>`count(*) filter (where ${o.status} in ('draft','confirmed','assigned','out_for_delivery','failed'))`.mapWith(Number),
+      delivered: sql<number>`count(*) filter (where ${o.status} in ('delivered','partially_delivered','closed'))`.mapWith(Number),
+      // What was actually handed over (a partly delivered order counts only its delivered part).
+      lifetimeValue: sql<number>`coalesce((select sum(${d.deliveredValue}) from ${d} where ${d.orderId} in (select ${o.id} from ${o} where ${o.customerId} = ${id})), 0)`.mapWith(Number),
+      openValue: sql<number>`coalesce(sum(${o.total}) filter (where ${o.status} in ('confirmed','assigned','out_for_delivery','failed')), 0)`.mapWith(Number),
+      firstOrderAt: sql<Date | null>`min(${o.createdAt})`.mapWith((v) => (v ? new Date(v) : null)),
+    })
+    .from(o)
+    .where(eq(o.customerId, id));
+
+  return { ...row, stats };
+}
+
+export type CustomerPick = {
+  id: string;
+  code: string;
+  name: string;
+  businessName: string | null;
+  phone: string;
+  address: string | null;
+  areaId: string | null;
+  areaName: string | null;
+  type: "retail" | "wholesale";
+  isActive: boolean;
+};
+
+const pickColumns = {
+  id: c.id,
+  code: c.code,
+  name: c.name,
+  businessName: c.businessName,
+  phone: c.phone,
+  address: c.address,
+  areaId: c.areaId,
+  areaName: a.name,
+  type: c.type,
+  isActive: c.isActive,
+};
+
+export async function searchCustomersQuick(q: string): Promise<CustomerPick[]> {
+  const db = await getDb();
+  return db.select(pickColumns).from(c).leftJoin(a, eq(a.id, c.areaId)).where(customerSearch(q)).orderBy(desc(c.isActive), asc(c.name)).limit(8);
+}
+
+export async function customerPick(id: string): Promise<CustomerPick | null> {
+  if (!UUID_RE.test(id)) return null;
+  const db = await getDb();
+  const [row] = await db.select(pickColumns).from(c).leftJoin(a, eq(a.id, c.areaId)).where(eq(c.id, id));
+  return row ?? null;
+}
+
+export async function customerStats() {
+  const db = await getDb();
+  const [row] = await db
+    .select({ total: count(), active: sql<number>`count(*) filter (where ${c.isActive})`.mapWith(Number) })
+    .from(c);
+  return row;
+}

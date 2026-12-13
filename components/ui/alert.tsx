@@ -20,7 +20,7 @@ export function Alert({
   return (
     <div
       role={variant === "error" ? "alert" : "status"}
-      className={cn("flex gap-3 rounded-2xl border p-4 text-sm backdrop-blur-md", cls, className)}
+      className={cn("flex gap-3 rounded-lg border p-4 text-sm", cls, className)}
       {...props}
     >
       <Icon className={cn("mt-0.5 size-4 shrink-0", iconCls)} aria-hidden />

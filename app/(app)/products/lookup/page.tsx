@@ -62,7 +62,7 @@ async function Lookup({ searchParams }: Pick<PageProps<"/products/lookup">, "sea
         <div className="grid gap-2 p-6">
           <p className="font-semibold">Several products match “{code}”:</p>
           {matches.map((m) => (
-            <Link key={m.id} href={`/products/${m.id}`} className="glass-subtle rounded-xl px-4 py-3 text-sm font-medium hover:text-primary">
+            <Link key={m.id} href={`/products/${m.id}`} className="surface-muted rounded-xl px-4 py-3 text-sm font-medium hover:text-primary">
               {m.name}
             </Link>
           ))}

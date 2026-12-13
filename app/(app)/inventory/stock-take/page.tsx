@@ -39,7 +39,7 @@ async function StockTake({ searchParams }: Pick<PageProps<"/inventory/stock-take
 
   return (
     <>
-      <Form action="/inventory/stock-take" className="glass flex flex-wrap items-center gap-3 rounded-full py-1.5 pr-1.5 pl-5">
+      <Form action="/inventory/stock-take" className="surface flex flex-wrap items-center gap-3 rounded-xl py-1.5 pr-1.5 pl-4">
         <label htmlFor="st-category" className="text-sm font-semibold">
           Count
         </label>

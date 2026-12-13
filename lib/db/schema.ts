@@ -12,6 +12,7 @@ import {
   pgEnum,
   pgSequence,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -470,6 +471,326 @@ export const damagedStock = pgTable(
   (t) => [uniqueIndex("damaged_stock_number_key").on(t.number), index("damaged_stock_product_idx").on(t.productId)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Customers & call-center orders (Part 4)                             */
+/* ------------------------------------------------------------------ */
+
+export const customerType = pgEnum("customer_type", ["retail", "wholesale"]);
+
+export const orderStatus = pgEnum("order_status", [
+  "draft",
+  "confirmed", // stock reserved
+  "assigned", // given to a delivery team (Part 5)
+  "out_for_delivery", // Part 5
+  "delivered", // Part 5
+  "partially_delivered", // Part 5
+  "failed", // Part 5
+  "closed", // paid / settled (Part 8)
+  "cancelled", // stock released
+]);
+
+export const customerCodeSeq = pgSequence("customer_code_seq", { startWith: 1 });
+export const orderSeq = pgSequence("order_seq", { startWith: 1 });
+
+/** Delivery areas / routes. Customers and orders belong to one; teams cover several (Part 5). */
+export const areas = pgTable(
+  "areas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("areas_name_key").on(sql`lower(${t.name})`)],
+);
+
+export const customers = pgTable(
+  "customers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    code: text("code").notNull(),
+    /** Contact person. */
+    name: text("name").notNull(),
+    /** Shop / business name, if any. */
+    businessName: text("business_name"),
+    /** Normalised local format 07XXXXXXXX — the main search key, unique. */
+    phone: text("phone").notNull(),
+    phone2: text("phone2"),
+    address: text("address"),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "restrict" }),
+    type: customerType("type").notNull().default("retail"),
+    /** Maximum unpaid balance allowed (enforced from Part 8). 0 = cash only. */
+    creditLimit: money("credit_limit").notNull().default(0),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("customers_code_key").on(t.code),
+    uniqueIndex("customers_phone_key").on(t.phone),
+    index("customers_name_idx").on(t.name),
+    index("customers_area_idx").on(t.areaId),
+  ],
+);
+
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** ORD-2026-000123 */
+    number: text("number").notNull(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "restrict" }),
+    status: orderStatus("status").notNull().default("draft"),
+    deliveryDate: date("delivery_date").notNull(),
+    deliveryAddress: text("delivery_address").notNull(),
+    areaId: uuid("area_id").references(() => areas.id, { onDelete: "restrict" }),
+    contactPhone: text("contact_phone").notNull(),
+    notes: text("notes"),
+    /** Sum of quantity × unit price. */
+    subtotal: money("subtotal").notNull().default(0),
+    lineDiscountTotal: money("line_discount_total").notNull().default(0),
+    /** Discount on the whole order, after line discounts. */
+    orderDiscount: money("order_discount").notNull().default(0),
+    total: money("total").notNull().default(0),
+    cancelReason: text("cancel_reason"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("orders_number_key").on(t.number),
+    index("orders_status_idx").on(t.status, t.deliveryDate),
+    index("orders_customer_idx").on(t.customerId, t.createdAt),
+    index("orders_area_idx").on(t.areaId),
+    index("orders_delivery_date_idx").on(t.deliveryDate),
+  ],
+);
+
+export const orderItems = pgTable(
+  "order_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Snapshots, so old orders read correctly after product edits. */
+    productName: text("product_name").notNull(),
+    sku: text("sku").notNull(),
+    unit: text("unit").notNull(),
+    quantity: qty("quantity").notNull(),
+    unitPrice: money("unit_price").notNull(),
+    /** Discount amount on this line (not per unit). */
+    discount: money("discount").notNull().default(0),
+    lineTotal: money("line_total").notNull(),
+    /** Filled by deliveries (Part 5). */
+    deliveredQuantity: qty("delivered_quantity").notNull().default(0),
+  },
+  (t) => [index("order_items_order_idx").on(t.orderId), index("order_items_product_idx").on(t.productId)],
+);
+
+export const orderStatusHistory = pgTable(
+  "order_status_history",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    fromStatus: orderStatus("from_status"),
+    toStatus: orderStatus("to_status").notNull(),
+    note: text("note"),
+    byId: uuid("by_id").references(() => users.id, { onDelete: "set null" }),
+    byName: text("by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("order_status_history_order_idx").on(t.orderId, t.createdAt)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Delivery teams, vehicles & deliveries (Part 5)                      */
+/* ------------------------------------------------------------------ */
+
+export const vehicleStatus = pgEnum("vehicle_status", ["available", "on_trip", "maintenance"]);
+export const teamMemberRole = pgEnum("team_member_role", ["leader", "sales_rep", "driver", "helper"]);
+export const deliveryStatus = pgEnum("delivery_status", [
+  "assigned", // given to a team, not yet on the road
+  "out_for_delivery", // the team started its run
+  "delivered", // everything handed over
+  "partially_delivered", // some lines / quantities handed over; the rest released
+  "failed", // nothing delivered (reason recorded); the order keeps its stock for another try
+  "cancelled", // unassigned or moved to another team before delivery
+]);
+
+export const deliverySeq = pgSequence("delivery_seq", { startWith: 1 });
+
+export const vehicles = pgTable(
+  "vehicles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Stored upper-case with single spaces, e.g. "WP CAB-1234". */
+    registrationNo: text("registration_no").notNull(),
+    /** lorry, van, three_wheeler… (see VEHICLE_TYPES). */
+    type: text("type").notNull(),
+    makeModel: text("make_model"),
+    /** Load capacity in kilograms. */
+    capacityKg: integer("capacity_kg"),
+    status: vehicleStatus("status").notNull().default("available"),
+    insuranceExpiry: date("insurance_expiry"),
+    /** Revenue licence. */
+    licenceExpiry: date("licence_expiry"),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // "WP CAB-1234", "wp cab 1234" and "WPCAB1234" are the same vehicle.
+    uniqueIndex("vehicles_registration_key").on(sql`regexp_replace(upper(${t.registrationNo}), '[^A-Z0-9]', '', 'g')`),
+    index("vehicles_status_idx").on(t.status),
+  ],
+);
+
+export const teams = pgTable(
+  "teams",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    /** One vehicle per team, one team per vehicle. */
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "restrict" }),
+    notes: text("notes"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("teams_name_key").on(sql`lower(${t.name})`),
+    uniqueIndex("teams_vehicle_key")
+      .on(t.vehicleId)
+      .where(sql`${t.vehicleId} is not null`),
+  ],
+);
+
+/** Who is in which team. An employee belongs to at most one team; each team has one leader. */
+export const teamMembers = pgTable(
+  "team_members",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    employeeId: uuid("employee_id")
+      .notNull()
+      .references(() => employees.id, { onDelete: "restrict" }),
+    role: teamMemberRole("role").notNull(),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("team_members_employee_key").on(t.employeeId),
+    uniqueIndex("team_members_leader_key")
+      .on(t.teamId)
+      .where(sql`${t.role} = 'leader'`),
+    index("team_members_team_idx").on(t.teamId),
+  ],
+);
+
+/** Areas / routes a team covers (used to suggest the team when assigning orders). */
+export const teamAreas = pgTable(
+  "team_areas",
+  {
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    areaId: uuid("area_id")
+      .notNull()
+      .references(() => areas.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.areaId] }), index("team_areas_area_idx").on(t.areaId)],
+);
+
+/**
+ * One attempt to deliver an order by one team. A failed delivery can be followed by another
+ * one (same order, possibly another team); the order's history keeps every attempt.
+ */
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** DLV-00001 */
+    number: text("number").notNull(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "restrict" }),
+    teamId: uuid("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "restrict" }),
+    /** The team's vehicle when it was assigned (snapshot). */
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "restrict" }),
+    status: deliveryStatus("status").notNull().default("assigned"),
+    deliveryDate: date("delivery_date").notNull(),
+    assignedById: uuid("assigned_by_id").references(() => users.id, { onDelete: "set null" }),
+    assignedByName: text("assigned_by_name"),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).notNull().defaultNow(),
+    dispatchedAt: timestamp("dispatched_at", { withTimezone: true }),
+    completedById: uuid("completed_by_id").references(() => users.id, { onDelete: "set null" }),
+    completedByName: text("completed_by_name"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    /** Who accepted the goods at the shop. */
+    receiverName: text("receiver_name"),
+    /** Reason code for failed deliveries (see FAILURE_REASONS). */
+    failureReason: text("failure_reason"),
+    note: text("note"),
+    /** Value of what was actually handed over (line prices less the order discount share). */
+    deliveredValue: money("delivered_value").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("deliveries_number_key").on(t.number),
+    // An order can only be with one team at a time.
+    uniqueIndex("deliveries_active_order_key")
+      .on(t.orderId)
+      .where(sql`${t.status} in ('assigned', 'out_for_delivery')`),
+    index("deliveries_team_date_idx").on(t.teamId, t.deliveryDate),
+    index("deliveries_status_idx").on(t.status, t.deliveryDate),
+    index("deliveries_order_idx").on(t.orderId),
+  ],
+);
+
+export const deliveryItems = pgTable(
+  "delivery_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deliveryId: uuid("delivery_id")
+      .notNull()
+      .references(() => deliveries.id, { onDelete: "cascade" }),
+    /**
+     * The order line this delivers. Only active deliveries need it (to record delivered
+     * quantities); editing an order replaces its lines, so older attempts keep their snapshot.
+     */
+    orderItemId: uuid("order_item_id").references(() => orderItems.id, { onDelete: "set null" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    productName: text("product_name").notNull(),
+    unit: text("unit").notNull(),
+    /** Quantity sent with this delivery (what was still undelivered on the order). */
+    quantity: qty("quantity").notNull(),
+    deliveredQuantity: qty("delivered_quantity").notNull().default(0),
+  },
+  (t) => [index("delivery_items_delivery_idx").on(t.deliveryId)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -481,3 +802,13 @@ export type ProductPrice = typeof productPriceHistory.$inferSelect;
 export type StockMovement = typeof stockMovements.$inferSelect;
 export type StockMovementType = (typeof stockMovementType.enumValues)[number];
 export type AdjustmentReason = (typeof adjustmentReason.enumValues)[number];
+export type Customer = typeof customers.$inferSelect;
+export type Order = typeof orders.$inferSelect;
+export type OrderStatus = (typeof orderStatus.enumValues)[number];
+export type CustomerType = (typeof customerType.enumValues)[number];
+export type Vehicle = typeof vehicles.$inferSelect;
+export type VehicleStatus = (typeof vehicleStatus.enumValues)[number];
+export type Team = typeof teams.$inferSelect;
+export type TeamMemberRole = (typeof teamMemberRole.enumValues)[number];
+export type Delivery = typeof deliveries.$inferSelect;
+export type DeliveryStatus = (typeof deliveryStatus.enumValues)[number];

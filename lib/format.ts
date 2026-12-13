@@ -91,3 +91,10 @@ export function formatMoney(value: number | null | undefined): string {
 export function moneyInput(value: number | null | undefined): string {
   return value == null ? "" : value.toFixed(2);
 }
+
+/** YYYY-MM-DD plus n days (calendar arithmetic, no time zone drift). */
+export function addDaysIso(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}

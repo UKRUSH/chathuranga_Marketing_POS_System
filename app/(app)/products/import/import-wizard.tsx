@@ -127,7 +127,7 @@ export function ImportWizard() {
               e.preventDefault();
               void onFile(e.dataTransfer.files?.[0]);
             }}
-            className="glass-subtle flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed px-6 py-10 text-center transition-colors hover:border-primary/50 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
+            className="surface-muted flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-6 py-10 text-center transition-colors hover:border-primary/50 hover:bg-accent/40 focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none"
           >
             {checking ? <LoaderCircle className="size-8 animate-spin text-primary" /> : <FileSpreadsheet className="size-8 text-primary" />}
             <span className="font-semibold">{fileName || "Choose a CSV file or drop it here"}</span>
@@ -170,7 +170,7 @@ export function ImportWizard() {
             </div>
           )}
 
-          <div className="max-h-[28rem] overflow-y-auto border-y border-glass-border">
+          <div className="max-h-[28rem] overflow-y-auto border-y border-border">
             <Table>
               <THead>
                 <TR className="hover:bg-transparent">

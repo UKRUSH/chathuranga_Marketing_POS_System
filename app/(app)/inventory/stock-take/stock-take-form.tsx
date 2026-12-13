@@ -69,7 +69,7 @@ export function StockTakeForm({ rows, scope, printedAt }: { rows: SheetRow[]; sc
       </Card>
 
       <Card className="animate-in overflow-hidden">
-        <div className="flex flex-wrap items-center gap-3 border-b border-glass-border p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3 border-b border-border p-4 sm:p-5">
           <div className="relative min-w-56 flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
             <Input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a product on this sheet" aria-label="Find a product" className="pl-11" />

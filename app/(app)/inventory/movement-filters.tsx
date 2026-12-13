@@ -21,7 +21,7 @@ export function MovementFilters({
   return (
     <Form
       action={action}
-      className={`grid gap-3 border-b border-glass-border p-4 sm:p-5 md:grid-cols-2 ${withSearch ? "xl:grid-cols-[1.3fr_1fr_0.8fr_0.8fr_auto]" : "xl:grid-cols-[1fr_0.8fr_0.8fr_auto]"}`}
+      className={`grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-2 ${withSearch ? "xl:grid-cols-[1.3fr_1fr_0.8fr_0.8fr_auto]" : "xl:grid-cols-[1fr_0.8fr_0.8fr_auto]"}`}
     >
       {withSearch && (
         <div className="grid gap-1.5">

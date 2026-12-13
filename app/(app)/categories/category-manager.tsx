@@ -36,7 +36,7 @@ export function CategoryManager({ categories, canManage }: { categories: Categor
 
   return (
     <Card className="animate-in overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-glass-border p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4 sm:p-5">
         <p className="text-sm text-subtle">
           {categories.length} categor{categories.length === 1 ? "y" : "ies"} · one level of sub-categories
         </p>

@@ -5,8 +5,8 @@ import { buttonVariants } from "@/components/ui/button";
 export default function NotFound() {
   return (
     <main className="flex min-h-dvh items-center justify-center p-6">
-      <div className="glass animate-in flex max-w-md flex-col items-center gap-4 rounded-xl px-8 py-12 text-center">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+      <div className="surface animate-in flex max-w-md flex-col items-center gap-4 rounded-xl px-8 py-12 text-center">
+        <span className="flex size-14 items-center justify-center rounded-lg bg-primary/12 text-primary">
           <Compass className="size-6" aria-hidden />
         </span>
         <div className="grid gap-1">

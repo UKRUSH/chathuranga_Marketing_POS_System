@@ -9,9 +9,9 @@ export function Toaster() {
       closeButton
       toastOptions={{
         classNames: {
-          toast: "glass-strong! rounded-2xl! text-foreground! font-sans! border-glass-border!",
+          toast: "surface-raised! rounded-xl! text-foreground! font-sans! border-border!",
           description: "text-subtle!",
-          closeButton: "bg-background! border-glass-border! text-foreground!",
+          closeButton: "bg-background! border-border! text-foreground!",
         },
       }}
     />

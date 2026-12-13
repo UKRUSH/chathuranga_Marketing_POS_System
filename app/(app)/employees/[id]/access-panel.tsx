@@ -235,7 +235,7 @@ function AccountDetails({
         )}
       </div>
 
-      <dl className="glass-subtle grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl p-4 text-sm">
+      <dl className="surface-muted grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg p-4 text-sm">
         <div className="grid gap-0.5">
           <dt className="text-xs text-subtle">Last sign-in</dt>
           <dd className="font-medium">{account.lastLoginAt ? formatDateTime(account.lastLoginAt) : "Never"}</dd>

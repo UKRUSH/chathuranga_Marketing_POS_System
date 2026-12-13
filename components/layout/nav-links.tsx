@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LIVE_PART, navForRole } from "@/lib/navigation";
 import type { Role } from "@/lib/auth/permissions";
+import { LIVE_PART, navForRole } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
+/** Main menu, styled for the navy sidebar / drawer. */
 export function NavLinks({
   role,
   onNavigate,
@@ -20,13 +21,13 @@ export function NavLinks({
   const sections = navForRole(role);
 
   return (
-    <nav aria-label="Main" className="grid gap-5">
+    <nav aria-label="Main" className="grid gap-6">
       {sections.map((section) => (
-        <div key={section.title} className="grid gap-1">
-          <p className="px-3 pb-1 text-[11px] font-bold tracking-wider text-subtle uppercase">{section.title}</p>
-          {section.items.map(({ href, label, icon: Icon, part }) => {
+        <div key={section.title} className="grid gap-0.5">
+          <p className="px-3 pb-1.5 text-[10.5px] font-semibold tracking-[0.08em] text-nav-muted uppercase">{section.title}</p>
+          {section.items.map(({ href, label, icon: Icon, part, match = [] }) => {
             const live = part <= LIVE_PART;
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+            const active = [href, ...match].some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
             if (!live) {
               return (
@@ -34,13 +35,11 @@ export function NavLinks({
                   key={href}
                   aria-disabled
                   title={`Coming in Part ${part}`}
-                  className="flex h-10 cursor-not-allowed items-center gap-3 rounded-full px-3 text-sm font-medium text-subtle/70"
+                  className="flex h-9 cursor-not-allowed items-center gap-3 rounded-lg px-3 text-[13.5px] font-medium text-nav-muted"
                 >
-                  <Icon className="size-[18px] shrink-0 opacity-60" aria-hidden />
+                  <Icon className="size-[17px] shrink-0 opacity-70" aria-hidden />
                   <span className="flex-1 truncate">{label}</span>
-                  <span className="rounded-full bg-foreground/6 px-2 py-0.5 text-[10px] font-bold tracking-wide">
-                    Part {part}
-                  </span>
+                  <span className="rounded border border-nav-border px-1.5 py-px text-[10px] font-semibold">Part {part}</span>
                 </span>
               );
             }
@@ -52,18 +51,16 @@ export function NavLinks({
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "group flex h-10 items-center gap-3 rounded-full px-3 text-sm font-semibold transition-colors focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
-                  active
-                    ? "bg-primary text-primary-foreground shadow-[0_8px_22px_-10px_var(--primary)]"
-                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                  "relative flex h-9 items-center gap-3 rounded-lg px-3 text-[13.5px] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none",
+                  active ? "bg-primary text-primary-foreground shadow-sm" : "text-nav-foreground hover:bg-nav-hover hover:text-nav-strong",
                 )}
               >
-                <Icon className="size-[18px] shrink-0" aria-hidden />
+                <Icon className="size-[17px] shrink-0" aria-hidden />
                 <span className="flex-1 truncate">{label}</span>
                 {badges[href] ? (
                   <span
                     className={cn(
-                      "rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                      "min-w-5 rounded-full px-1.5 py-px text-center text-[10.5px] font-bold tabular-nums",
                       active ? "bg-primary-foreground/25 text-primary-foreground" : "bg-destructive text-destructive-foreground",
                     )}
                     title={`${badges[href]} need attention`}

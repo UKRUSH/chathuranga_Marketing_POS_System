@@ -27,7 +27,7 @@ async function ForcedPasswordChange() {
     <Card className="animate-in">
       <CardContent className="grid gap-6 p-7 sm:p-8">
         <div className="grid gap-3">
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-warning/20 text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
+          <span className="flex size-12 items-center justify-center rounded-lg bg-warning/20 text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
             <ShieldAlert className="size-6" aria-hidden />
           </span>
           <div className="grid gap-1.5">
@@ -39,7 +39,7 @@ async function ForcedPasswordChange() {
           </div>
         </div>
         <ChangePasswordForm submitLabel="Save and continue" />
-        <form action={logout} className="border-t border-glass-border pt-4">
+        <form action={logout} className="border-t border-border pt-4">
           <Button type="submit" variant="link" size="sm" className="text-subtle">
             Not you? Sign out
           </Button>

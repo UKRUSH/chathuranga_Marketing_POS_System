@@ -9,11 +9,11 @@ export const metadata: Metadata = { title: "Sign in" };
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <Card className="animate-in overflow-hidden">
-      <CardContent className="grid gap-7 p-7 sm:p-8">
+    <Card className="animate-in overflow-hidden shadow-[var(--shadow-card-hover)]">
+      <CardContent className="grid gap-7 p-7 sm:p-9">
         <div className="grid gap-1.5">
-          <h1 className="text-2xl font-extrabold tracking-tight">Welcome back</h1>
-          <p className="text-sm text-subtle">Sign in with the username and password given by your administrator.</p>
+          <h1 className="text-2xl font-bold tracking-tight">Sign in</h1>
+          <p className="text-sm text-subtle">Use the username and password given by your administrator.</p>
         </div>
         <Suspense fallback={<LoginForm from="" />}>
           <LoginFormWithRedirect searchParams={searchParams} />

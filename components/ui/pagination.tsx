@@ -21,7 +21,7 @@ export function Pagination({
   return (
     <nav
       aria-label="Pagination"
-      className="flex flex-col items-center justify-between gap-3 border-t border-glass-border px-5 py-4 text-sm sm:flex-row sm:px-6"
+      className="flex flex-col items-center justify-between gap-3 border-t border-border px-5 py-4 text-sm sm:flex-row sm:px-6"
     >
       <p className="text-subtle">
         Showing <span className="font-semibold text-foreground">{from}</span>–

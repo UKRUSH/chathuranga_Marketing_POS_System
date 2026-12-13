@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { ROLES } from "@/lib/auth/permissions";
 import { barcodeError, parseMoney, UNIT_VALUES } from "@/lib/products";
+import { isValidPhone, normalizePhone } from "@/lib/phone";
+import { MEMBER_ROLES, normalizeRegistration, VEHICLE_TYPE_VALUES } from "@/lib/delivery-labels";
 
 /** Shape every form action returns to `useActionState`. */
 export type FormState = {
@@ -236,3 +238,111 @@ export const receiptHeaderSchema = z.object({
   receivedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date the goods arrived"),
   notes: optionalText(1000),
 });
+
+/* ------------------------------------------------------------------ */
+/* Part 4 — customers, areas & orders                                  */
+/* ------------------------------------------------------------------ */
+
+const lkPhone = (label: string, required: boolean) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") {
+        if (required) ctx.addIssue({ code: "custom", message: `Enter the ${label}` });
+        return null;
+      }
+      const n = normalizePhone(v);
+      if (!isValidPhone(n)) {
+        ctx.addIssue({ code: "custom", message: "Enter a 10-digit number like 0771234567" });
+        return z.NEVER;
+      }
+      return n;
+    });
+
+const optionalUuid = (message: string) =>
+  z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .refine((v) => v === null || z.uuid().safeParse(v).success, message);
+
+export const customerSchema = z.object({
+  name: z.string().trim().min(2, "Enter the customer's name").max(120, "120 characters or fewer"),
+  businessName: optionalText(120),
+  phone: lkPhone("phone number", true),
+  phone2: lkPhone("second phone", false),
+  address: optionalText(300),
+  areaId: optionalUuid("Choose a valid area"),
+  type: z.enum(["retail", "wholesale"], { error: "Choose a customer type" }),
+  creditLimit: moneyField("credit limit", { allowZero: true }),
+  notes: optionalText(1000),
+});
+
+export type CustomerInput = z.infer<typeof customerSchema>;
+
+export const areaSchema = z.object({
+  name: z.string().trim().min(2, "Enter a name").max(80, "80 characters or fewer"),
+  description: optionalText(300),
+});
+
+export const orderHeaderSchema = z.object({
+  customerId: z.uuid("Choose a customer"),
+  deliveryDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a delivery date"),
+  deliveryAddress: z.string().trim().min(5, "Enter the delivery address").max(300, "300 characters or fewer"),
+  areaId: optionalUuid("Choose a valid area"),
+  contactPhone: lkPhone("contact phone", true),
+  notes: optionalText(1000),
+  orderDiscount: moneyField("order discount", { allowZero: true }),
+});
+
+/* ------------------------------------------------------------------ */
+/* Part 5 — vehicles, teams & deliveries                               */
+/* ------------------------------------------------------------------ */
+
+const optionalDate = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? null : v))
+  .nullable()
+  .refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), "Enter a valid date");
+
+export const vehicleSchema = z.object({
+  registrationNo: z
+    .string()
+    .transform(normalizeRegistration)
+    .refine((v) => /^[A-Z0-9][A-Z0-9 -]{2,14}[A-Z0-9]$/.test(v), "Enter the number plate, e.g. WP CAB-1234 or 251-4567"),
+  type: z.enum(VEHICLE_TYPE_VALUES, { error: "Choose the vehicle type" }),
+  makeModel: optionalText(80),
+  capacityKg: z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return null;
+      const n = Number(v.replace(/,/g, ""));
+      if (!Number.isInteger(n) || n < 1 || n > 100_000) {
+        ctx.addIssue({ code: "custom", message: "Enter the load capacity in kg (whole number)" });
+        return z.NEVER;
+      }
+      return n;
+    }),
+  insuranceExpiry: optionalDate,
+  licenceExpiry: optionalDate,
+  notes: optionalText(1000),
+});
+
+export type VehicleInput = z.infer<typeof vehicleSchema>;
+
+export const teamSchema = z.object({
+  name: z.string().trim().min(2, "Enter the team name").max(60, "60 characters or fewer"),
+  leaderId: z.uuid("Choose the team leader"),
+  vehicleId: optionalUuid("Choose a valid vehicle"),
+  notes: optionalText(1000),
+  members: z
+    .array(z.object({ employeeId: z.uuid(), role: z.enum(MEMBER_ROLES) }))
+    .max(20, "A team can have at most 20 members"),
+  areaIds: z.array(z.uuid()).max(100),
+});
+
+export type TeamInput = z.infer<typeof teamSchema>;

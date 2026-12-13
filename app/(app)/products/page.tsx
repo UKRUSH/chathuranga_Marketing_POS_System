@@ -33,7 +33,7 @@ export default function ProductsPage({ searchParams }: Props) {
         title="Products"
         description="Everything the business sells: codes, barcodes, prices and photos. Products are deactivated, never deleted."
         actions={
-          <Suspense fallback={<Skeleton className="h-10 w-40 rounded-full" />}>
+          <Suspense fallback={<Skeleton className="h-10 w-40 rounded-lg" />}>
             <HeaderActions />
           </Suspense>
         }
@@ -75,7 +75,7 @@ async function HeaderActions() {
 /** Barcode scanners type the code and press Enter, so a plain GET form is all a scanner needs. */
 function ScanBox() {
   return (
-    <Form action="/products/lookup" className="glass flex items-center gap-3 rounded-full py-1.5 pr-1.5 pl-5">
+    <Form action="/products/lookup" className="surface flex items-center gap-3 rounded-xl py-1.5 pr-1.5 pl-4">
       <ScanLine className="size-5 shrink-0 text-primary" aria-hidden />
       <label htmlFor="scan-code" className="sr-only">
         Scan or type a barcode / SKU
@@ -124,7 +124,7 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/products" className="grid gap-3 border-b border-glass-border p-4 sm:p-5 md:grid-cols-[1fr_14rem_10rem_auto_auto]">
+      <Form action="/products" className="grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_14rem_10rem_auto_auto]">
         {view === "table" && <input type="hidden" name="view" value="table" />}
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
@@ -153,12 +153,12 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
             </Link>
           )}
         </div>
-        <div className="glass-subtle flex items-center gap-0.5 justify-self-start rounded-full p-1" role="group" aria-label="View">
+        <div className="flex items-center gap-0.5 justify-self-start rounded-lg border border-border bg-canvas p-0.5" role="group" aria-label="View">
           <Link
             href={href({ view: "" })}
             aria-label="Grid view"
             aria-current={view === "grid" ? "true" : undefined}
-            className={cn("flex size-8 items-center justify-center rounded-full text-subtle hover:text-foreground", view === "grid" && "bg-primary text-primary-foreground hover:text-primary-foreground")}
+            className={cn("flex size-8 items-center justify-center rounded-md text-subtle hover:text-foreground", view === "grid" && "bg-primary text-primary-foreground hover:text-primary-foreground")}
           >
             <LayoutGrid className="size-4" />
           </Link>
@@ -166,7 +166,7 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
             href={href({ view: "table" })}
             aria-label="Table view"
             aria-current={view === "table" ? "true" : undefined}
-            className={cn("flex size-8 items-center justify-center rounded-full text-subtle hover:text-foreground", view === "table" && "bg-primary text-primary-foreground hover:text-primary-foreground")}
+            className={cn("flex size-8 items-center justify-center rounded-md text-subtle hover:text-foreground", view === "table" && "bg-primary text-primary-foreground hover:text-primary-foreground")}
           >
             <List className="size-4" />
           </Link>
@@ -192,7 +192,7 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
               <Link
                 href={`/products/${p.id}`}
                 className={cn(
-                  "glass-subtle group flex h-full flex-col overflow-hidden rounded-2xl transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[var(--glass-shadow)] focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
+                  "surface-muted group flex h-full flex-col overflow-hidden rounded-lg transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-[var(--shadow-card-hover)] focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
                   !p.isActive && "opacity-60",
                 )}
               >

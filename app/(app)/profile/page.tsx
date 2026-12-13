@@ -87,7 +87,7 @@ async function MyDetails() {
             </p>
           </div>
         </div>
-        <dl className="glass-subtle grid grid-cols-1 gap-x-4 gap-y-3 rounded-2xl p-4 text-sm sm:grid-cols-2">
+        <dl className="surface-muted grid grid-cols-1 gap-x-4 gap-y-3 rounded-lg p-4 text-sm sm:grid-cols-2">
           {items.map(([label, value]) => (
             <div key={label} className="grid gap-0.5">
               <dt className="text-xs text-subtle">{label}</dt>

@@ -59,7 +59,7 @@ export function ProductGallery({
 
   return (
     <div className="grid gap-3">
-      <div className="glass-subtle relative aspect-square overflow-hidden rounded-2xl">
+      <div className="surface-muted relative aspect-square overflow-hidden rounded-lg">
         {selected ? (
           <Image
             src={fileUrl(selected.fileId)}
@@ -74,7 +74,7 @@ export function ProductGallery({
           <ProductImage fileId={null} alt="" className="size-full" />
         )}
         {uploading && (
-          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-background/60 text-sm font-semibold backdrop-blur-sm">
+          <div className="absolute inset-0 flex items-center justify-center gap-2 bg-background/60 text-sm font-semibold">
             <LoaderCircle className="size-5 animate-spin" /> {progress}
           </div>
         )}
@@ -109,7 +109,7 @@ export function ProductGallery({
                 type="button"
                 onClick={() => inputRef.current?.click()}
                 disabled={uploading}
-                className="glass-subtle flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border-dashed text-xs font-semibold text-primary hover:bg-accent disabled:opacity-50"
+                className="surface-muted flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border-dashed text-xs font-semibold text-primary hover:bg-accent disabled:opacity-50"
               >
                 <ImagePlus className="size-5" aria-hidden /> Add
               </button>

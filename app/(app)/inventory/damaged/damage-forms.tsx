@@ -96,7 +96,7 @@ export function RecordDamageForm() {
           {state.status === "error" && state.message && !state.fieldErrors && <Alert variant="error">{state.message}</Alert>}
           <Field id="dmg-product" label="Product" error={errors.productId} required>
             {product ? (
-              <div className="glass-subtle flex items-center justify-between gap-2 rounded-2xl px-4 py-2.5">
+              <div className="surface-muted flex items-center justify-between gap-2 rounded-lg px-4 py-2.5">
                 <span className="grid min-w-0">
                   <span className="truncate text-sm font-semibold">{product.name}</span>
                   <span className="text-xs text-subtle">On hand {formatQty(product.onHand, product.unit)}</span>
@@ -123,7 +123,7 @@ export function RecordDamageForm() {
                 />
                 {searching && <LoaderCircle className="absolute top-1/2 right-4 size-4 -translate-y-1/2 animate-spin text-subtle" />}
                 {results.length > 0 && (
-                  <ul className="glass-strong absolute inset-x-0 top-full z-20 mt-2 grid max-h-64 overflow-y-auto rounded-2xl p-1.5">
+                  <ul className="surface-raised absolute inset-x-0 top-full z-20 mt-2 grid max-h-64 overflow-y-auto rounded-lg p-1.5">
                     {results.map((r) => (
                       <li key={r.id}>
                         <button type="button" onClick={() => pick(r)} className="flex w-full justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-accent">

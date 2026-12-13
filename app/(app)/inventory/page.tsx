@@ -35,7 +35,7 @@ export default function InventoryPage({ searchParams }: Props) {
         title="Warehouse stock"
         description="Live stock in the main warehouse. Every change comes from a goods received note, an approved adjustment or a damage record — nothing is edited silently."
         actions={
-          <Suspense fallback={<Skeleton className="h-10 w-40 rounded-full" />}>
+          <Suspense fallback={<Skeleton className="h-10 w-40 rounded-lg" />}>
             <HeaderActions />
           </Suspense>
         }
@@ -140,7 +140,7 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/inventory" className="grid gap-3 border-b border-glass-border p-4 sm:p-5 md:grid-cols-[1fr_14rem_11rem_auto]">
+      <Form action="/inventory" className="grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_14rem_11rem_auto]">
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
           <Input name="q" type="search" defaultValue={q} placeholder="Search name, SKU or barcode…" aria-label="Search stock" className="pl-11" />

@@ -41,7 +41,7 @@ const options: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Monitor },
 ];
 
-export function ThemeToggle({ className }: { className?: string }) {
+export function ThemeToggle({ className, tone = "default" }: { className?: string; tone?: "default" | "nav" }) {
   const theme = useSyncExternalStore(subscribe, readTheme, () => "system" as Theme);
 
   // Follow OS changes while on "system".
@@ -54,7 +54,15 @@ export function ThemeToggle({ className }: { className?: string }) {
   }, [theme]);
 
   return (
-    <div role="radiogroup" aria-label="Theme" className={cn("glass-subtle flex items-center gap-0.5 rounded-full p-1", className)}>
+    <div
+      role="radiogroup"
+      aria-label="Theme"
+      className={cn(
+        "flex items-center gap-0.5 rounded-lg border p-0.5",
+        tone === "nav" ? "border-nav-border bg-nav-hover" : "border-border bg-canvas",
+        className,
+      )}
+    >
       {options.map(({ value, label, icon: Icon }) => {
         const active = theme === value;
         return (
@@ -67,7 +75,8 @@ export function ThemeToggle({ className }: { className?: string }) {
             title={label}
             onClick={() => setTheme(value)}
             className={cn(
-              "flex size-7 items-center justify-center rounded-full text-subtle transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none",
+              "flex size-7 items-center justify-center rounded-md transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              tone === "nav" ? "text-nav-muted hover:text-nav-strong" : "text-subtle hover:text-foreground",
               active && "bg-primary text-primary-foreground shadow-sm hover:text-primary-foreground",
             )}
           >

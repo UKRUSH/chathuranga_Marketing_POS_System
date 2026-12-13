@@ -116,7 +116,7 @@ export function LineItemsEditor({
         />
         {(searching || scanning) && <LoaderCircle className="absolute top-1/2 right-4 size-4 -translate-y-1/2 animate-spin text-subtle" />}
         {results.length > 0 && (
-          <ul className="glass-strong absolute inset-x-0 top-full z-20 mt-2 grid max-h-72 overflow-y-auto rounded-2xl p-1.5">
+          <ul className="surface-raised absolute inset-x-0 top-full z-20 mt-2 grid max-h-72 overflow-y-auto rounded-lg p-1.5">
             {results.map((r) => (
               <li key={r.id}>
                 <button
@@ -142,7 +142,7 @@ export function LineItemsEditor({
       </div>
 
       {lines.length === 0 ? (
-        <div className="glass-subtle flex flex-col items-center gap-2 rounded-2xl px-6 py-10 text-center text-sm text-subtle">
+        <div className="surface-muted flex flex-col items-center gap-2 rounded-lg px-6 py-10 text-center text-sm text-subtle">
           <PackageSearch className="size-7 text-primary" aria-hidden />
           Scan or search above to add products.
         </div>
@@ -155,7 +155,7 @@ export function LineItemsEditor({
             const after = Number.isNaN(q) ? null : roundQty(p.onHand + q);
             const cost = parseMoney(line.unitCost);
             return (
-              <li key={p.id} className="glass-subtle grid gap-3 rounded-2xl p-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
+              <li key={p.id} className="surface-muted grid gap-3 rounded-lg p-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
                 <div className="grid min-w-0 gap-0.5">
                   <span className="truncate text-sm font-semibold">{p.name}</span>
                   <span className="text-xs text-subtle">
@@ -223,7 +223,7 @@ export function LineItemsEditor({
       )}
 
       {mode === "receipt" && showCost && lines.length > 0 && (
-        <div className="flex items-center justify-between rounded-2xl bg-primary/8 px-4 py-3">
+        <div className="flex items-center justify-between rounded-lg bg-primary/8 px-4 py-3">
           <span className="text-sm font-semibold">
             {lines.length} product{lines.length === 1 ? "" : "s"}
           </span>

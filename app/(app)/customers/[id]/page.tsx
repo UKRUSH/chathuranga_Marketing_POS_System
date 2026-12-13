@@ -1,0 +1,225 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, ClipboardList, CreditCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, StickyNote, Store, Wallet } from "lucide-react";
+import { AccessDenied } from "@/components/access-denied";
+import { ActionButton } from "@/components/action-button";
+import { Alert } from "@/components/ui/alert";
+import { Avatar } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Pagination } from "@/components/ui/pagination";
+import { CardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
+import { authorize } from "@/lib/auth/dal";
+import { can } from "@/lib/auth/permissions";
+import { getCustomer } from "@/lib/data/customers";
+import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
+import { firstParam, parsePage } from "@/lib/data/search";
+import { formatDate, formatMoney } from "@/lib/format";
+import { CUSTOMER_TYPES } from "@/lib/order-labels";
+import { formatPhone } from "@/lib/phone";
+import { setCustomerActive } from "../actions";
+import { OrderTable } from "../../orders/order-table";
+
+export const metadata: Metadata = { title: "Customer" };
+
+type Props = PageProps<"/customers/[id]">;
+
+export default function CustomerPage({ params, searchParams }: Props) {
+  return (
+    <div className="grid gap-6">
+      <Link href="/customers" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
+        <ArrowLeft /> Customers
+      </Link>
+      <Suspense
+        fallback={
+          <div className="grid gap-6">
+            <Skeleton className="h-32 rounded-xl" />
+            <CardSkeleton />
+          </div>
+        }
+      >
+        <Customer params={params} searchParams={searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+function Row({ icon: Icon, label, children }: { icon: typeof Phone; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <span className="surface-muted flex size-9 shrink-0 items-center justify-center rounded-xl text-primary">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <div className="grid min-w-0 gap-0.5">
+        <dt className="text-xs font-semibold text-subtle">{label}</dt>
+        <dd className="text-sm font-medium break-words">{children}</dd>
+      </div>
+    </div>
+  );
+}
+
+async function Customer({ params, searchParams }: Props) {
+  const { user, allowed } = await authorize("customers.view");
+  if (!allowed) return <AccessDenied />;
+  const { id } = await params;
+  const sp = await searchParams;
+  const data = await getCustomer(id);
+  if (!data) notFound();
+  const { customer: c, areaName, stats } = data;
+  const manage = can(user.role, "customers.manage");
+  const canOrder = can(user.role, "orders.create") && c.isActive;
+
+  const tiles = [
+    { label: "Orders", value: String(stats.orders), icon: ClipboardList },
+    { label: "Open order value", value: formatMoney(stats.openValue), icon: Wallet },
+    { label: "Delivered value", value: formatMoney(stats.lifetimeValue), icon: Store },
+    { label: "Credit limit", value: c.creditLimit > 0 ? formatMoney(c.creditLimit) : "Cash only", icon: CreditCard },
+  ];
+
+  return (
+    <>
+      {firstParam(sp.created) && <Alert variant="success" title="Customer saved">{c.businessName ?? c.name} was added as {c.code}.</Alert>}
+      {firstParam(sp.updated) && <Alert variant="success">Changes saved.</Alert>}
+
+      <Card className="animate-in">
+        <CardContent className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <Avatar name={c.businessName ?? c.name} className="size-16 text-lg" />
+            <div className="grid gap-1">
+              <h1 className="text-2xl font-extrabold tracking-tight">{c.businessName ?? c.name}</h1>
+              <div className="flex flex-wrap items-center gap-2 text-sm text-subtle">
+                {c.businessName && <span>{c.name}</span>}
+                <span className="font-mono text-xs">{c.code}</span>
+                <Badge variant={c.type === "wholesale" ? "default" : "muted"}>{CUSTOMER_TYPES[c.type]}</Badge>
+                {!c.isActive && <Badge variant="destructive">Inactive</Badge>}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {canOrder && (
+              <Link href={`/orders/new?customer=${c.id}`} className={buttonVariants({ size: "sm" })}>
+                <Plus /> New order
+              </Link>
+            )}
+            {manage && (
+              <Link href={`/customers/${c.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <Pencil /> Edit
+              </Link>
+            )}
+            {manage &&
+              (c.isActive ? (
+                <ActionButton
+                  variant="destructive-outline"
+                  action={setCustomerActive.bind(null, c.id, false)}
+                  confirm={{ title: `Deactivate ${c.businessName ?? c.name}?`, description: "They can't be chosen for new orders. Their order history is kept.", confirmLabel: "Deactivate", destructive: true }}
+                >
+                  <PowerOff /> Deactivate
+                </ActionButton>
+              ) : (
+                <ActionButton action={setCustomerActive.bind(null, c.id, true)}>
+                  <Power /> Reactivate
+                </ActionButton>
+              ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {tiles.map(({ label, value, icon: Icon }) => (
+          <Card key={label} className="animate-in">
+            <CardContent className="flex items-center gap-3 p-4">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                <Icon className="size-5" aria-hidden />
+              </span>
+              <div className="grid min-w-0 leading-tight">
+                <span className="truncate text-lg font-extrabold tabular-nums">{value}</span>
+                <span className="text-xs text-subtle">{label}</span>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card className="animate-in content-start">
+          <CardHeader>
+            <CardTitle>Contact & delivery</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-5">
+              <Row icon={Phone} label="Phone">
+                <a href={`tel:${c.phone}`} className="text-primary hover:underline">
+                  {formatPhone(c.phone)}
+                </a>
+                {c.phone2 && (
+                  <>
+                    {" · "}
+                    <a href={`tel:${c.phone2}`} className="text-primary hover:underline">
+                      {formatPhone(c.phone2)}
+                    </a>
+                  </>
+                )}
+              </Row>
+              <Row icon={MapPin} label="Address & area">
+                {c.address ?? "—"}
+                {areaName && <span className="block text-xs text-subtle">Area: {areaName}</span>}
+              </Row>
+              {c.notes && (
+                <Row icon={StickyNote} label="Notes">
+                  <span className="whitespace-pre-line">{c.notes}</span>
+                </Row>
+              )}
+              <Row icon={ClipboardList} label="Customer since">
+                {formatDate(c.createdAt)}
+                {stats.firstOrderAt ? ` · first order ${formatDate(stats.firstOrderAt)}` : ""}
+              </Row>
+            </dl>
+          </CardContent>
+        </Card>
+
+        <div className="grid content-start gap-6 lg:col-span-2">
+          <Suspense fallback={<TableSkeleton rows={4} />}>
+            <CustomerOrders customerId={c.id} page={parsePage(sp.page)} canSeeOrders={can(user.role, "orders.view")} />
+          </Suspense>
+          <Card className="animate-in">
+            <CardContent className="flex items-center gap-4">
+              <span className="surface-muted flex size-11 shrink-0 items-center justify-center rounded-lg text-primary">
+                <Wallet className="size-5" aria-hidden />
+              </span>
+              <div className="grid gap-0.5">
+                <p className="font-semibold">Payments & outstanding balance</p>
+                <p className="text-sm text-subtle">Payment history, statements and the outstanding balance arrive with Payment Management (Part 8).</p>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
+
+async function CustomerOrders({ customerId, page, canSeeOrders }: { customerId: string; page: number; canSeeOrders: boolean }) {
+  if (!canSeeOrders) return null;
+  const { user } = await authorize("orders.view");
+  const { rows, total } = await listOrders({ customerId, page }, user);
+  return (
+    <Card className="animate-in overflow-hidden">
+      <CardHeader className="pb-4 sm:pb-4">
+        <CardTitle>Order history</CardTitle>
+        <CardDescription>Newest first, including cancelled orders.</CardDescription>
+      </CardHeader>
+      {rows.length === 0 ? (
+        <EmptyState icon={ClipboardList} title="No orders yet" />
+      ) : (
+        <OrderTable rows={rows} showCustomer={false} />
+      )}
+      {total > ORDER_PAGE_SIZE && (
+        <Pagination page={page} pageSize={ORDER_PAGE_SIZE} total={total} hrefFor={(p) => (p > 1 ? `/customers/${customerId}?page=${p}` : `/customers/${customerId}`)} />
+      )}
+    </Card>
+  );
+}

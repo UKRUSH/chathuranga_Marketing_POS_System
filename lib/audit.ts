@@ -118,6 +118,51 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "inventory.damage_restore": "Damaged stock restored",
     },
   },
+  customer: {
+    label: "Customers",
+    actions: {
+      "customer.create": "Customer added",
+      "customer.update": "Customer updated",
+      "customer.status": "Customer activated / deactivated",
+    },
+  },
+  area: {
+    label: "Areas",
+    actions: { "area.create": "Area created", "area.update": "Area updated", "area.status": "Area activated / deactivated" },
+  },
+  order: {
+    label: "Orders",
+    actions: {
+      "order.create": "Order taken",
+      "order.update": "Order edited",
+      "order.confirm": "Order confirmed",
+      "order.cancel": "Order cancelled",
+    },
+  },
+  team: {
+    label: "Delivery teams",
+    actions: { "team.create": "Team created", "team.update": "Team updated", "team.status": "Team activated / deactivated" },
+  },
+  vehicle: {
+    label: "Vehicles",
+    actions: {
+      "vehicle.create": "Vehicle added",
+      "vehicle.update": "Vehicle updated",
+      "vehicle.status": "Vehicle status changed",
+      "vehicle.active": "Vehicle activated / deactivated",
+    },
+  },
+  delivery: {
+    label: "Deliveries",
+    actions: {
+      "delivery.assign": "Order assigned to a team",
+      "delivery.unassign": "Order taken back from a team",
+      "delivery.dispatch": "Delivery run started",
+      "delivery.complete": "Delivery completed",
+      "delivery.fail": "Delivery failed",
+      "delivery.trip_end": "Trip ended",
+    },
+  },
   system: {
     label: "System",
     actions: { "system.bootstrap": "First-run setup" },

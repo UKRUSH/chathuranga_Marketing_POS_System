@@ -36,7 +36,7 @@ export function TempPasswordDialog({
     >
       {credentials && (
         <div className="grid gap-4">
-          <div className="glass-subtle grid gap-3 rounded-2xl p-4">
+          <div className="surface-muted grid gap-3 rounded-lg p-4">
             <div className="grid gap-0.5">
               <span className="text-xs font-semibold text-subtle">Username</span>
               <span className="font-mono text-base font-bold">{credentials.username}</span>

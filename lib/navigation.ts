@@ -6,6 +6,7 @@ import {
   FolderTree,
   LayoutDashboard,
   Package,
+  PackageCheck,
   ScrollText,
   ShieldCheck,
   ShoppingCart,
@@ -25,12 +26,14 @@ export type NavItem = {
   permissions: Permission[];
   /** Build part from docs/PROJECT_PLAN.md. Items from later parts show as "coming soon". */
   part: number;
+  /** Other path prefixes that highlight this item (e.g. /vehicles under Teams & Vehicles). */
+  match?: string[];
 };
 
 export type NavSection = { title: string; items: NavItem[] };
 
 /** Highest part that is built and live. Bump when a part is delivered. */
-export const LIVE_PART = 3;
+export const LIVE_PART = 5;
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -45,7 +48,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Inventory", href: "/inventory", icon: Warehouse, permissions: ["inventory.view"], part: 3 },
       { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
       { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
-      { label: "Teams & Vehicles", href: "/teams", icon: Truck, permissions: ["delivery.view"], part: 5 },
+      { label: "Deliveries", href: "/deliveries", icon: PackageCheck, permissions: ["delivery.view", "delivery.update"], part: 5 },
+      { label: "Teams & Vehicles", href: "/teams", icon: Truck, permissions: ["delivery.view"], part: 5, match: ["/vehicles"] },
       {
         label: "Vehicle Stock",
         href: "/transfers",

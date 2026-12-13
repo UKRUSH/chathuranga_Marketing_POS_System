@@ -66,7 +66,7 @@ async function AuditContent({ searchParams }: Pick<PageProps<"/audit-logs">, "se
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/audit-logs" className="grid gap-3 border-b border-glass-border p-4 sm:p-5 md:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_0.8fr_0.8fr_auto]">
+      <Form action="/audit-logs" className="grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-2 xl:grid-cols-[1.4fr_1fr_1fr_0.8fr_0.8fr_auto]">
         <div className="grid gap-1.5">
           <Label htmlFor="q" className="text-xs">
             Search
