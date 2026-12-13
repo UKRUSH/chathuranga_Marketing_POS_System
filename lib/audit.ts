@@ -104,6 +104,20 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "category.status": "Category activated / deactivated",
     },
   },
+  inventory: {
+    label: "Inventory",
+    actions: {
+      "inventory.receipt_save": "Goods received note saved",
+      "inventory.receipt_post": "Goods received (stock added)",
+      "inventory.receipt_cancel": "Goods received note cancelled",
+      "inventory.adjustment_request": "Adjustment requested",
+      "inventory.adjustment_approve": "Adjustment approved",
+      "inventory.adjustment_reject": "Adjustment rejected",
+      "inventory.damage_record": "Damage recorded",
+      "inventory.damage_dispose": "Damaged stock written off",
+      "inventory.damage_restore": "Damaged stock restored",
+    },
+  },
   system: {
     label: "System",
     actions: { "system.bootstrap": "First-run setup" },

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
   bigserial,
   boolean,
+  check,
   customType,
   date,
   index,
@@ -276,6 +277,199 @@ export const productPriceHistory = pgTable(
   (t) => [index("product_price_history_product_idx").on(t.productId, t.createdAt)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Warehouse inventory (Part 3)                                        */
+/* ------------------------------------------------------------------ */
+
+/** Stock quantities in the product's selling unit (3 decimals for kg / l products). */
+const qty = (name: string) => numeric(name, { precision: 14, scale: 3, mode: "number" });
+
+export const stockMovementType = pgEnum("stock_movement_type", [
+  "receipt", // goods received from a supplier (GRN)
+  "adjustment", // approved correction (+/−)
+  "damage", // sellable → damaged
+  "damage_restore", // damaged → sellable (recorded by mistake / repaired)
+  "damage_disposal", // damaged stock written off / returned to supplier
+  "transfer_out", // warehouse → vehicle (Part 6)
+  "transfer_in", // vehicle → warehouse (Part 6)
+  "order_delivery", // delivered call-center order (Part 4/5)
+  "sale", // POS sale (Part 7)
+  "sale_void", // voided POS sale (Part 7)
+  "customer_return", // returned by a customer (Part 8)
+]);
+
+export const adjustmentReason = pgEnum("adjustment_reason", [
+  "opening_stock",
+  "count_correction",
+  "expired",
+  "lost",
+  "found",
+  "other",
+]);
+
+export const documentStatus = pgEnum("document_status", ["draft", "pending", "posted", "rejected", "cancelled"]);
+
+export const grnSeq = pgSequence("grn_seq", { startWith: 1 });
+export const adjustmentSeq = pgSequence("adjustment_seq", { startWith: 1 });
+export const damageSeq = pgSequence("damage_seq", { startWith: 1 });
+
+/** Current warehouse balance per product. Always equal to the sum of its movements. */
+export const warehouseStock = pgTable(
+  "warehouse_stock",
+  {
+    productId: uuid("product_id")
+      .primaryKey()
+      .references(() => products.id, { onDelete: "restrict" }),
+    onHand: qty("on_hand").notNull().default(0),
+    /** Held for confirmed orders (Part 4). Available = on hand − reserved. */
+    reserved: qty("reserved").notNull().default(0),
+    damaged: qty("damaged").notNull().default(0),
+    /** Weighted average cost of the sellable stock, updated by receipts. */
+    avgCost: numeric("avg_cost", { precision: 14, scale: 4, mode: "number" }).notNull().default(0),
+    lastMovementAt: timestamp("last_movement_at", { withTimezone: true }),
+  },
+  (t) => [
+    // The database itself refuses negative stock, even if application code had a bug.
+    check("warehouse_stock_on_hand_nonneg", sql`${t.onHand} >= 0`),
+    check("warehouse_stock_reserved_nonneg", sql`${t.reserved} >= 0`),
+    check("warehouse_stock_damaged_nonneg", sql`${t.damaged} >= 0`),
+  ],
+);
+
+/** The stock ledger: one row per change. Never updated or deleted. */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    type: stockMovementType("type").notNull(),
+    /** Change to sellable on-hand stock (+ in, − out). */
+    quantity: qty("quantity").notNull(),
+    /** Change to the damaged bucket. */
+    damagedQuantity: qty("damaged_quantity").notNull().default(0),
+    /** Sellable on-hand after this movement (running balance for the stock card). */
+    balanceAfter: qty("balance_after").notNull(),
+    damagedAfter: qty("damaged_after").notNull(),
+    unitCost: numeric("unit_cost", { precision: 14, scale: 4, mode: "number" }),
+    /** Source document, e.g. ("receipt", id) — the number is copied for display. */
+    referenceType: text("reference_type"),
+    referenceId: uuid("reference_id"),
+    referenceNumber: text("reference_number"),
+    note: text("note"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("stock_movements_product_idx").on(t.productId, t.createdAt),
+    index("stock_movements_created_idx").on(t.createdAt),
+    index("stock_movements_reference_idx").on(t.referenceType, t.referenceId),
+  ],
+);
+
+/** Goods received notes. Drafts can be edited; posting adds the stock. */
+export const stockReceipts = pgTable(
+  "stock_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: text("number").notNull(),
+    supplierName: text("supplier_name").notNull(),
+    supplierReference: text("supplier_reference"),
+    receivedOn: date("received_on").notNull(),
+    notes: text("notes"),
+    status: documentStatus("status").notNull().default("draft"),
+    totalCost: money("total_cost").notNull().default(0),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    postedById: uuid("posted_by_id").references(() => users.id, { onDelete: "set null" }),
+    postedByName: text("posted_by_name"),
+    postedAt: timestamp("posted_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("stock_receipts_number_key").on(t.number), index("stock_receipts_status_idx").on(t.status, t.createdAt)],
+);
+
+export const stockReceiptItems = pgTable(
+  "stock_receipt_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    receiptId: uuid("receipt_id")
+      .notNull()
+      .references(() => stockReceipts.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    quantity: qty("quantity").notNull(),
+    unitCost: money("unit_cost").notNull(),
+    lineTotal: money("line_total").notNull(),
+  },
+  (t) => [index("stock_receipt_items_receipt_idx").on(t.receiptId)],
+);
+
+/** Requested corrections. They change stock only when approved by someone else. */
+export const stockAdjustments = pgTable(
+  "stock_adjustments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: text("number").notNull(),
+    reason: adjustmentReason("reason").notNull(),
+    notes: text("notes"),
+    status: documentStatus("status").notNull().default("pending"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedById: uuid("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedByName: text("decided_by_name"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decisionNote: text("decision_note"),
+  },
+  (t) => [
+    uniqueIndex("stock_adjustments_number_key").on(t.number),
+    index("stock_adjustments_status_idx").on(t.status, t.createdAt),
+  ],
+);
+
+export const stockAdjustmentItems = pgTable(
+  "stock_adjustment_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adjustmentId: uuid("adjustment_id")
+      .notNull()
+      .references(() => stockAdjustments.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    /** Signed change to sellable stock. */
+    quantityChange: qty("quantity_change").notNull(),
+    /** On-hand when the request was made (stock take: what the system said). */
+    systemQuantity: qty("system_quantity").notNull(),
+    /** Physically counted quantity, for stock takes. */
+    countedQuantity: qty("counted_quantity"),
+  },
+  (t) => [index("stock_adjustment_items_adjustment_idx").on(t.adjustmentId)],
+);
+
+/** Damage register: each time sellable stock is found damaged. */
+export const damagedStock = pgTable(
+  "damaged_stock",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    number: text("number").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    quantity: qty("quantity").notNull(),
+    reason: text("reason").notNull(),
+    photoFileId: uuid("photo_file_id").references(() => files.id, { onDelete: "set null" }),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("damaged_stock_number_key").on(t.number), index("damaged_stock_product_idx").on(t.productId)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -284,3 +478,6 @@ export type UserRole = (typeof userRole.enumValues)[number];
 export type Category = typeof categories.$inferSelect;
 export type Product = typeof products.$inferSelect;
 export type ProductPrice = typeof productPriceHistory.$inferSelect;
+export type StockMovement = typeof stockMovements.$inferSelect;
+export type StockMovementType = (typeof stockMovementType.enumValues)[number];
+export type AdjustmentReason = (typeof adjustmentReason.enumValues)[number];

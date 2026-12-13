@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Barcode, CircleCheck, FolderTree, Package, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
+import { ArrowRight, Barcode, CircleCheck, FolderTree, Package, PackageX, TriangleAlert, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
 import { AuditList } from "@/components/audit-list";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,7 +11,9 @@ import { requireUser } from "@/lib/auth/dal";
 import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
 import { recentAuditLogs, failedLoginsSince } from "@/lib/data/audit";
 import { coreStats } from "@/lib/data/dashboard";
+import { inventorySummary, lowStockProducts } from "@/lib/data/inventory";
 import { productStats } from "@/lib/data/products";
+import { formatQty, roundQty } from "@/lib/products";
 import { LIVE_PART } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { requestTime } from "@/lib/now";
@@ -52,6 +54,9 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="grid content-start gap-6 lg:col-span-3">
+          <Suspense fallback={null}>
+            <InventoryAlerts />
+          </Suspense>
           <Suspense fallback={null}>
             <ProductsSummary />
           </Suspense>
@@ -279,6 +284,56 @@ async function ProductsSummary() {
             </span>
           </Link>
         ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function InventoryAlerts() {
+  const user = await requireUser();
+  if (!can(user.role, "inventory.view")) return null;
+  const [summary, low] = await Promise.all([inventorySummary(), lowStockProducts(6)]);
+
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle>Stock alerts</CardTitle>
+          <CardDescription>
+            {summary.low + summary.out === 0 ? "Every product is above its alert level." : `${summary.low} low · ${summary.out} out of stock`}
+          </CardDescription>
+        </div>
+        <Link href="/inventory?stock=low" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Inventory <ArrowRight />
+        </Link>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        {summary.pendingAdjustments > 0 && can(user.role, "inventory.approve") && (
+          <Link href="/inventory/adjustments?status=pending" className="flex items-center gap-3 rounded-2xl bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
+            <ShieldAlert className="size-4" aria-hidden />
+            {summary.pendingAdjustments} stock adjustment{summary.pendingAdjustments === 1 ? "" : "s"} waiting for approval
+            <ArrowRight className="ml-auto size-4" />
+          </Link>
+        )}
+        {low.length > 0 && (
+          <ul className="grid gap-2">
+            {low.map((p) => {
+              const available = roundQty(p.onHand - p.reserved);
+              const out = available <= 0;
+              return (
+                <li key={p.id}>
+                  <Link href={`/inventory/${p.id}`} className="glass-subtle flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm hover:bg-accent/50">
+                    {out ? <PackageX className="size-4 shrink-0 text-destructive" aria-hidden /> : <TriangleAlert className="size-4 shrink-0 text-[color-mix(in_oklch,var(--chart-3)_50%,var(--foreground))]" aria-hidden />}
+                    <span className="flex-1 truncate font-medium">{p.name}</span>
+                    <span className={cn("text-xs font-semibold tabular-nums", out ? "text-destructive" : "text-subtle")}>
+                      {formatQty(available)} / {formatQty(p.reorderLevel)} {p.unit}
+                    </span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </CardContent>
     </Card>
   );

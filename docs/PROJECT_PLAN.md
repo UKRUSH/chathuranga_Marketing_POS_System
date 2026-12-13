@@ -170,8 +170,8 @@ built last because it summarises data from every other module. Each part ends wi
 |---|---|---|---|---|
 | 1 | Core Platform, User Roles & Security | 1 | — | ✅ Done |
 | 2 | Product & Category Management | 3 (products) | 1 | ✅ Done |
-| 3 | Warehouse Inventory Management | 4 | 2 | ⏳ Next |
-| 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | Planned |
+| 3 | Warehouse Inventory Management | 4 | 2 | ✅ Done |
+| 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | ⏳ Next |
 | 5 | Delivery Teams & Vehicles | 6 | 1, 4 | Planned |
 | 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | Planned |
 | 7 | Field Sales POS | 8 | 6 | Planned |
@@ -309,29 +309,74 @@ pages). Migration applied to Neon.
 
 ---
 
-### Part 3 — Warehouse Inventory Management
+### Part 3 — Warehouse Inventory Management ✅
+
+**Status:** Done (13 Dec 2026)
 
 **Delivers**
-- Main warehouse stock per product (on hand, reserved for orders, available = on hand − reserved).
-- **Stock movement ledger** — every change is a row: receipt, adjustment, damage, return,
-  transfer-out to vehicle, transfer-in from vehicle, order reservation/release, sale. Stock on
-  hand is always the sum of the ledger (no silent edits).
-- **Stock receipts (GRN):** supplier name, reference/invoice no., date, lines (product, qty, unit
-  cost), notes; posting increases stock and updates average cost.
-- **Stock adjustments** with reason codes (count correction, expired, lost, found); created by
-  Inventory staff, **approved** by Inventory Manager/Admin before posting.
-- **Damaged stock** register: move qty from sellable to damaged, with reason and photo.
-- **Low-stock alerts** when available ≤ minimum level (list + badge; notification in Part 10).
-- Stock card per product: full movement history with running balance, filter by date/type.
-- Stock take helper: printable count sheet, enter counted qty, auto-create adjustment.
+- **Warehouse stock per product:** on hand, reserved for orders (filled by Part 4), available
+  (= on hand − reserved), damaged, weighted average cost and stock value. Overview with
+  in-stock / low / out-of-stock / awaiting-approval / value tiles; most urgent products first.
+- **Stock ledger (`stock_movements`):** every change is a row with the running balance; rows are
+  never edited or deleted. One posting function (`lib/inventory.ts → postMovement`) locks the
+  product's stock row (`SELECT … FOR UPDATE`) inside the document's transaction. The database
+  also has CHECK constraints, so stock can never go negative even if code had a bug. Outbound
+  movements can't eat stock reserved for confirmed orders.
+- **Goods received notes (GRN-00001…):** supplier, invoice/delivery no., date, product lines
+  with quantity and unit cost (scan or search to add). Save as draft (editable, cancellable) or
+  save & post; posting adds stock and updates the weighted average cost. Printable GRN with
+  signature lines. Posted GRNs are final (corrections go through adjustments).
+- **Adjustments (ADJ-00001…):** reasons opening stock, count correction, expired, lost, found,
+  other (notes required for lost/other). **Two-person rule:** the requester can't approve their
+  own adjustment (Admins excepted for very small teams). Approval re-checks stock at that moment
+  and is refused if it would go negative; the approver is warned when stock moved since the
+  request. Rejection needs a reason. Value impact shown to cost viewers.
+- **Damaged stock (DMG-00001…):** record damage with reason and optional photo (resized on the
+  phone) → moves sellable to damaged. Approvers write off (destroyed / returned to supplier) or
+  restore to sellable. Damage register with photos.
+- **Low-stock alerts:** available ≤ the product's alert level; red count badge on the
+  Inventory menu item, alerts card on the dashboard, filter on the stock list
+  (notifications come in Part 10).
+- **Stock card per product** (`/inventory/[productId]`): position + full movement history with
+  running balance, filter by movement type and date range. Global ledger at
+  `/inventory/movements` with search by product, document number or note.
+- **Stock take:** per category or all; printable count sheet; enter counted quantities, see
+  differences live; submits one adjustment (count correction or **opening stock**) for the
+  products that differ, which then goes for approval. This is how opening stock is entered.
+- **Quantities:** whole numbers, except kg and l products (up to 3 decimals).
+- **Valuation:** stock added without a purchase cost (opening stock, found items) is valued at
+  the product's cost price, so averages aren't distorted.
+- Product page now shows live warehouse stock; Office/others see availability, inventory roles
+  see the full position and a link to the stock card.
 
 **Data:** `warehouse_stock`, `stock_movements`, `stock_receipts`, `stock_receipt_items`,
-`stock_adjustments`, `stock_adjustment_items`, `damaged_stock`.
-**Screens:** `/inventory`, `/inventory/receipts`, `/inventory/adjustments`, `/inventory/damaged`,
-`/inventory/movements`, `/products/[id]/stock-card`.
-**Permissions:** `inventory.view`, `inventory.manage`, `inventory.approve`.
-**Rules:** posting uses a DB transaction with row locks; stock can never go below zero; every
-movement audited.
+`stock_adjustments`, `stock_adjustment_items`, `damaged_stock`; enums `stock_movement_type`
+(already includes vehicle transfer, delivery, sale, return types for Parts 4–8),
+`adjustment_reason`, `document_status`; sequences `grn_seq`, `adjustment_seq`, `damage_seq`.
+Migration `0002_inventory` (applied to Neon).
+**Screens:** `/inventory`, `/inventory/[productId]`, `/inventory/receipts` (+ `new`, `[id]`,
+`[id]/edit`), `/inventory/adjustments` (+ `new`, `[id]`), `/inventory/damaged`,
+`/inventory/stock-take`, `/inventory/movements`.
+**Permissions:** `inventory.view` (Admin, Office, Inventory), `inventory.manage` and
+`inventory.approve` (Admin, Inventory).
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database — 45 of 45
+checks passed, zero browser console errors, no server errors. Covered: opening stock with the
+two-person rule, GRN posting and weighted average (40 × 1,210 + 24 × 1,250 → 1,225), draft
+edit/post/cancel, adjustment approve/reject, an approval refused because it would go negative,
+damage → write-off → restore, the ledger's running balances, menu badge, Office restrictions,
+single-page GRN printout and print isolation between pages.
+
+**Implementation notes for later parts**
+- Every stock change must go through `postMovement(tx, …)` inside the document's transaction;
+  catch `StockError` to show its message. Use `consumesReservation: true` for deliveries of
+  reserved order stock (Part 4/5).
+- Line editors that must survive form errors sit outside the remounting form and join it with
+  the `form` attribute (see `LineItemsEditor`).
+- Printable content goes in `<PrintPortal>` (`components/print-portal.tsx`); it detaches itself
+  when its page is hidden, so other pages never leak into a printout.
+- Client components that read the URL (`usePathname`) must sit inside `<Suspense>` on dynamic
+  routes, or the build fails with Cache Components.
 
 ---
 

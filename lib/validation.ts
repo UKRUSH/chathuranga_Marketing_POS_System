@@ -225,3 +225,14 @@ export const categorySchema = z.object({
     .refine((v) => v === null || z.uuid().safeParse(v).success, "Choose a valid parent"),
   description: optionalText(300),
 });
+
+/* ------------------------------------------------------------------ */
+/* Part 3 — inventory                                                  */
+/* ------------------------------------------------------------------ */
+
+export const receiptHeaderSchema = z.object({
+  supplierName: z.string().trim().min(2, "Enter the supplier name").max(120, "120 characters or fewer"),
+  supplierReference: optionalText(60),
+  receivedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter the date the goods arrived"),
+  notes: optionalText(1000),
+});

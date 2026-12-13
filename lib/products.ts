@@ -72,3 +72,39 @@ export function parseMoney(input: string): number {
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return Number.NaN;
   return Number(cleaned);
 }
+
+/** Units that can be sold in fractions (up to 3 decimals). Everything else is whole units. */
+export const FRACTIONAL_UNITS = new Set(["kg", "l"]);
+
+export function allowsFraction(unit: string): boolean {
+  return FRACTIONAL_UNITS.has(unit);
+}
+
+/** Rounds to the 3 decimals stored in the database (avoids 0.1 + 0.2 style drift). */
+export function roundQty(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+/**
+ * Parses a quantity typed by a user. Returns NaN when invalid for the unit
+ * (decimals only for kg / l, at most 3 of them). Signed values are allowed when `signed`.
+ */
+export function parseQuantity(input: string, unit: string, { signed = false } = {}): number {
+  const cleaned = input.replace(/[,\s]/g, "");
+  const pattern = allowsFraction(unit)
+    ? signed
+      ? /^[+-]?\d+(\.\d{1,3})?$/
+      : /^\d+(\.\d{1,3})?$/
+    : signed
+      ? /^[+-]?\d+$/
+      : /^\d+$/;
+  if (!pattern.test(cleaned)) return Number.NaN;
+  return roundQty(Number(cleaned));
+}
+
+const qtyFmt = new Intl.NumberFormat("en-LK", { maximumFractionDigits: 3 });
+
+export function formatQty(value: number | null | undefined, unit?: string): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  return unit ? `${qtyFmt.format(value)} ${unit}` : qtyFmt.format(value);
+}

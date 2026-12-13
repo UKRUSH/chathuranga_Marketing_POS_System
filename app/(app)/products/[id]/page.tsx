@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Barcode, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
+import { ArrowLeft, Barcode, History, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { AuditList } from "@/components/audit-list";
@@ -15,10 +15,11 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { authorize } from "@/lib/auth/dal";
 import { can, canSeeCost } from "@/lib/auth/permissions";
 import { recentAuditLogs } from "@/lib/data/audit";
+import { getStockPosition } from "@/lib/data/inventory";
 import { getProduct } from "@/lib/data/products";
 import { firstParam } from "@/lib/data/search";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { barcodeFormat, unitLabel } from "@/lib/products";
+import { barcodeFormat, formatQty, roundQty, unitLabel } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { setProductActive } from "../actions";
 import { ProductGallery } from "./product-gallery";
@@ -188,17 +189,9 @@ async function ProductDetail({ params, searchParams }: Props) {
             </CardContent>
           </Card>
 
-          <Card className="animate-in">
-            <CardContent className="flex items-center gap-4">
-              <span className="glass-subtle flex size-11 shrink-0 items-center justify-center rounded-2xl text-primary">
-                <Warehouse className="size-5" aria-hidden />
-              </span>
-              <div className="grid gap-0.5">
-                <p className="font-semibold">Stock levels</p>
-                <p className="text-sm text-subtle">Warehouse and vehicle stock for this product arrive with Inventory Management (Part 3).</p>
-              </div>
-            </CardContent>
-          </Card>
+          <Suspense fallback={<CardSkeleton />}>
+            <StockSummary productId={product.id} reorderLevel={product.reorderLevel} unit={product.unit} canSeeStockCard={can(user.role, "inventory.view")} />
+          </Suspense>
         </div>
       </div>
 
@@ -259,6 +252,62 @@ async function ProductActivity({ productId }: { productId: string }) {
       </CardHeader>
       <CardContent className="pt-2">
         {entries.length === 0 ? <p className="py-4 text-sm text-subtle">No history yet.</p> : <AuditList entries={entries} compact />}
+      </CardContent>
+    </Card>
+  );
+}
+
+async function StockSummary({
+  productId,
+  reorderLevel,
+  unit,
+  canSeeStockCard,
+}: {
+  productId: string;
+  reorderLevel: number;
+  unit: string;
+  canSeeStockCard: boolean;
+}) {
+  const position = await getStockPosition(productId);
+  if (!position) return null;
+  const available = roundQty(position.onHand - position.reserved);
+  const status =
+    available <= 0
+      ? { label: "Out of stock", variant: "destructive" as const }
+      : reorderLevel > 0 && available <= reorderLevel
+        ? { label: "Low stock", variant: "warning" as const }
+        : { label: "In stock", variant: "success" as const };
+
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle className="flex items-center gap-2">
+            <Warehouse className="size-4 text-primary" aria-hidden /> Warehouse stock
+          </CardTitle>
+          <CardDescription>Available = on hand − reserved for orders.</CardDescription>
+        </div>
+        <Badge variant={status.variant}>{status.label}</Badge>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <dl className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+          <Stat label="Available">
+            <span className="text-2xl font-extrabold text-primary tabular-nums">{formatQty(available)}</span>
+            <span className="text-xs font-normal text-subtle"> {unit}</span>
+          </Stat>
+          {canSeeStockCard && <Stat label="On hand">{formatQty(position.onHand, unit)}</Stat>}
+          {canSeeStockCard && <Stat label="Reserved">{formatQty(position.reserved, unit)}</Stat>}
+          {canSeeStockCard && (
+            <Stat label="Damaged" className={position.damaged > 0 ? "text-destructive" : undefined}>
+              {formatQty(position.damaged, unit)}
+            </Stat>
+          )}
+        </dl>
+        {canSeeStockCard && (
+          <Link href={`/inventory/${productId}`} className={buttonVariants({ variant: "outline", size: "sm", className: "justify-self-start" })}>
+            <History /> Stock card &amp; movements
+          </Link>
+        )}
       </CardContent>
     </Card>
   );

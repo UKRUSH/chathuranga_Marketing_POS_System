@@ -9,7 +9,7 @@ import { Brand } from "./brand";
 import { NavLinks } from "./nav-links";
 
 /** Slide-in navigation drawer for phones and tablets (below the lg breakpoint). */
-export function MobileNav({ role }: { role: Role }) {
+export function MobileNav({ role, badges }: { role: Role; badges?: Record<string, number> }) {
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
@@ -61,7 +61,7 @@ export function MobileNav({ role }: { role: Role }) {
             </button>
           </div>
           <div className="flex-1 overflow-y-auto px-3 pb-4">
-            <NavLinks role={role} onNavigate={() => setOpen(false)} />
+            <NavLinks role={role} badges={badges} onNavigate={() => setOpen(false)} />
           </div>
           <div className="flex items-center justify-between border-t border-glass-border p-4">
             <span className="text-xs font-semibold text-subtle">Theme</span>

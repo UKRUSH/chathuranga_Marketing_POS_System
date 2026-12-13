@@ -30,7 +30,7 @@ export type NavItem = {
 export type NavSection = { title: string; items: NavItem[] };
 
 /** Highest part that is built and live. Bump when a part is delivered. */
-export const LIVE_PART = 2;
+export const LIVE_PART = 3;
 
 export const NAV_SECTIONS: NavSection[] = [
   {

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, useTransition } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { PrintPortal } from "@/components/print-portal";
 import JsBarcode from "jsbarcode";
 import { LoaderCircle, Minus, Plus, Printer, Search, Trash2, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
@@ -84,21 +84,11 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
     setLines((prev) => prev.map((l) => (l.id === id ? { ...l, qty: Math.max(1, Math.min(500, qty || 1)) } : l)));
 
 
-  const mounted = useSyncExternalStore(
-    () => () => {},
-    () => true,
-    () => false,
-  );
-
   return (
     <div className="grid gap-6 xl:grid-cols-[24rem_1fr]">
-      {mounted &&
-        createPortal(
-          <div className="print-root">
-            <Sheets sheets={sheets} layoutKey={layoutKey} showName={showName} showPrice={showPrice} forPrint />
-          </div>,
-          document.body,
-        )}
+      <PrintPortal>
+        <Sheets sheets={sheets} layoutKey={layoutKey} showName={showName} showPrice={showPrice} forPrint />
+      </PrintPortal>
       <div className="grid content-start gap-6">
         <Card className="animate-in">
           <CardHeader>

@@ -1,5 +1,9 @@
 import {
   CircleAlert,
+  CircleX,
+  PackageMinus,
+  Truck,
+  Warehouse,
   FolderTree,
   ImageIcon,
   Package,
@@ -32,6 +36,10 @@ function iconFor(action: string): { icon: LucideIcon; tone: string } {
   if (action.startsWith("product.image")) return { icon: ImageIcon, tone: "text-primary bg-primary/12" };
   if (action.startsWith("product.")) return { icon: Package, tone: "text-[var(--chart-4)] bg-[var(--chart-4)]/14" };
   if (action.startsWith("category.")) return { icon: FolderTree, tone: "text-[var(--chart-4)] bg-[var(--chart-4)]/14" };
+  if (action === "inventory.receipt_post") return { icon: Truck, tone: "text-success bg-success/14" };
+  if (action.startsWith("inventory.damage")) return { icon: PackageMinus, tone: "text-destructive bg-destructive/12" };
+  if (action === "inventory.adjustment_reject") return { icon: CircleX, tone: "text-destructive bg-destructive/12" };
+  if (action.startsWith("inventory.")) return { icon: Warehouse, tone: "text-primary bg-primary/12" };
   if (action.startsWith("employee.")) return { icon: UserRound, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14" };
   return { icon: Settings, tone: "text-subtle bg-foreground/6" };
 }

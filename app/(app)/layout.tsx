@@ -5,8 +5,17 @@ import { NavLinks } from "@/components/layout/nav-links";
 import { UserMenu } from "@/components/layout/user-menu";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cache } from "react";
 import { requireUser } from "@/lib/auth/dal";
-import { ROLE_INFO } from "@/lib/auth/permissions";
+import { can, ROLE_INFO, type Role } from "@/lib/auth/permissions";
+import { lowStockCount } from "@/lib/data/inventory";
+
+/** Menu counters, computed once per request for both the sidebar and the phone menu. */
+const navBadges = cache(async (role: Role): Promise<Record<string, number>> => {
+  if (!can(role, "inventory.view")) return {};
+  const low = await lowStockCount();
+  return low ? { "/inventory": low } : {};
+});
 
 /**
  * Shell for every signed-in page. The frame (sidebar glass, header glass) is static and
@@ -56,12 +65,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
 async function SidebarNav() {
   const user = await requireUser();
-  return <NavLinks role={user.role} />;
+  return <NavLinks role={user.role} badges={await navBadges(user.role)} />;
 }
 
 async function MobileNavForUser() {
   const user = await requireUser();
-  return <MobileNav role={user.role} />;
+  return <MobileNav role={user.role} badges={await navBadges(user.role)} />;
 }
 
 async function HeaderUser() {

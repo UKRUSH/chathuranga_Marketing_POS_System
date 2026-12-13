@@ -15,6 +15,13 @@
       "when": 1797160807220,
       "tag": "0001_products",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797165488523,
+      "tag": "0002_inventory",
+      "breakpoints": true
     }
   ]
 }

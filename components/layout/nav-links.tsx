@@ -6,7 +6,16 @@ import { LIVE_PART, navForRole } from "@/lib/navigation";
 import type { Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 
-export function NavLinks({ role, onNavigate }: { role: Role; onNavigate?: () => void }) {
+export function NavLinks({
+  role,
+  onNavigate,
+  badges = {},
+}: {
+  role: Role;
+  onNavigate?: () => void;
+  /** Small counters next to menu items, e.g. low-stock products on Inventory. */
+  badges?: Record<string, number>;
+}) {
   const pathname = usePathname();
   const sections = navForRole(role);
 
@@ -50,7 +59,18 @@ export function NavLinks({ role, onNavigate }: { role: Role; onNavigate?: () => 
                 )}
               >
                 <Icon className="size-[18px] shrink-0" aria-hidden />
-                <span className="truncate">{label}</span>
+                <span className="flex-1 truncate">{label}</span>
+                {badges[href] ? (
+                  <span
+                    className={cn(
+                      "rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums",
+                      active ? "bg-primary-foreground/25 text-primary-foreground" : "bg-destructive text-destructive-foreground",
+                    )}
+                    title={`${badges[href]} need attention`}
+                  >
+                    {badges[href]}
+                  </span>
+                ) : null}
               </Link>
             );
           })}
