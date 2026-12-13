@@ -3,6 +3,7 @@ import {
   ClipboardList,
   CreditCard,
   FileBarChart2,
+  FolderTree,
   LayoutDashboard,
   Package,
   ScrollText,
@@ -29,7 +30,7 @@ export type NavItem = {
 export type NavSection = { title: string; items: NavItem[] };
 
 /** Highest part that is built and live. Bump when a part is delivered. */
-export const LIVE_PART = 1;
+export const LIVE_PART = 2;
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -40,6 +41,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Operations",
     items: [
       { label: "Products", href: "/products", icon: Package, permissions: ["products.view"], part: 2 },
+      { label: "Categories", href: "/categories", icon: FolderTree, permissions: ["products.view"], part: 2 },
       { label: "Inventory", href: "/inventory", icon: Warehouse, permissions: ["inventory.view"], part: 3 },
       { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
       { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },

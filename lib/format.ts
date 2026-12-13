@@ -78,3 +78,16 @@ export function describeDevice(userAgent: string | null | undefined): string {
             : "Unknown OS";
   return `${browser} on ${os}`;
 }
+
+const moneyFmt = new Intl.NumberFormat("en-LK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Sri Lankan Rupees, e.g. "Rs 1,250.00". */
+export function formatMoney(value: number | null | undefined): string {
+  if (value == null || Number.isNaN(value)) return "—";
+  return `Rs ${moneyFmt.format(value)}`;
+}
+
+/** Plain amount for inputs, e.g. "1250.00". */
+export function moneyInput(value: number | null | undefined): string {
+  return value == null ? "" : value.toFixed(2);
+}

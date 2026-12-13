@@ -84,6 +84,26 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "user.sessions_revoke": "All devices signed out",
     },
   },
+  product: {
+    label: "Products",
+    actions: {
+      "product.create": "Product created",
+      "product.update": "Product updated",
+      "product.price_change": "Price changed",
+      "product.status": "Product activated / deactivated",
+      "product.image_add": "Photo added",
+      "product.image_remove": "Photo removed",
+      "product.import": "Products imported",
+    },
+  },
+  category: {
+    label: "Categories",
+    actions: {
+      "category.create": "Category created",
+      "category.update": "Category updated",
+      "category.status": "Category activated / deactivated",
+    },
+  },
   system: {
     label: "System",
     actions: { "system.bootstrap": "First-run setup" },

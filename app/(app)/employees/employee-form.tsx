@@ -1,6 +1,5 @@
 "use client";
 
-import { useActionState } from "react";
 import Link from "next/link";
 import { Save } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
@@ -9,7 +8,8 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
-import { DESIGNATIONS, initialFormState, type FormState } from "@/lib/validation";
+import { useFormAction } from "@/lib/use-form-action";
+import { DESIGNATIONS, type FormState } from "@/lib/validation";
 
 export type EmployeeFormValues = {
   fullName: string;
@@ -46,7 +46,7 @@ export function EmployeeForm({
   cancelHref: string;
   maxDate: string;
 }) {
-  const [state, formAction, pending] = useActionState(action, initialFormState);
+  const [state, formAction, pending, formKey] = useFormAction(action);
   const errors = state.fieldErrors ?? {};
   const v = (key: keyof EmployeeFormValues) => state.values?.[key] ?? defaults[key];
   const invalid = (key: string) => ({
@@ -55,7 +55,7 @@ export function EmployeeForm({
   });
 
   return (
-    <form action={formAction} noValidate>
+    <form key={formKey} action={formAction} noValidate>
       <Card className="animate-in">
         <CardContent className="grid gap-8">
           {state.status === "error" && state.message && <Alert variant="error">{state.message}</Alert>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { KeyRound, LoaderCircle, Lock, LockOpen, LogOut, Power, PowerOff, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { ActionButton } from "@/components/action-button";
@@ -14,7 +14,8 @@ import { Input, Select } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ROLE_INFO, ROLES, type Role } from "@/lib/auth/permissions";
 import { formatDateTime } from "@/lib/format";
-import { initialFormState, type FormState } from "@/lib/validation";
+import { useFormAction } from "@/lib/use-form-action";
+import type { FormState } from "@/lib/validation";
 import {
   changeRole,
   createAccount,
@@ -66,7 +67,7 @@ export function AccessPanel({
   // The create-login form state lives here, not in the form: on success the page refreshes and
   // the form is replaced by the account details, so only this always-mounted panel sees the result.
   const boundCreate = useMemo(() => createAccount.bind(null, employeeId), [employeeId]);
-  const [createState, createAction, creating] = useActionState(boundCreate, initialFormState);
+  const [createState, createAction, creating, createKey] = useFormAction(boundCreate);
   const [shownFor, setShownFor] = useState<FormState | null>(null);
   if (createState.status === "success" && createState.data?.tempPassword && shownFor !== createState) {
     setShownFor(createState);
@@ -90,7 +91,7 @@ export function AccessPanel({
         {account ? (
           <AccountDetails account={account} activeSessions={activeSessions} isSelf={isSelf} now={now} employeeName={employeeName} />
         ) : employeeActive ? (
-          <CreateAccountForm employeeName={employeeName} state={createState} action={createAction} pending={creating} />
+          <CreateAccountForm key={createKey} employeeName={employeeName} state={createState} action={createAction} pending={creating} />
         ) : (
           <Alert variant="info">Reactivate this employee to create a login.</Alert>
         )}

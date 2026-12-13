@@ -2,10 +2,12 @@ import { sql } from "drizzle-orm";
 import {
   bigserial,
   boolean,
+  customType,
   date,
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgSequence,
   pgTable,
@@ -13,6 +15,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 /* ------------------------------------------------------------------ */
@@ -148,8 +151,136 @@ export const auditLogs = pgTable(
   ],
 );
 
+/* ------------------------------------------------------------------ */
+/* Files (binary uploads such as product photos)                       */
+/* ------------------------------------------------------------------ */
+
+/** PostgreSQL bytea ⇄ Node Buffer (node-postgres returns Buffer, PGlite returns Uint8Array). */
+const bytea = customType<{ data: Buffer; driverData: Buffer | Uint8Array }>({
+  dataType() {
+    return "bytea";
+  },
+  fromDriver(value) {
+    return Buffer.isBuffer(value) ? value : Buffer.from(value);
+  },
+  toDriver(value) {
+    return value;
+  },
+});
+
+export const files = pgTable("files", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  contentType: text("content_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  data: bytea("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+});
+
+/* ------------------------------------------------------------------ */
+/* Products & categories (Part 2)                                      */
+/* ------------------------------------------------------------------ */
+
+/** Auto SKUs (PRD-00001…) and in-store EAN-13 barcodes (200… range) for products without one. */
+export const productSkuSeq = pgSequence("product_sku_seq", { startWith: 1 });
+export const productBarcodeSeq = pgSequence("product_barcode_seq", { startWith: 1 });
+
+const money = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "number" });
+
+export const categories = pgTable(
+  "categories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    /** One level of nesting: a sub-category points at a top-level category. */
+    parentId: uuid("parent_id").references((): AnyPgColumn => categories.id, { onDelete: "restrict" }),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("categories_name_key").on(sql`lower(${t.name})`), index("categories_parent_idx").on(t.parentId)],
+);
+
+export const products = pgTable(
+  "products",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sku: text("sku").notNull(),
+    barcode: text("barcode"),
+    name: text("name").notNull(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
+    /** Selling unit, e.g. pcs, box, kg. */
+    unit: text("unit").notNull().default("pcs"),
+    /** How many selling units are in one case/pack (for receiving and loading). */
+    packSize: integer("pack_size").notNull().default(1),
+    costPrice: money("cost_price").notNull().default(0),
+    sellingPrice: money("selling_price").notNull(),
+    /** Discount floor: POS can never sell below this. Null = selling price is the floor only if no discounts. */
+    minSellingPrice: money("min_selling_price"),
+    taxable: boolean("taxable").notNull().default(false),
+    /** Low-stock alert threshold (used from Part 3). */
+    reorderLevel: integer("reorder_level").notNull().default(0),
+    description: text("description"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("products_sku_key").on(sql`upper(${t.sku})`),
+    uniqueIndex("products_barcode_key")
+      .on(t.barcode)
+      .where(sql`${t.barcode} is not null`),
+    index("products_name_idx").on(t.name),
+    index("products_category_idx").on(t.categoryId),
+    index("products_active_idx").on(t.isActive),
+  ],
+);
+
+export const productImages = pgTable(
+  "product_images",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    fileId: uuid("file_id")
+      .notNull()
+      .references(() => files.id, { onDelete: "cascade" }),
+    /** 0 = cover photo. */
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("product_images_product_idx").on(t.productId, t.sortOrder)],
+);
+
+/** Every price set for a product, newest last. The first row is the price at creation. */
+export const productPriceHistory = pgTable(
+  "product_price_history",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    costPrice: money("cost_price").notNull(),
+    sellingPrice: money("selling_price").notNull(),
+    minSellingPrice: money("min_selling_price"),
+    reason: text("reason"),
+    changedById: uuid("changed_by_id").references(() => users.id, { onDelete: "set null" }),
+    changedByName: text("changed_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("product_price_history_product_idx").on(t.productId, t.createdAt)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type AuditLog = typeof auditLogs.$inferSelect;
 export type UserRole = (typeof userRole.enumValues)[number];
+export type Category = typeof categories.$inferSelect;
+export type Product = typeof products.$inferSelect;
+export type ProductPrice = typeof productPriceHistory.$inferSelect;

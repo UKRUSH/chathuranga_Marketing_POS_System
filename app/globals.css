@@ -314,3 +314,33 @@
     transition-duration: 1ms !important;
   }
 }
+
+/* ==================================================================== */
+/* Printing (barcode labels, later invoices/receipts)                   */
+/* Printable content is portalled into <body> as .print-root; when      */
+/* printing, everything else is removed from layout (no blank pages).   */
+/* ==================================================================== */
+
+@media screen {
+  .print-root {
+    display: none;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  html,
+  body {
+    background: white !important;
+    min-height: 0 !important;
+  }
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+  }
+}

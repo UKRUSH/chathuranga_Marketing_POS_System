@@ -204,3 +204,8 @@ export function permissionsFor(role: Role): readonly Permission[] {
 export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
+
+/** Cost prices and margins are only for people who manage products or see financial reports. */
+export function canSeeCost(role: Role): boolean {
+  return can(role, "products.manage") || can(role, "reports.financial");
+}

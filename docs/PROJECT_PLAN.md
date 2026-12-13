@@ -169,8 +169,8 @@ built last because it summarises data from every other module. Each part ends wi
 | Part | Name | Quotation items | Depends on | Status |
 |---|---|---|---|---|
 | 1 | Core Platform, User Roles & Security | 1 | — | ✅ Done |
-| 2 | Product & Category Management | 3 (products) | 1 | ⏳ Next |
-| 3 | Warehouse Inventory Management | 4 | 2 | Planned |
+| 2 | Product & Category Management | 3 (products) | 1 | ✅ Done |
+| 3 | Warehouse Inventory Management | 4 | 2 | ⏳ Next |
 | 4 | Customers & Call-Center Orders | 3 (customers), 5 | 3 | Planned |
 | 5 | Delivery Teams & Vehicles | 6 | 1, 4 | Planned |
 | 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | Planned |
@@ -252,25 +252,60 @@ built last because it summarises data from every other module. Each part ends wi
 
 ---
 
-### Part 2 — Product & Category Management
+### Part 2 — Product & Category Management ✅
+
+**Status:** Done (13 Dec 2026)
 
 **Delivers**
-- Categories (name, parent category optional, active flag).
-- Products: name, SKU (unique), barcode (unique, EAN-13/Code-128 accepted), category, unit
-  (pcs, box, kg, l…), pack size, cost price, selling price, minimum selling price (discount
-  floor), tax flag, reorder / minimum stock level, image upload (multiple, first is cover),
-  description, active/inactive (deactivate, never delete).
-- Price history (who changed price, old → new, when) — audited.
-- Product list with search by name / SKU / barcode, filters (category, active, low stock later),
-  barcode lookup box (works with a USB/Bluetooth scanner as keyboard input), grid + table views.
-- Printable barcode labels (browser print, A4 sheet) for products without manufacturer barcodes.
-- Import products from CSV (with validation preview) for initial data entry.
+- **Categories:** name (unique, case-insensitive), optional parent (one level of sub-categories),
+  description, active/inactive. A top-level category filter includes its sub-categories.
+  Rules: can't deactivate a category with active sub-categories; a category with children
+  stays top-level; inactive categories aren't offered for new products.
+- **Products:** name, SKU (auto `PRD-00001…` when left empty, stored upper-case, unique),
+  barcode (unique; 8/12/13-digit codes must pass the GS1 check digit — catches typos and
+  mis-scans; anything else is accepted as Code 128), category, selling unit (pcs, box, pack,
+  dozen, bottle, bag, kg, g, l, ml), units per pack, cost price, selling price, lowest allowed
+  price (discount floor for the POS), VAT flag, low-stock alert level, description,
+  active/inactive (deactivate, never delete).
+- **In-store barcodes:** "Generate" assigns the next free EAN-13 in the GS1 in-store range
+  (`200…`) for products without a manufacturer barcode.
+- **Photos:** up to 8 per product, first one is the cover; taken with the phone camera or chosen
+  from the gallery, resized in the browser to ≤1600 px WebP (≈100–400 KB) before upload, stored
+  in PostgreSQL, served only to signed-in users; file type is checked from the file's bytes.
+- **Price history:** every price ever set (initial, edits, imports) with who, when and an
+  optional reason; increases/decreases marked. Price changes are also in the audit log.
+- **Product list:** grid (photos) and table views, search by name/SKU/barcode, category and
+  status filters, paging. **Scanner box**: a USB/Bluetooth scanner types the code + Enter and the
+  product opens; unknown codes offer "Add as new product" with the barcode pre-filled.
+- **Barcode labels:** choose products and quantities, A4 sheets 3×8 / 3×7 / 4×10, show/hide
+  name and price, skip already-used labels on a part-used sheet; prints from any printer.
+  Products without a barcode print their SKU as Code 128 (the scanner box finds those too).
+- **CSV import:** template download, flexible header names, every row validated before saving
+  (unit, VAT, prices, check digits, duplicate SKU/barcode in the file and in the database),
+  new category names are created, valid rows imported in one transaction, one audit entry.
+- **Who sees what:** cost price and margin only for roles with `products.manage` or
+  `reports.financial` (Admin, Inventory); others view products and selling prices only.
+- Dashboard gains a "Product catalogue" card.
 
-**Data:** `categories`, `products`, `product_images`, `product_price_history`.
-**Screens:** `/products`, `/products/new`, `/products/[id]`, `/products/[id]/edit`, `/categories`.
+**Data:** `categories`, `products`, `product_images`, `product_price_history`, `files`;
+sequences `product_sku_seq`, `product_barcode_seq`. Migration `0001_products`.
+**Screens:** `/products`, `/products/new`, `/products/[id]`, `/products/[id]/edit`,
+`/products/lookup`, `/products/labels`, `/products/import`, `/categories`; `GET /api/files/[id]`.
 **Permissions:** `products.view`, `products.manage`.
-**Acceptance:** duplicate SKU/barcode rejected; deactivated products hidden from order/POS pickers
-but visible in history; price changes appear in audit log; image upload works from phone camera.
+
+**Verification (13 Dec 2026):** automated browser run on a throwaway local database —
+46 of 46 checks passed (two confirmed by a follow-up check after a test-timing issue), zero
+browser console errors; the label print output is exactly one A4 page per sheet (no blank
+pages). Migration applied to Neon.
+
+**Implementation notes for later parts**
+- Forms that echo values after an error use `useFormAction` (`lib/use-form-action.ts`), which
+  remounts the form so dropdowns and checkboxes keep their values.
+- Never export plain objects from a `"use client"` file for Server Components to use (they
+  arrive as client references) — put shared values in a plain module (e.g. `form-values.ts`).
+- Printable pages render into a body-level `.print-root` portal (see `globals.css`); reuse
+  this for invoices and receipts in Parts 7–8.
+- Money columns are `numeric(14,2)` returned as JS numbers; format with `formatMoney`.
 
 ---
 

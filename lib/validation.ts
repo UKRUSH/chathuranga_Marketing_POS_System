@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ROLES } from "@/lib/auth/permissions";
+import { barcodeError, parseMoney, UNIT_VALUES } from "@/lib/products";
 
 /** Shape every form action returns to `useActionState`. */
 export type FormState = {
@@ -133,3 +134,94 @@ export const createAccountSchema = z.object({
 });
 
 export const roleSchema = z.enum(ROLES, { error: "Choose a role" });
+
+/* ------------------------------------------------------------------ */
+/* Part 2 — products & categories                                      */
+/* ------------------------------------------------------------------ */
+
+const moneyField = (label: string, opts: { required?: boolean; allowZero?: boolean } = {}) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") {
+        if (opts.required) ctx.addIssue({ code: "custom", message: `Enter the ${label}` });
+        return null;
+      }
+      const n = parseMoney(v);
+      if (Number.isNaN(n)) {
+        ctx.addIssue({ code: "custom", message: "Enter an amount like 1250 or 1250.50" });
+        return z.NEVER;
+      }
+      if (n > 99_999_999.99) {
+        ctx.addIssue({ code: "custom", message: "Amount is too large" });
+        return z.NEVER;
+      }
+      if (n === 0 && !opts.allowZero) {
+        ctx.addIssue({ code: "custom", message: `The ${label} must be more than zero` });
+        return z.NEVER;
+      }
+      return n;
+    });
+
+const wholeNumber = (label: string, min: number, max: number) =>
+  z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      const n = v === "" ? min : Number(v);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        ctx.addIssue({ code: "custom", message: `${label} must be a whole number from ${min} to ${max.toLocaleString("en")}` });
+        return z.NEVER;
+      }
+      return n;
+    });
+
+export const productSchema = z
+  .object({
+    name: z.string().trim().min(2, "Enter the product name").max(160, "160 characters or fewer"),
+    sku: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .transform((v) => (v === "" ? null : v))
+      .nullable()
+      .refine((v) => v === null || /^[A-Z0-9][A-Z0-9._-]{1,39}$/.test(v), "2–40 letters, digits, dot, dash or underscore"),
+    barcode: z
+      .string()
+      .trim()
+      .transform((v) => (v === "" ? null : v))
+      .nullable()
+      .superRefine((v, ctx) => {
+        const error = v === null ? null : barcodeError(v);
+        if (error) ctx.addIssue({ code: "custom", message: error });
+      }),
+    categoryId: z.uuid("Choose a category"),
+    unit: z.enum(UNIT_VALUES, { error: "Choose a unit" }),
+    packSize: wholeNumber("Pack size", 1, 10_000),
+    costPrice: moneyField("cost price", { allowZero: true }),
+    sellingPrice: moneyField("selling price", { required: true }),
+    minSellingPrice: moneyField("minimum price"),
+    taxable: z.boolean(),
+    reorderLevel: wholeNumber("Reorder level", 0, 1_000_000),
+    description: optionalText(2000),
+    priceReason: optionalText(200),
+  })
+  .superRefine((d, ctx) => {
+    if (d.minSellingPrice != null && d.sellingPrice != null && d.minSellingPrice > d.sellingPrice) {
+      ctx.addIssue({ code: "custom", path: ["minSellingPrice"], message: "Can't be higher than the selling price" });
+    }
+  });
+
+export type ProductInput = z.infer<typeof productSchema>;
+
+export const categorySchema = z.object({
+  name: z.string().trim().min(2, "Enter a name").max(80, "80 characters or fewer"),
+  parentId: z
+    .string()
+    .trim()
+    .transform((v) => (v === "" ? null : v))
+    .nullable()
+    .refine((v) => v === null || z.uuid().safeParse(v).success, "Choose a valid parent"),
+  description: optionalText(300),
+});

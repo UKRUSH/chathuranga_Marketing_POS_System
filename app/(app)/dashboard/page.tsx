@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, CircleCheck, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
+import { ArrowRight, Barcode, CircleCheck, FolderTree, Package, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
 import { AuditList } from "@/components/audit-list";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
 import { recentAuditLogs, failedLoginsSince } from "@/lib/data/audit";
 import { coreStats } from "@/lib/data/dashboard";
+import { productStats } from "@/lib/data/products";
 import { LIVE_PART } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { requestTime } from "@/lib/now";
@@ -51,6 +52,9 @@ export default function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="grid content-start gap-6 lg:col-span-3">
+          <Suspense fallback={null}>
+            <ProductsSummary />
+          </Suspense>
           <Suspense fallback={<CardSkeleton />}>
             <RecentActivity />
           </Suspense>
@@ -233,6 +237,48 @@ function Roadmap() {
             );
           })}
         </ol>
+      </CardContent>
+    </Card>
+  );
+}
+
+async function ProductsSummary() {
+  const user = await requireUser();
+  if (!can(user.role, "products.view")) return null;
+  const stats = await productStats();
+  const manage = can(user.role, "products.manage");
+
+  const items = [
+    { label: "Active products", value: stats.active, icon: Package, href: "/products" },
+    { label: "Categories", value: stats.categories, icon: FolderTree, href: "/categories" },
+    ...(manage
+      ? [{ label: "Without barcode", value: stats.withoutBarcode, icon: Barcode, href: "/products?view=table" }]
+      : []),
+  ];
+
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle>Product catalogue</CardTitle>
+          <CardDescription>{stats.total - stats.active > 0 ? `${stats.total - stats.active} inactive products hidden from sales` : "Everything currently for sale"}</CardDescription>
+        </div>
+        <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Open <ArrowRight />
+        </Link>
+      </CardHeader>
+      <CardContent className={cn("grid gap-3", items.length === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+        {items.map(({ label, value, icon: Icon, href }) => (
+          <Link key={label} href={href} className="glass-subtle flex items-center gap-3 rounded-2xl p-3.5 transition-colors hover:bg-accent/50">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <Icon className="size-5" aria-hidden />
+            </span>
+            <span className="grid leading-tight">
+              <span className="text-2xl font-extrabold tabular-nums">{value}</span>
+              <span className="text-xs text-subtle">{label}</span>
+            </span>
+          </Link>
+        ))}
       </CardContent>
     </Card>
   );
