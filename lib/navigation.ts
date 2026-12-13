@@ -1,0 +1,80 @@
+import {
+  Boxes,
+  ClipboardList,
+  CreditCard,
+  FileBarChart2,
+  LayoutDashboard,
+  Package,
+  ScrollText,
+  ShieldCheck,
+  ShoppingCart,
+  Truck,
+  UserRound,
+  Users,
+  Warehouse,
+  type LucideIcon,
+} from "lucide-react";
+import { can, type Permission, type Role } from "@/lib/auth/permissions";
+
+export type NavItem = {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+  /** Any one of these grants access. */
+  permissions: Permission[];
+  /** Build part from docs/PROJECT_PLAN.md. Items from later parts show as "coming soon". */
+  part: number;
+};
+
+export type NavSection = { title: string; items: NavItem[] };
+
+/** Highest part that is built and live. Bump when a part is delivered. */
+export const LIVE_PART = 1;
+
+export const NAV_SECTIONS: NavSection[] = [
+  {
+    title: "Overview",
+    items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, permissions: ["dashboard.view"], part: 1 }],
+  },
+  {
+    title: "Operations",
+    items: [
+      { label: "Products", href: "/products", icon: Package, permissions: ["products.view"], part: 2 },
+      { label: "Inventory", href: "/inventory", icon: Warehouse, permissions: ["inventory.view"], part: 3 },
+      { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
+      { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
+      { label: "Teams & Vehicles", href: "/teams", icon: Truck, permissions: ["delivery.view"], part: 5 },
+      {
+        label: "Vehicle Stock",
+        href: "/transfers",
+        icon: Boxes,
+        permissions: ["transfers.request", "transfers.approve"],
+        part: 6,
+      },
+    ],
+  },
+  {
+    title: "Sales & Money",
+    items: [
+      { label: "Field POS", href: "/pos", icon: ShoppingCart, permissions: ["pos.use"], part: 7 },
+      { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8 },
+      { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view"], part: 9 },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { label: "Employees", href: "/employees", icon: UserRound, permissions: ["employees.view"], part: 1 },
+      { label: "Roles & Access", href: "/roles", icon: ShieldCheck, permissions: ["roles.view"], part: 1 },
+      { label: "Audit Log", href: "/audit-logs", icon: ScrollText, permissions: ["audit.view"], part: 1 },
+    ],
+  },
+];
+
+/** Sections filtered to what this role can see (empty sections dropped). */
+export function navForRole(role: Role): NavSection[] {
+  return NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => item.permissions.some((p) => can(role, p))),
+  })).filter((section) => section.items.length > 0);
+}

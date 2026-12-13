@@ -1,0 +1,96 @@
+import "server-only";
+import { getDb, schema, type Database, type Transaction } from "@/lib/db";
+import type { Role } from "@/lib/auth/permissions";
+import { getRequestMeta } from "@/lib/request";
+
+/**
+ * Audit log writer. Every security event now, and every stock / financial transaction in later
+ * parts, goes through `audit()`. Pass `tx` to write the log inside the same transaction as the
+ * change, so a change can never exist without its log entry.
+ */
+
+export type AuditActor = { id: string; fullName: string; role: Role } | null;
+
+export type AuditEntry = {
+  actor: AuditActor;
+  action: string;
+  summary: string;
+  entityType?: string;
+  entityId?: string;
+  metadata?: Record<string, unknown>;
+};
+
+export async function audit(entry: AuditEntry, tx?: Database | Transaction) {
+  const db = tx ?? (await getDb());
+  const meta = await getRequestMeta();
+  await db.insert(schema.auditLogs).values({
+    userId: entry.actor?.id ?? null,
+    actorName: entry.actor?.fullName ?? null,
+    actorRole: entry.actor?.role ?? null,
+    action: entry.action,
+    entityType: entry.entityType ?? null,
+    entityId: entry.entityId ?? null,
+    summary: entry.summary,
+    metadata: entry.metadata ?? null,
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
+  });
+}
+
+/** `{ field: { from, to } }` for the fields that actually changed. */
+export function diff<T extends Record<string, unknown>>(
+  before: T,
+  after: Partial<T>,
+): Record<string, { from: unknown; to: unknown }> {
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  for (const key of Object.keys(after) as (keyof T & string)[]) {
+    const from = before[key] ?? null;
+    const to = after[key] ?? null;
+    if (String(from) !== String(to)) changes[key] = { from, to };
+  }
+  return changes;
+}
+
+/** Human labels for audit action keys (used by the audit log screen). */
+export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Record<string, string> }> = {
+  auth: {
+    label: "Sign-in & sessions",
+    actions: {
+      "auth.login": "Signed in",
+      "auth.login_failed": "Failed sign-in",
+      "auth.locked": "Account locked",
+      "auth.logout": "Signed out",
+      "auth.password_change": "Changed password",
+      "auth.session_revoke": "Signed out a device",
+      "auth.sessions_revoke_others": "Signed out other devices",
+    },
+  },
+  employee: {
+    label: "Employees",
+    actions: {
+      "employee.create": "Employee created",
+      "employee.update": "Employee updated",
+      "employee.status": "Employee status changed",
+    },
+  },
+  user: {
+    label: "User accounts",
+    actions: {
+      "user.create": "Login created",
+      "user.role_change": "Role changed",
+      "user.status": "Account activated / deactivated",
+      "user.password_reset": "Password reset",
+      "user.unlock": "Account unlocked",
+      "user.sessions_revoke": "All devices signed out",
+    },
+  },
+  system: {
+    label: "System",
+    actions: { "system.bootstrap": "First-run setup" },
+  },
+};
+
+export function auditActionLabel(action: string): string {
+  const group = AUDIT_ACTION_GROUPS[action.split(".")[0]];
+  return group?.actions[action] ?? action;
+}
