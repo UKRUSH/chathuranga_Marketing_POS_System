@@ -1058,7 +1058,7 @@ export const appSettings = pgTable("app_settings", {
 
 export const saleStatus = pgEnum("sale_status", ["completed", "voided"]);
 /** How the sale is settled. Part 8 adds the payment records and more methods. */
-export const salePaymentMethod = pgEnum("sale_payment_method", ["cash", "credit"]);
+export const salePaymentMethod = pgEnum("sale_payment_method", ["cash", "credit", "card"]);
 
 export const invoiceSeq = pgSequence("invoice_seq", { startWith: 1 });
 
@@ -1091,6 +1091,8 @@ export const sales = pgTable(
     discountPercent: numeric("discount_percent", { precision: 5, scale: 2, mode: "number" }).notNull().default(0),
     /** Cost of the goods sold at the time (average cost), for profit reports. */
     costTotal: money("cost_total").notNull().default(0),
+    /** Paid at the till (cash or card); the rest, if any, went on the customer's account (Part 8). */
+    paidAtSale: money("paid_at_sale").notNull().default(0),
     cashReceived: money("cash_received"),
     changeGiven: money("change_given"),
     notes: text("notes"),
@@ -1157,6 +1159,168 @@ export const discountApprovals = pgTable(
   (t) => [index("discount_approvals_sale_idx").on(t.saleId)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Payments, refunds & cash hand-overs (Part 8)                        */
+/* ------------------------------------------------------------------ */
+
+export const paymentMethod = pgEnum("payment_method", ["cash", "bank_transfer", "card", "cheque"]);
+/** Bank transfers and cheques wait for the office to verify them; cash and card are confirmed at once. */
+export const paymentStatus = pgEnum("payment_status", ["pending", "confirmed", "rejected", "voided"]);
+export const paymentSource = pgEnum("payment_source", ["pos", "delivery", "office", "field"]);
+export const handoverStatus = pgEnum("handover_status", ["pending", "confirmed", "cancelled"]);
+
+export const paymentSeq = pgSequence("payment_seq", { startWith: 1 });
+export const refundSeq = pgSequence("refund_seq", { startWith: 1 });
+export const handoverSeq = pgSequence("handover_seq", { startWith: 1 });
+
+/** Cash collected in the field, handed to the office in one go. */
+export const cashHandovers = pgTable(
+  "cash_handovers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** HND-00001 */
+    number: text("number").notNull(),
+    collectorId: uuid("collector_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    collectorName: text("collector_name").notNull(),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "restrict" }),
+    status: handoverStatus("status").notNull().default("pending"),
+    /** Sum of the cash payments included. */
+    expectedAmount: money("expected_amount").notNull(),
+    /** What the collector says they are handing over. */
+    declaredAmount: money("declared_amount").notNull(),
+    /** What the office counted (on confirmation). */
+    countedAmount: money("counted_amount"),
+    /** Counted − expected: negative = short. */
+    difference: money("difference"),
+    note: text("note"),
+    confirmNote: text("confirm_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    confirmedById: uuid("confirmed_by_id").references(() => users.id, { onDelete: "set null" }),
+    confirmedByName: text("confirmed_by_name"),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("cash_handovers_number_key").on(t.number), index("cash_handovers_status_idx").on(t.status, t.createdAt), index("cash_handovers_collector_idx").on(t.collectorId)],
+);
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** PAY-00001 */
+    number: text("number").notNull(),
+    /** Null only for a walk-in POS sale. */
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    method: paymentMethod("method").notNull(),
+    status: paymentStatus("status").notNull(),
+    amount: money("amount").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    source: paymentSource("source").notNull(),
+    collectedById: uuid("collected_by_id").references(() => users.id, { onDelete: "set null" }),
+    collectedByName: text("collected_by_name").notNull(),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "restrict" }),
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "restrict" }),
+    /** Cash taken in the field must be handed to the office. */
+    needsHandover: boolean("needs_handover").notNull().default(false),
+    handoverId: uuid("handover_id").references(() => cashHandovers.id, { onDelete: "restrict" }),
+    bankName: text("bank_name"),
+    /** Bank transfer reference, card approval code… */
+    referenceNo: text("reference_no"),
+    chequeNo: text("cheque_no"),
+    chequeDate: date("cheque_date"),
+    slipFileId: uuid("slip_file_id").references(() => files.id, { onDelete: "set null" }),
+    notes: text("notes"),
+    verifiedById: uuid("verified_by_id").references(() => users.id, { onDelete: "set null" }),
+    verifiedByName: text("verified_by_name"),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    verificationNote: text("verification_note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("payments_number_key").on(t.number),
+    index("payments_customer_idx").on(t.customerId, t.receivedAt),
+    index("payments_status_idx").on(t.status, t.receivedAt),
+    index("payments_collector_idx").on(t.collectedById, t.handoverId),
+    index("payments_received_idx").on(t.receivedAt),
+    check("payments_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/** Which invoice / delivered order a payment pays (part of). */
+export const paymentAllocations = pgTable(
+  "payment_allocations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    paymentId: uuid("payment_id")
+      .notNull()
+      .references(() => payments.id, { onDelete: "cascade" }),
+    saleId: uuid("sale_id").references(() => sales.id, { onDelete: "restrict" }),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+    amount: money("amount").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("payment_allocations_payment_idx").on(t.paymentId),
+    index("payment_allocations_sale_idx").on(t.saleId),
+    index("payment_allocations_order_idx").on(t.orderId),
+    check("payment_allocations_one_document", sql`(${t.saleId} is null) <> (${t.orderId} is null)`),
+    check("payment_allocations_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/**
+ * Goods returned by a customer and/or money paid back. Returned goods lower what the document
+ * is worth; a refund pays back what the customer then overpaid (or an unused advance payment).
+ */
+export const refunds = pgTable(
+  "refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** RFD-00001 */
+    number: text("number").notNull(),
+    customerId: uuid("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    saleId: uuid("sale_id").references(() => sales.id, { onDelete: "restrict" }),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+    /** The original payment the money came from (advance refunds, or for reference). */
+    paymentId: uuid("payment_id").references(() => payments.id, { onDelete: "restrict" }),
+    returnedValue: money("returned_value").notNull().default(0),
+    refundAmount: money("refund_amount").notNull().default(0),
+    refundMethod: paymentMethod("refund_method"),
+    reason: text("reason").notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("refunds_number_key").on(t.number),
+    index("refunds_customer_idx").on(t.customerId, t.createdAt),
+    index("refunds_sale_idx").on(t.saleId),
+    index("refunds_order_idx").on(t.orderId),
+    index("refunds_payment_idx").on(t.paymentId),
+  ],
+);
+
+export const refundItems = pgTable(
+  "refund_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    refundId: uuid("refund_id")
+      .notNull()
+      .references(() => refunds.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    productName: text("product_name").notNull(),
+    unit: text("unit").notNull(),
+    quantity: qty("quantity").notNull(),
+    value: money("value").notNull(),
+    /** Returned broken / spoilt: goes to damaged stock. */
+    damaged: boolean("damaged").notNull().default(false),
+  },
+  (t) => [index("refund_items_refund_idx").on(t.refundId), index("refund_items_product_idx").on(t.productId)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -1183,3 +1347,7 @@ export type DiscrepancyResolution = (typeof discrepancyResolution.enumValues)[nu
 export type Sale = typeof sales.$inferSelect;
 export type SaleStatus = (typeof saleStatus.enumValues)[number];
 export type SalePaymentMethod = (typeof salePaymentMethod.enumValues)[number];
+export type Payment = typeof payments.$inferSelect;
+export type PaymentMethod = (typeof paymentMethod.enumValues)[number];
+export type PaymentStatus = (typeof paymentStatus.enumValues)[number];
+export type PaymentSource = (typeof paymentSource.enumValues)[number];

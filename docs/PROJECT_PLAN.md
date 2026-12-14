@@ -53,12 +53,12 @@ Update the **Status** line of a part when it changes.
 - New features outside this scope are quoted separately. 2 rounds of design revision per module.
 - 2 months of free bug-fix support after launch.
 
-### 1.4 Scope ambiguity to confirm with the client
+### 1.4 Scope ambiguity to confirm with the client — resolved
 
 The line item **9. Payment Management** says *"Cash, bank transfer"*, but the features page says
-*"Cash, bank, card, credit, partial payments and refunds"*. This plan builds the larger set
-(cash, bank transfer, card, credit/outstanding balance, partial payments, refunds) because the
-data model is the same and it avoids rework. Confirm with the client before Part 8.
+*"Cash, bank, card, credit, partial payments and refunds"*. Decided on 14 Dec 2026: build the full
+set (cash, bank transfer, card, cheque, credit/on account, partial payments, refunds) — done in
+Part 8.
 
 ---
 
@@ -175,8 +175,8 @@ built last because it summarises data from every other module. Each part ends wi
 | 5 | Delivery Teams & Vehicles | 6 | 1, 4 | ✅ Done |
 | 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | ✅ Done |
 | 7 | Field Sales POS | 8 | 6 | ✅ Done |
-| 8 | Payment Management | 9 | 4, 7 | ⏳ Next |
-| 9 | Reports & Export | 10 | 2–8 | Planned |
+| 8 | Payment Management | 9 | 4, 7 | ✅ Done |
+| 9 | Reports & Export | 10 | 2–8 | ⏳ Next |
 | 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | Planned |
 
 ---
@@ -660,21 +660,87 @@ fixed for every dialog in `components/ui/dialog.tsx`.
 
 ---
 
-### Part 8 — Payment Management
+### Part 8 — Payment Management ✅
+
+**Status:** Done (14 Dec 2026) — migration `0007_payments` must be applied to Neon with
+`npm run db:migrate` (after `0004`–`0006`). It also back-fills a payment record for every cash POS
+sale made before Part 8.
 
 **Delivers**
-- Payment methods: **cash, bank transfer** (as quoted) plus card, cheque and credit (see 1.4).
-- Payments against POS invoices and delivered orders; **partial payments** and customer
-  **outstanding balance / credit** with credit limit check.
-- Bank transfer details: bank, reference no., slip image upload, verification by office.
-- **Refunds** (admin) with reason, linked to the original payment; returned items back to stock.
-- Daily cash collection per rep/team, cash hand-over to office with confirmation and difference.
-- Customer statement (invoices, payments, balance) printable.
+- **Methods:** cash, bank transfer, card, cheque, and on account (credit). Cash and card are
+  confirmed at once; **bank transfers and cheques wait for the office to verify** them (confirm
+  or reject with a reason). Bank, reference, cheque number/date and a **photo of the slip /
+  cheque** (resized on the phone) are kept with the payment. `PAY-00001`.
+- **Customer balance** = POS invoices + value handed over on deliveries − goods returned −
+  confirmed payments + money refunded (worked out from the documents, never stored). Unverified
+  payments are shown separately and don't count until confirmed.
+- **Allocations & partial payments:** each payment is allocated to invoices / delivered orders
+  (oldest first, editable); anything not allocated stays as an **advance** that the office can
+  allocate later or refund. Each invoice and order shows Paid / Partly paid / Unpaid /
+  Awaiting verification, its payments and returns.
+- **Credit limit enforced:** POS — anything put on account must keep the customer within their
+  limit (cash-only customers must pay in full); the till shows what the customer owes and how
+  much credit is left. Delivery — the team records what was collected (cash / card / cheque /
+  nothing); the screen shows the minimum to collect and the server refuses less. The customer
+  row is locked while checking so two sales can't both slip under the limit.
+- **POS:** Cash (change), Card (amount + approval code) or On account, and part payment with
+  "put the rest on the account"; receipts show what was paid and what went on account. Voiding a
+  sale voids its till payment — refused once that cash has been handed over or if later payments
+  exist (refund instead).
+- **Record payment** (`/payments/new`): office (at the office) or a collector (in the field);
+  customer search, open documents with what is due, method details, slip photo, allocation.
+  **Payment page:** verify / reject, allocate the advance, refund the advance, void (Admin, for
+  mistakes — not once its cash was received in a hand-over), printable payment receipt.
+- **Cash hand-over** (`/cash-handovers`): every cash payment taken outside the office stays "in
+  hand" with its collector until handed over. The collector hands over (amount, note); the office
+  counts and confirms — the **difference** is recorded and needs a note; nobody confirms their own.
+  The office sees who still holds field cash and since when. Printable. `HND-00001`.
+- **Returns & refunds** (Admin, `/refunds`): from an invoice or delivered order — quantities back
+  (never more than bought minus earlier returns), valued at the net price actually charged, back
+  into the warehouse as sellable or **damaged** stock (`customer_return`); money paid back (cash /
+  bank transfer) up to what the customer then overpaid, the rest reduces what they owe. From a
+  payment — refund an unused advance. `RFD-00001`.
+- **Customer statement** (`/customers/[id]/statement`): opening balance, every invoice, delivery,
+  payment, return and refund with a running balance, closing balance (CR when in credit), payments
+  awaiting verification listed separately; printable A4.
+- **Elsewhere:** customer page account card (owes / in credit, limit, credit available, awaiting
+  verification, unpaid documents, record payment, statement); payment panel on invoices and
+  orders; daily vehicle report shows cash and other money collected; dashboard Payments card
+  (received today, to verify, hand-overs to count, cash still in the field, total owed by
+  customers). Menu: **Payments** is live (Payments · Cash hand-overs · Returns & refunds).
 
-**Data:** `payments`, `payment_allocations`, `refunds`, `cash_handovers`.
-**Screens:** `/payments`, `/payments/new`, `/payments/[id]`, `/customers/[id]/statement`,
-`/cash-handovers`.
-**Permissions:** `payments.view`, `payments.manage`, `payments.collect`, `refunds.manage`.
+**Data:** `payments`, `payment_allocations`, `refunds`, `refund_items`, `cash_handovers`;
+`sales.paid_at_sale` and `card` added to `sale_payment_method`; enums `payment_method`,
+`payment_status`, `payment_source`, `handover_status`; sequences `payment_seq`, `refund_seq`,
+`handover_seq`. Migration `0007_payments` (with back-fill).
+**Screens:** `/payments`, `/payments/new`, `/payments/[id]`, `/cash-handovers`,
+`/cash-handovers/[id]`, `/refunds`, `/refunds/new`, `/customers/[id]/statement`.
+**Permissions:** `payments.view` (office/admin: everything), `payments.collect` (team leader /
+rep: their own collections; team leaders also their team's), `payments.manage` (record at the
+office, verify, allocate, confirm hand-overs), `refunds.manage` (Admin: returns, refunds, void).
+
+**Verification (14 Dec 2026):** automated browser run on a throwaway local database — 32 of 32
+checks passed, zero browser console errors: walk-in cash sale with payment, cash-only customer
+refused on account, part cash + rest on account, credit-limit minimum at delivery, cheque
+collected on delivery and verified, bank transfer requiring bank + reference, oldest-first
+allocation with an advance, balances (owes → in credit → 0), invoice Paid state, statement lines,
+order and closing balance, cash hand-over short by Rs 20 with a required note, void refused after
+hand-over, return of a dented tin with the overpaid refund and stock back, advance refund capped at
+the unused amount, permissions, dashboard, daily report and audit log. Parts 5 (59/59), 6 (41/41)
+and 7 (36/36) were re-run afterwards and still pass.
+
+**Bugs found and fixed:** Drizzle drops table names from columns written directly inside a
+sub-select in a single-table query, so they silently bound to the wrong table. Fixed with
+`col()` (`lib/db/sql.ts`) — this also fixed three earlier screens that always showed 0: customers
+per area (Areas), lines per goods-received note and lines per adjustment. Use `col()` for every
+column inside a sub-select from now on.
+
+**Implementation notes for later parts**
+- Part 9: receivables aging can use `customerDocuments()` (oldest-first, with due amounts);
+  collections by method from `payments`; refunds and hand-over differences from their tables;
+  profit = sales `total − cost_total` and deliveries' delivered value against average cost.
+- Part 10 notifications: payment awaiting verification, cash hand-over waiting, credit limit
+  refusals are natural alert sources.
 
 ---
 
@@ -732,7 +798,21 @@ Environment variables (`.env.local`, see `.env.example`):
 | `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | First admin account (required in production) |
 
 Database scripts: `npm run db:generate` (create a migration after editing `lib/db/schema.ts`),
-`npm run db:migrate` (apply migrations to `DATABASE_URL`), `npm run db:studio`.
+`npm run db:migrate` (apply migrations to `DATABASE_URL`), `npm run db:seed` (demo data, see
+below), `npm run db:studio`.
+
+**Demo data:** `npm run db:seed` fills an **empty** database with a realistic demo: 17 products in
+7 categories with stock received, 5 areas, 10 customers (with credit limits), 9 staff (7 logins,
+password `Demo@12345`), 2 teams with vehicles plus a bike in maintenance, orders in every state
+(delivered, partly delivered, today's run, waiting for a team, draft, cancelled), a loaded van
+with POS sales (cash, card, part paid on account), payments (cash handed over, a cheque and a bank
+transfer awaiting verification), a pending stock adjustment and a damage record.
+- By default it seeds the **local** database (`.data/pglite`, or `PGLITE_DATA_DIR`) and ignores
+  `DATABASE_URL`, so it can't touch Neon by accident.
+- `npm run db:seed -- --remote` seeds the database in `DATABASE_URL` (run `db:migrate` first);
+  remote logins must change the password at first sign-in.
+- It refuses to run when products already exist, and runs in one transaction (all or nothing).
+  To start over locally: stop the app, delete the local database folder, run `db:seed` again.
 
 Local PGlite note: only one process can open the local database folder at a time. Stop
 `npm run dev` before running `db:migrate` / `db:studio` against the local database.

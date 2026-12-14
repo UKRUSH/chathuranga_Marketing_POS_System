@@ -10,25 +10,41 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
-import { allowsFraction, formatQty, parseQuantity, roundQty } from "@/lib/products";
+import { formatMoney } from "@/lib/format";
+import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { completeDelivery, failDelivery } from "../actions";
 
-export type OutcomeLine = { id: string; productName: string; sku: string; unit: string; quantity: number };
+export type OutcomeLine = { id: string; productName: string; sku: string; unit: string; quantity: number; /** Net value per unit (after the order's discounts). */ unitValue: number };
+export type OutcomeAccount = { balance: number; creditLimit: number };
+
+type PayMethod = "cash" | "card" | "cheque" | "none";
 
 /** What the team records at the shop: quantities handed over and who received them. */
-export function OutcomeForm({ deliveryId, lines }: { deliveryId: string; lines: OutcomeLine[] }) {
+export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
   const [delivered, setDelivered] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(l.quantity)])));
   const [receiverName, setReceiverName] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [failOpen, setFailOpen] = useState(false);
+  const [payMethod, setPayMethod] = useState<PayMethod>("cash");
+  const [amount, setAmount] = useState<string | null>(null);
+  const [cheque, setCheque] = useState({ no: "", date: "", bank: "" });
+  const [cardRef, setCardRef] = useState("");
   const [pending, start] = useTransition();
 
   const parsed = lines.map((l) => ({ ...l, value: parseQuantity(delivered[l.id] ?? "", l.unit) }));
   const invalid = parsed.some((l) => Number.isNaN(l.value) || l.value > l.quantity);
   const short = parsed.filter((l) => !Number.isNaN(l.value) && l.value < l.quantity);
   const nothing = parsed.every((l) => l.value === 0);
+  const value = Math.round(parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) * 100) / 100;
+  // Follows the delivered value until the collector types an amount.
+  const collectedText = payMethod === "none" ? "0" : (amount ?? value.toFixed(2));
+  const collected = parseMoney(collectedText.trim() || "0");
+  const onAccount = Number.isNaN(collected) ? 0 : Math.max(0, Math.round((value - collected) * 100) / 100);
+  const available = Math.max(0, Math.round((account.creditLimit - account.balance) * 100) / 100);
+  const minimum = Math.max(0, Math.round((value - available) * 100) / 100);
+  const payInvalid = Number.isNaN(collected) || collected > value + 0.005 || collected < minimum - 0.005 || (payMethod === "cheque" && collected > 0 && (!/^\d{4,12}$/.test(cheque.no) || !cheque.date || !cheque.bank.trim()));
 
   const step = (l: OutcomeLine, by: number) => {
     const current = parseQuantity(delivered[l.id] ?? "", l.unit);
@@ -43,6 +59,7 @@ export function OutcomeForm({ deliveryId, lines }: { deliveryId: string; lines: 
         lines: lines.map((l) => ({ itemId: l.id, delivered: delivered[l.id] ?? "" })),
         receiverName,
         note,
+        payment: { method: payMethod, amount: payMethod === "none" ? "0" : (amount ?? ""), chequeNo: cheque.no, chequeDate: cheque.date, bankName: cheque.bank, reference: cardRef },
       });
       if (result.status === "error") {
         setError(result.message ?? "Something went wrong.");
@@ -106,11 +123,54 @@ export function OutcomeForm({ deliveryId, lines }: { deliveryId: string; lines: 
             <Input id="outcomeNote" value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="e.g. 2 packs damaged, customer refused" className="h-11" disabled={pending} />
           </Field>
         </div>
+        <fieldset className="grid gap-3 rounded-lg border border-border p-3">
+          <legend className="px-1 text-sm font-semibold">Payment collected</legend>
+          <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Payment method">
+            {(
+              [
+                ["cash", "Cash"],
+                ["card", "Card"],
+                ["cheque", "Cheque"],
+                ["none", "Nothing"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={payMethod === m}
+                onClick={() => setPayMethod(m)}
+                disabled={pending}
+                className={cn("rounded-lg border px-2 py-2 text-sm font-semibold", payMethod === m ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {payMethod !== "none" && (
+            <Field id="collected" label={`Amount (value delivered ${formatMoney(value)})`}>
+              <Input id="collected" value={collectedText} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="h-11 text-right text-base font-bold tabular-nums" disabled={pending} />
+            </Field>
+          )}
+          {payMethod === "card" && <Input aria-label="Card approval code" value={cardRef} onChange={(e) => setCardRef(e.target.value)} placeholder="Approval code (optional)" maxLength={60} disabled={pending} />}
+          {payMethod === "cheque" && (
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Input aria-label="Cheque number" value={cheque.no} onChange={(e) => setCheque((c) => ({ ...c, no: e.target.value }))} inputMode="numeric" placeholder="Cheque no." disabled={pending} />
+              <Input aria-label="Cheque date" type="date" value={cheque.date} onChange={(e) => setCheque((c) => ({ ...c, date: e.target.value }))} disabled={pending} />
+              <Input aria-label="Cheque bank" value={cheque.bank} onChange={(e) => setCheque((c) => ({ ...c, bank: e.target.value }))} placeholder="Bank" disabled={pending} />
+            </div>
+          )}
+          <p className={cn("text-xs", minimum > 0 && collected < minimum - 0.005 ? "font-semibold text-destructive" : "text-subtle")}>
+            {onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
+            {account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
+            {minimum > 0 && ` Collect at least ${formatMoney(minimum)}.`}
+          </p>
+        </fieldset>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
           <Button variant="destructive-outline" size="lg" onClick={() => setFailOpen(true)} disabled={pending}>
             <CircleX /> Not delivered
           </Button>
-          <Button size="lg" onClick={submit} disabled={pending || invalid || nothing || receiverName.trim().length < 2}>
+          <Button size="lg" onClick={submit} disabled={pending || invalid || nothing || payInvalid || receiverName.trim().length < 2}>
             {pending ? <LoaderCircle className="animate-spin" /> : <CircleCheck />}
             {short.length > 0 && !nothing ? "Confirm partial delivery" : "Confirm delivered"}
           </Button>

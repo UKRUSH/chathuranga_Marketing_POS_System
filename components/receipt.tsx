@@ -19,6 +19,21 @@ export function receiptPageCss(width: ReceiptWidth) {
 export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidth }) {
   const voided = data.status === "voided";
   const discounts = data.lineDiscountTotal + data.saleDiscount;
+  const onAccount = Math.round((data.total - data.paidAtSale) * 100) / 100;
+  const payment = (
+    <>
+      {data.cashReceived != null && <Row label="Cash received" value={formatMoney(data.cashReceived)} />}
+      {data.cashReceived == null && data.paidAtSale > 0 && <Row label="Paid by card" value={formatMoney(data.paidAtSale)} />}
+      {data.changeGiven != null && data.changeGiven > 0 && <Row label="Change" value={formatMoney(data.changeGiven)} />}
+      {onAccount > 0.005 && (
+        <>
+          {data.paidAtSale > 0 && data.cashReceived != null && <Row label="Paid now" value={formatMoney(data.paidAtSale)} />}
+          <Row label="On your account" value={formatMoney(onAccount)} strong />
+        </>
+      )}
+    </>
+  );
+
 
   if (width === "a4") {
     return (
@@ -43,7 +58,7 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
           <div className="text-right">
             <p>Sold by {data.sellerName}</p>
             <p>Vehicle {data.registrationNo}</p>
-            <p>{data.paymentMethod === "cash" ? "Paid in cash" : "On credit"}</p>
+            <p>{onAccount > 0.005 ? (data.paidAtSale > 0 ? "Part paid, rest on account" : "On account") : data.cashReceived != null ? "Paid in cash" : "Paid by card"}</p>
           </div>
         </div>
         <table className="w-full border-collapse">
@@ -74,8 +89,7 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
           <Row label="Subtotal" value={formatMoney(data.subtotal)} />
           {discounts > 0 && <Row label="Discounts" value={`−${formatMoney(discounts)}`} />}
           <Row label="Total" value={formatMoney(data.total)} strong />
-          {data.cashReceived != null && <Row label="Cash" value={formatMoney(data.cashReceived)} />}
-          {data.changeGiven != null && <Row label="Change" value={formatMoney(data.changeGiven)} />}
+          {payment}
         </div>
         <p className="mt-12 text-center text-[9pt]">Thank you for your business.</p>
       </div>
@@ -113,14 +127,7 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
       <Row label="Subtotal" value={formatMoney(data.subtotal)} />
       {discounts > 0 && <Row label="Discounts" value={`−${formatMoney(discounts)}`} />}
       <Row label="TOTAL" value={formatMoney(data.total)} strong />
-      {data.paymentMethod === "cash" ? (
-        <>
-          {data.cashReceived != null && <Row label="Cash" value={formatMoney(data.cashReceived)} />}
-          {data.changeGiven != null && <Row label="Change" value={formatMoney(data.changeGiven)} />}
-        </>
-      ) : (
-        <p>On credit — added to your account</p>
-      )}
+      {payment}
       <Dash />
       <p className="text-center">Thank you! Please come again.</p>
     </div>

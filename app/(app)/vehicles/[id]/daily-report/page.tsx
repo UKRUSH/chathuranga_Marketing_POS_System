@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth/dal";
 import { firstParam } from "@/lib/data/search";
+import { vehicleDayCollections } from "@/lib/data/payments";
 import { vehicleDaySales } from "@/lib/data/pos";
 import { canSeeVehicle, dailyVehicleReport } from "@/lib/data/vehicle-stock";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
@@ -59,7 +60,7 @@ async function DailyReport({ params, searchParams }: Props) {
   const today = todayIso();
   const requested = firstParam(sp.date);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested <= today ? requested : today;
-  const [report, sales] = await Promise.all([dailyVehicleReport(id, date), vehicleDaySales(id, date)]);
+  const [report, sales, collections] = await Promise.all([dailyVehicleReport(id, date), vehicleDaySales(id, date), vehicleDayCollections(id, date)]);
   if (!report) notFound();
   const { vehicle: v, teamName, products, deliveries, discrepancies, loadings, returns } = report;
   const deliveredValue = deliveries.reduce((s, d) => s + d.deliveredValue, 0);
@@ -73,6 +74,8 @@ async function DailyReport({ params, searchParams }: Props) {
     { label: "POS sales", value: sales.count ? `${formatMoney(sales.value)} · ${sales.count} invoice${sales.count === 1 ? "" : "s"}` : "None" },
     { label: "Cash sales", value: formatMoney(sales.cash) },
     { label: "Credit sales", value: formatMoney(sales.credit) },
+    { label: "Cash collected", value: formatMoney(collections.cash) },
+    { label: "Card / cheque / transfer", value: formatMoney(collections.other) },
     { label: "Shortages", value: shortValue ? formatMoney(shortValue) : "None" },
   ];
 

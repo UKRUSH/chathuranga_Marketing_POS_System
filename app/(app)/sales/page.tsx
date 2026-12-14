@@ -187,7 +187,7 @@ async function Sales({ searchParams }: Pick<Props, "searchParams">) {
                     </span>
                   </div>
                 </TD>
-                <TD className="text-sm">{r.paymentMethod === "cash" ? "Cash" : "Credit"}</TD>
+                <TD className="text-sm">{r.paymentMethod === "cash" ? "Cash" : r.paymentMethod === "card" ? "Card" : "On account"}</TD>
                 <TD className="text-right tabular-nums">{r.items}</TD>
                 <TD className="text-right whitespace-nowrap">
                   <span className={cn("font-semibold tabular-nums", r.status === "voided" && "text-subtle line-through")}>{formatMoney(r.total)}</span>

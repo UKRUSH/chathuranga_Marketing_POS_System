@@ -188,6 +188,24 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
     label: "POS approvals",
     actions: { "pos.approval_failed": "Wrong team leader password" },
   },
+  payment: {
+    label: "Payments",
+    actions: {
+      "payment.create": "Payment recorded",
+      "payment.verify": "Payment verified",
+      "payment.reject": "Payment rejected",
+      "payment.allocate": "Advance allocated",
+      "payment.void": "Payment voided",
+    },
+  },
+  handover: {
+    label: "Cash hand-overs",
+    actions: { "handover.create": "Cash handed over", "handover.confirm": "Hand-over received", "handover.cancel": "Hand-over cancelled" },
+  },
+  refund: {
+    label: "Returns & refunds",
+    actions: { "refund.create": "Return / refund recorded" },
+  },
   settings: {
     label: "Settings",
     actions: { "settings.update": "Setting changed" },

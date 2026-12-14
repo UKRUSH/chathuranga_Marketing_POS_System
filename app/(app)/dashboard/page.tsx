@@ -16,6 +16,7 @@ import { deliveryDashboardStats, getMyTeam, isTeamScoped, unassignedOrderCount }
 import { orderDashboardStats } from "@/lib/data/orders";
 import { vehicleStockSummary } from "@/lib/data/vehicle-stock";
 import { salesSummary } from "@/lib/data/pos";
+import { paymentDashboard, receivablesTotal } from "@/lib/data/payments";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { productStats } from "@/lib/data/products";
@@ -62,6 +63,9 @@ export default function DashboardPage() {
         <div className="grid content-start gap-6 lg:col-span-3">
           <Suspense fallback={null}>
             <SalesCard />
+          </Suspense>
+          <Suspense fallback={null}>
+            <MoneyCard />
           </Suspense>
           <Suspense fallback={null}>
             <DeliverySummary />
@@ -546,6 +550,44 @@ async function SalesCard() {
           </span>
         </Link>
       </CardContent>
+    </Card>
+  );
+}
+
+async function MoneyCard() {
+  const user = await requireUser();
+  const office = can(user.role, "payments.view");
+  if (!office && !can(user.role, "payments.collect")) return null;
+  const [m, owed] = await Promise.all([paymentDashboard(todayIso(), user), office ? receivablesTotal() : Promise.resolve(null)]);
+  const alerts = [
+    office && m.awaiting > 0 && { href: "/payments?status=pending", text: `${m.awaiting} bank transfer${m.awaiting === 1 ? "" : "s"} / cheque${m.awaiting === 1 ? "" : "s"} to verify (${formatMoney(m.awaitingValue)})` },
+    m.pendingHandovers > 0 && { href: "/cash-handovers?status=pending", text: `${m.pendingHandovers} cash hand-over${m.pendingHandovers === 1 ? "" : "s"} ${can(user.role, "payments.manage") ? "to count" : "waiting for the office"}` },
+    m.cashInField > 0 && { href: "/cash-handovers", text: office ? `${formatMoney(m.cashInField)} cash still in the field` : `You hold ${formatMoney(m.cashInField)} cash — hand it over` },
+  ].filter(Boolean) as { href: string; text: string }[];
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle>Payments</CardTitle>
+          <CardDescription>
+            {formatMoney(m.todayValue)} received today ({formatMoney(m.todayCash)} cash){owed != null ? ` · customers owe ${formatMoney(owed)}` : ""}
+          </CardDescription>
+        </div>
+        <Link href="/payments" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Payments <ArrowRight />
+        </Link>
+      </CardHeader>
+      {alerts.length > 0 && (
+        <CardContent className="grid gap-2">
+          {alerts.map((a) => (
+            <Link key={a.href} href={a.href} className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
+              <ReceiptIcon className="size-4" aria-hidden />
+              {a.text}
+              <ArrowRight className="ml-auto size-4" />
+            </Link>
+          ))}
+        </CardContent>
+      )}
     </Card>
   );
 }

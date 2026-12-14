@@ -170,6 +170,7 @@ export async function getSaleByToken(token: string) {
       total: s.total,
       cashReceived: s.cashReceived,
       changeGiven: s.changeGiven,
+      paidAtSale: s.paidAtSale,
       registrationNo: v.registrationNo,
     })
     .from(s)

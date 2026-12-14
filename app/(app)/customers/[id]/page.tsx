@@ -18,6 +18,7 @@ import { can } from "@/lib/auth/permissions";
 import { getCustomer } from "@/lib/data/customers";
 import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
 import { listSales } from "@/lib/data/pos";
+import { customerAccount } from "@/lib/data/payments";
 import { firstParam, parsePage } from "@/lib/data/search";
 import { formatDate, formatMoney } from "@/lib/format";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
@@ -191,17 +192,11 @@ async function Customer({ params, searchParams }: Props) {
               <CustomerSales customerId={c.id} />
             </Suspense>
           )}
-          <Card className="animate-in">
-            <CardContent className="flex items-center gap-4">
-              <span className="surface-muted flex size-11 shrink-0 items-center justify-center rounded-lg text-primary">
-                <Wallet className="size-5" aria-hidden />
-              </span>
-              <div className="grid gap-0.5">
-                <p className="font-semibold">Payments & outstanding balance</p>
-                <p className="text-sm text-subtle">Payment history, statements and the outstanding balance arrive with Payment Management (Part 8).</p>
-              </div>
-            </CardContent>
-          </Card>
+          {(can(user.role, "payments.view") || can(user.role, "payments.collect")) && (
+            <Suspense fallback={<CardSkeleton />}>
+              <AccountCard customerId={c.id} canRecord={can(user.role, "payments.manage") || can(user.role, "payments.collect")} />
+            </Suspense>
+          )}
         </div>
       </div>
     </>
@@ -257,6 +252,72 @@ async function CustomerSales({ customerId }: { customerId: string }) {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+async function AccountCard({ customerId, canRecord }: { customerId: string; canRecord: boolean }) {
+  const account = await customerAccount(customerId);
+  if (!account) return null;
+  const owes = account.balance > 0.005;
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle className="flex items-center gap-2">
+            <Wallet className="size-4 text-primary" aria-hidden /> Account
+          </CardTitle>
+          <CardDescription>
+            {account.openDocuments.length
+              ? `${account.openDocuments.length} unpaid document${account.openDocuments.length === 1 ? "" : "s"}, oldest from ${formatDate(account.oldestDueSince)}`
+              : "Nothing unpaid."}
+            {account.lastPayment ? ` Last payment ${formatMoney(account.lastPayment.amount)} on ${formatDate(account.lastPayment.receivedAt)}.` : ""}
+          </CardDescription>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canRecord && (
+            <Link href={`/payments/new?customer=${customerId}`} className={buttonVariants({ size: "sm" })}>
+              <Plus /> Record payment
+            </Link>
+          )}
+          <Link href={`/customers/${customerId}/statement`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Statement
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">{account.balance < -0.005 ? "In credit" : "Owes"}</dt>
+            <dd className={owes ? "text-lg font-extrabold text-destructive tabular-nums" : "text-lg font-extrabold tabular-nums"}>{formatMoney(Math.abs(account.balance))}</dd>
+          </div>
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">Credit limit</dt>
+            <dd className="font-semibold tabular-nums">{account.creditLimit > 0 ? formatMoney(account.creditLimit) : "Cash only"}</dd>
+          </div>
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">Credit available</dt>
+            <dd className="font-semibold tabular-nums">{formatMoney(account.available)}</dd>
+          </div>
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">Awaiting verification</dt>
+            <dd className="font-semibold tabular-nums">{account.pending ? formatMoney(account.pending) : "—"}</dd>
+          </div>
+        </dl>
+        {account.openDocuments.length > 0 && (
+          <ul className="grid gap-1 text-sm">
+            {account.openDocuments.slice(0, 6).map((d) => (
+              <li key={d.id} className="flex items-center justify-between gap-3">
+                <Link href={d.kind === "sale" ? `/sales/${d.id}` : `/orders/${d.id}`} className="font-mono text-primary hover:underline">
+                  {d.number}
+                </Link>
+                <span className="text-xs text-subtle">{formatDate(d.date)}</span>
+                <span className="ml-auto font-semibold tabular-nums">{formatMoney(d.due)} due</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
     </Card>
   );
 }

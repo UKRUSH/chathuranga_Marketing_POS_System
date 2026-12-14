@@ -19,6 +19,7 @@ import { lineFloor, lineGross, round2, saleTotals } from "@/lib/pos-pricing";
 import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { searchCustomers } from "../customers/actions";
+import { loadCustomerAccount } from "../payments/actions";
 import { completeSale } from "./actions";
 
 export type TillProduct = {
@@ -427,7 +428,7 @@ export function PosTerminal({
           discountPercent={totals.discountPercent}
           limitPercent={limitPercent}
           needsApproval={needsApproval}
-          hasCustomer={!!customer}
+          customerId={customer?.id ?? null}
           onClose={() => setCheckoutOpen(false)}
           onSubmit={async (payment) => {
             const result = await completeSale({
@@ -529,14 +530,24 @@ function CustomerDialog({
   );
 }
 
-type Payment = { paymentMethod: "cash" | "credit"; cashReceived: string; notes: string; approval: { username: string; password: string } | null };
+type Payment = {
+  paymentMethod: "cash" | "card" | "credit";
+  cashReceived: string;
+  cardAmount: string;
+  cardReference: string;
+  restOnAccount: boolean;
+  notes: string;
+  approval: { username: string; password: string } | null;
+};
+
+type Account = { balance: number; creditLimit: number };
 
 function CheckoutDialog({
   total,
   discountPercent,
   limitPercent,
   needsApproval,
-  hasCustomer,
+  customerId,
   onClose,
   onSubmit,
 }: {
@@ -544,21 +555,45 @@ function CheckoutDialog({
   discountPercent: number;
   limitPercent: number;
   needsApproval: boolean;
-  hasCustomer: boolean;
+  customerId: string | null;
   onClose: () => void;
   onSubmit: (payment: Payment) => Promise<{ status: string; message?: string; data?: Record<string, string> }>;
 }) {
-  const [method, setMethod] = useState<"cash" | "credit">("cash");
+  const [method, setMethod] = useState<"cash" | "card" | "credit">("cash");
   const [cash, setCash] = useState("");
+  const [card, setCard] = useState("");
+  const [cardRef, setCardRef] = useState("");
+  const [restOnAccount, setRestOnAccount] = useState(false);
   const [notes, setNotes] = useState("");
   const [showApproval, setShowApproval] = useState(needsApproval);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (!customerId) return;
+    let live = true;
+    void loadCustomerAccount(customerId).then((a) => live && a && setAccount({ balance: a.balance, creditLimit: a.creditLimit }));
+    return () => {
+      live = false;
+    };
+  }, [customerId]);
+
   const cashValue = cash.trim() === "" ? total : parseMoney(cash);
-  const change = Number.isNaN(cashValue) ? null : round2(cashValue - total);
+  const cardValue = card.trim() === "" ? total : parseMoney(card);
+  const paidNow = method === "cash" ? (Number.isNaN(cashValue) ? NaN : Math.min(cashValue, total)) : method === "card" ? cardValue : 0;
+  const change = method === "cash" && !Number.isNaN(cashValue) ? round2(cashValue - total) : null;
+  const unpaid = Number.isNaN(paidNow) ? NaN : round2(total - paidNow);
+  const available = account ? Math.max(0, round2(account.creditLimit - account.balance)) : null;
+  const overLimit = available != null && unpaid > available + 0.005;
   const quick = [...new Set([total, Math.ceil(total / 100) * 100, Math.ceil(total / 500) * 500, Math.ceil(total / 1000) * 1000, Math.ceil(total / 5000) * 5000])].slice(0, 4);
+  const blocked =
+    Number.isNaN(unpaid) ||
+    (method === "card" && (cardValue <= 0 || cardValue > total + 0.005)) ||
+    (unpaid > 0.005 && (!customerId || (method !== "credit" && !restOnAccount))) ||
+    (showApproval && (!username || !password));
 
   function submit() {
     setError(null);
@@ -566,6 +601,9 @@ function CheckoutDialog({
       const result = await onSubmit({
         paymentMethod: method,
         cashReceived: method === "cash" ? cash : "",
+        cardAmount: method === "card" ? card : "",
+        cardReference: cardRef,
+        restOnAccount: method === "credit" || restOnAccount,
         notes,
         approval: showApproval ? { username, password } : null,
       });
@@ -583,11 +621,12 @@ function CheckoutDialog({
     <Dialog open onClose={() => !pending && onClose()} title={`Charge ${formatMoney(total)}`} className="max-w-lg">
       <div className="grid gap-4">
         {error && <Alert variant="error">{error}</Alert>}
-        <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Payment">
+        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Payment">
           {(
             [
               ["cash", "Cash", Banknote],
-              ["credit", "On credit", CreditCard],
+              ["card", "Card", CreditCard],
+              ["credit", "On account", Store],
             ] as const
           ).map(([value, label, Icon]) => (
             <button
@@ -595,10 +634,10 @@ function CheckoutDialog({
               type="button"
               role="radio"
               aria-checked={method === value}
-              disabled={value === "credit" && !hasCustomer}
+              disabled={value === "credit" && !customerId}
               onClick={() => setMethod(value)}
               className={cn(
-                "flex items-center justify-center gap-2 rounded-lg border px-3 py-3 text-sm font-semibold transition-colors disabled:opacity-45",
+                "flex items-center justify-center gap-2 rounded-lg border px-2 py-3 text-sm font-semibold transition-colors disabled:opacity-45",
                 method === value ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent",
               )}
             >
@@ -606,7 +645,14 @@ function CheckoutDialog({
             </button>
           ))}
         </div>
-        {!hasCustomer && <p className="-mt-2 text-xs text-subtle">Credit needs a registered customer.</p>}
+        {customerId && account && (
+          <p className="-mt-1 rounded-lg bg-foreground/5 px-3 py-2 text-xs">
+            Owes {formatMoney(Math.max(0, account.balance))}
+            {account.balance < 0 ? ` (in credit ${formatMoney(-account.balance)})` : ""} · credit limit {account.creditLimit > 0 ? formatMoney(account.creditLimit) : "none (cash only)"} · can take{" "}
+            <strong>{formatMoney(available ?? 0)}</strong> on account
+          </p>
+        )}
+        {!customerId && <p className="-mt-1 text-xs text-subtle">Walk-in customers pay in full. Choose a registered customer to sell on account.</p>}
 
         {method === "cash" && (
           <div className="grid gap-2">
@@ -620,13 +666,43 @@ function CheckoutDialog({
                 </Button>
               ))}
             </div>
-            <p className={cn("flex justify-between rounded-lg px-3 py-2 text-sm font-semibold", change != null && change < 0 ? "bg-destructive/10 text-destructive" : "bg-success/10")}>
-              <span>{change != null && change < 0 ? "Short" : "Change"}</span>
-              <span className="tabular-nums">{change == null ? "—" : formatMoney(Math.abs(change))}</span>
-            </p>
+            {change != null && change >= 0 && (
+              <p className="flex justify-between rounded-lg bg-success/10 px-3 py-2 text-sm font-semibold">
+                <span>Change</span>
+                <span className="tabular-nums">{formatMoney(change)}</span>
+              </p>
+            )}
           </div>
         )}
-        {method === "credit" && <Alert variant="info">The amount goes on the customer&apos;s account. Payments and credit limits arrive with Part 8.</Alert>}
+        {method === "card" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="card-amount" label="Amount charged">
+              <Input id="card-amount" value={card} onChange={(e) => setCard(e.target.value)} inputMode="decimal" placeholder={total.toFixed(2)} className="h-12 text-right text-lg font-bold tabular-nums" autoFocus />
+            </Field>
+            <Field id="card-ref" label="Approval code">
+              <Input id="card-ref" value={cardRef} onChange={(e) => setCardRef(e.target.value)} maxLength={60} placeholder="From the card slip" className="h-12" />
+            </Field>
+          </div>
+        )}
+        {method === "credit" && <Alert variant="info">The whole amount goes on the customer&apos;s account.</Alert>}
+
+        {method !== "credit" && unpaid > 0.005 && (
+          customerId ? (
+            <label className="flex items-start gap-2.5 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+              <input type="checkbox" checked={restOnAccount} onChange={(e) => setRestOnAccount(e.target.checked)} className="mt-0.5 size-4 accent-[var(--primary)]" />
+              <span>
+                Put the rest — <strong>{formatMoney(unpaid)}</strong> — on the customer&apos;s account
+              </span>
+            </label>
+          ) : (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm font-semibold text-destructive">{formatMoney(unpaid)} short</p>
+          )
+        )}
+        {overLimit && unpaid > 0.005 && (
+          <Alert variant="error">
+            That is over the customer&apos;s credit limit — collect at least {formatMoney(round2(unpaid - (available ?? 0)))} more now.
+          </Alert>
+        )}
 
         {showApproval && (
           <div className="grid gap-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
@@ -647,7 +723,7 @@ function CheckoutDialog({
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             Back
           </Button>
-          <Button size="lg" onClick={submit} disabled={pending || (method === "cash" && (change == null || change < 0)) || (showApproval && (!username || !password))}>
+          <Button size="lg" onClick={submit} disabled={pending || blocked}>
             {pending ? <LoaderCircle className="animate-spin" /> : <Banknote />} Complete sale
           </Button>
         </div>

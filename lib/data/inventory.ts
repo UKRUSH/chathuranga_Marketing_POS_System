@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { col } from "@/lib/db/sql";
 import type { StockMovementType } from "@/lib/db/schema";
 import { likePattern } from "./search";
 
@@ -284,7 +285,7 @@ export async function listReceipts(f: { status?: string; q?: string; page: numbe
         status: r.status,
         totalCost: r.totalCost,
         createdByName: r.createdByName,
-        lines: sql<number>`(select count(*) from ${schema.stockReceiptItems} where ${schema.stockReceiptItems.receiptId} = ${r.id})`.mapWith(Number),
+        lines: sql<number>`(select count(*) from ${schema.stockReceiptItems} where ${col(schema.stockReceiptItems.receiptId)} = ${col(r.id)})`.mapWith(Number),
       })
       .from(r)
       .where(condition)
@@ -341,7 +342,7 @@ export async function listAdjustments(f: { status?: string; page: number }) {
         createdByName: a.createdByName,
         createdAt: a.createdAt,
         decidedByName: a.decidedByName,
-        lines: sql<number>`(select count(*) from ${schema.stockAdjustmentItems} where ${schema.stockAdjustmentItems.adjustmentId} = ${a.id})`.mapWith(Number),
+        lines: sql<number>`(select count(*) from ${schema.stockAdjustmentItems} where ${col(schema.stockAdjustmentItems.adjustmentId)} = ${col(a.id)})`.mapWith(Number),
       })
       .from(a)
       .where(condition)

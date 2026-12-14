@@ -25,6 +25,7 @@ import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../../deliveries/actions";
 import { AssignDialogButton } from "../../deliveries/assign-dialog";
+import { DocumentPayments } from "@/components/document-payments";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
 
@@ -206,6 +207,8 @@ async function OrderDetail({ params, searchParams }: Props) {
               </div>
             </dl>
           </Card>
+
+          <DocumentPayments kind="order" id={o.id} customerId={o.customerId} user={user} returnable={o.status === "delivered" || o.status === "partially_delivered" || o.status === "closed"} />
 
           <Card className="animate-in">
             <CardHeader>

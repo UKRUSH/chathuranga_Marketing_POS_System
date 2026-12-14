@@ -11,6 +11,7 @@ import { getMyTeam } from "@/lib/data/delivery";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import { formatMoney, todayIso } from "@/lib/format";
 import { StockError } from "@/lib/inventory";
+import { assertCreditLimit, createPayment, PaymentError, salePayments } from "@/lib/payments";
 import { formatPhone } from "@/lib/phone";
 import { lineFloor, round2, saleTotals } from "@/lib/pos-pricing";
 import { formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
@@ -58,8 +59,15 @@ export type SaleInput = {
   walkInName: string;
   lines: { productId: string; quantity: string; unitPrice: string; discount: string }[];
   saleDiscount: string;
-  paymentMethod: "cash" | "credit";
+  /** How the paid part is paid. "credit" = nothing now, all on the customer's account. */
+  paymentMethod: "cash" | "card" | "credit";
+  /** Cash: what the customer handed over (blank = exact). */
   cashReceived: string;
+  /** Card: amount charged (blank = the total). */
+  cardAmount?: string;
+  cardReference?: string;
+  /** The customer agreed to put the unpaid rest on their account. */
+  restOnAccount?: boolean;
   notes: string;
   approval?: { username: string; password: string } | null;
 };
@@ -198,16 +206,29 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
     if (!c.isActive) return { status: "error", message: `${c.businessName ?? c.name} is deactivated.` };
     customer = { id: c.id, name: c.businessName ?? c.name, phone: c.phone };
   }
-  const method = input.paymentMethod === "credit" ? "credit" : "cash";
-  if (method === "credit" && !customer) return { status: "error", message: "Credit sales need a registered customer." };
+  const method = input.paymentMethod === "credit" ? "credit" : input.paymentMethod === "card" ? "card" : "cash";
+  if (method === "credit" && !customer) return { status: "error", message: "Sales on account need a registered customer." };
   let cashReceived: number | null = null;
   let changeGiven: number | null = null;
+  let paidNow = 0;
   if (method === "cash") {
     const text = String(input.cashReceived ?? "").trim();
     cashReceived = text === "" ? totals.total : parseMoney(text);
-    if (Number.isNaN(cashReceived)) return { status: "error", message: "Enter the cash received." };
-    if (cashReceived < totals.total) return { status: "error", message: `The customer gave ${formatMoney(cashReceived)} — ${formatMoney(round2(totals.total - cashReceived))} short.` };
-    changeGiven = round2(cashReceived - totals.total);
+    if (Number.isNaN(cashReceived) || cashReceived < 0) return { status: "error", message: "Enter the cash received." };
+    paidNow = round2(Math.min(cashReceived, totals.total));
+    changeGiven = round2(Math.max(0, cashReceived - totals.total));
+  } else if (method === "card") {
+    const text = String(input.cardAmount ?? "").trim();
+    paidNow = text === "" ? totals.total : parseMoney(text);
+    if (Number.isNaN(paidNow) || paidNow <= 0) return { status: "error", message: "Enter the amount charged to the card." };
+    if (paidNow > totals.total + 0.005) return { status: "error", message: `The card can't be charged more than ${formatMoney(totals.total)}.` };
+  }
+  const onAccount = round2(totals.total - paidNow);
+  if (onAccount > 0.005) {
+    if (!customer) return { status: "error", message: `${formatMoney(onAccount)} short — a walk-in customer must pay the full amount.` };
+    if (method !== "credit" && !input.restOnAccount) {
+      return { status: "error", message: `${formatMoney(onAccount)} is unpaid. Tick "put the rest on the account" or collect the full amount.` };
+    }
   }
 
   // ---- discount authorisation ----
@@ -268,7 +289,8 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
           customerId: customer?.id ?? null,
           customerName: customer?.name ?? (walkIn || "Walk-in customer"),
           customerPhone: customer?.phone ?? null,
-          paymentMethod: method,
+          paymentMethod: onAccount > 0.005 ? "credit" : method,
+          paidAtSale: paidNow,
           subtotal: totals.subtotal,
           lineDiscountTotal: totals.lineDiscountTotal,
           saleDiscount: round2(saleDiscount),
@@ -306,6 +328,20 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
           actor: user,
         });
       }
+      if (customer && onAccount > 0.005) await assertCreditLimit(tx, customer.id, onAccount);
+      if (paidNow > 0) {
+        await createPayment(tx, {
+          customerId: customer?.id ?? null,
+          method: method === "card" ? "card" : "cash",
+          amount: paidNow,
+          source: "pos",
+          collector: user,
+          teamId: vehicle.teamId,
+          vehicleId: input.vehicleId,
+          referenceNo: method === "card" ? String(input.cardReference ?? "").trim().slice(0, 60) || null : null,
+          allocations: [{ saleId: sale.id, amount: paidNow }],
+        });
+      }
       if (approver) {
         await tx.insert(schema.discountApprovals).values({
           saleId: sale.id,
@@ -323,7 +359,9 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
           action: "sale.create",
           entityType: "sale",
           entityId: sale.id,
-          summary: `Sold ${number} to ${customer?.name ?? (walkIn || "a walk-in customer")} for ${formatMoney(totals.total)} (${method}) from ${vehicle.registrationNo}${
+          summary: `Sold ${number} to ${customer?.name ?? (walkIn || "a walk-in customer")} for ${formatMoney(totals.total)} (${
+            onAccount > 0.005 ? `${paidNow > 0 ? `${formatMoney(paidNow)} ${method} + ` : ""}${formatMoney(onAccount)} on account` : method
+          }) from ${vehicle.registrationNo}${
             approver ? ` — ${totals.discountPercent}% discount approved by ${approver.fullName}` : ""
           }`,
           metadata: { total: totals.total, discountPercent: totals.discountPercent, lines: lines.length, approvedBy: approver?.id ?? null, customerPhone: customer ? formatPhone(customer.phone) : null },
@@ -333,7 +371,7 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
       return sale.id;
     });
   } catch (error) {
-    if (error instanceof SaleError || error instanceof StockError) return { status: "error", message: error.message };
+    if (error instanceof SaleError || error instanceof StockError || error instanceof PaymentError) return { status: "error", message: error.message };
     throw error;
   }
   refresh(input.vehicleId, saleId);
@@ -403,6 +441,12 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
             : `The vehicle's stock was already returned (${returnAfter.number}). Handle this as a customer return (Part 8).`,
         );
       }
+      // The till payment is handed back with the void; anything paid later must be refunded instead.
+      for (const { payment } of await salePayments(tx, id)) {
+        if (payment.source !== "pos") throw new SaleError(`Payment ${payment.number} was recorded against this invoice later — refund it instead of voiding.`);
+        if (payment.handoverId) throw new SaleError(`Its cash is already in hand-over — refund the customer instead of voiding.`);
+        await tx.update(schema.payments).set({ status: "voided", verificationNote: `Sale ${locked.number} voided` }).where(eq(schema.payments.id, payment.id));
+      }
       const items = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, id));
       for (const item of [...items].sort((a, b) => a.productId.localeCompare(b.productId))) {
         await postVehicleMovement(tx, {
@@ -437,5 +481,6 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
     throw error;
   }
   refresh(sale.vehicleId, id);
+  revalidatePath("/payments", "layout");
   return { status: "success", message: `${sale.number} voided — the goods are back on the vehicle.` };
 }

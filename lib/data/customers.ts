@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { col } from "@/lib/db/sql";
 import { normalizePhone } from "@/lib/phone";
 import { likePattern } from "./search";
 
@@ -18,7 +19,7 @@ export async function listAreas() {
       name: a.name,
       description: a.description,
       isActive: a.isActive,
-      customerCount: sql<number>`(select count(*) from ${c} where ${c.areaId} = ${a.id})`.mapWith(Number),
+      customerCount: sql<number>`(select count(*) from ${c} where ${col(c.areaId)} = ${col(a.id)})`.mapWith(Number),
     })
     .from(a)
     .orderBy(asc(a.name));

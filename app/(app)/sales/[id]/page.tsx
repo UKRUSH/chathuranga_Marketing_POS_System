@@ -18,6 +18,7 @@ import { formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
+import { DocumentPayments } from "@/components/document-payments";
 import { VoidButton } from "./void-button";
 
 export const metadata: Metadata = { title: "Sale" };
@@ -82,6 +83,8 @@ async function Sale({ params }: Pick<Props, "params">) {
           </div>
         </CardContent>
       </Card>
+
+      {!voided && <DocumentPayments kind="sale" id={s.id} customerId={s.customerId} user={user} returnable={!voided} />}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="animate-in overflow-hidden lg:col-span-2">
@@ -171,7 +174,11 @@ async function Sale({ params }: Pick<Props, "params">) {
                 <div>
                   <dt className="text-xs font-semibold text-subtle">Payment</dt>
                   <dd>
-                    {s.paymentMethod === "cash" ? `Cash ${formatMoney(s.cashReceived)} · change ${formatMoney(s.changeGiven)}` : "On credit (customer account)"}
+                    {s.paidAtSale >= s.total - 0.005
+                      ? s.cashReceived != null
+                        ? `Cash ${formatMoney(s.cashReceived)} · change ${formatMoney(s.changeGiven)}`
+                        : `Card ${formatMoney(s.paidAtSale)}`
+                      : `${s.paidAtSale > 0 ? `${formatMoney(s.paidAtSale)} paid at the till, ` : ""}${formatMoney(s.total - s.paidAtSale)} on account`}
                   </dd>
                 </div>
               </div>

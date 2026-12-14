@@ -24,6 +24,7 @@ function referenceHref(type: string | null, id: string | null): string | null {
   if (type === "transfer") return `/transfers/${id}`;
   if (type === "return") return `/returns/${id}`;
   if (type === "discrepancy") return "/returns/discrepancies";
+  if (type === "refund") return "/refunds";
   return null;
 }
 

@@ -15,6 +15,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { canWorkOnTeam, getDelivery, teamOptions } from "@/lib/data/delivery";
+import { availableCredit } from "@/lib/payments";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
@@ -59,6 +60,8 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
   const open = d.status === "assigned" || d.status === "out_for_delivery";
   const manage = can(user.role, "delivery.manage");
   const canRecord = open && (await canWorkOnTeam(user, d.teamId));
+  const account = canRecord ? await availableCredit(c.id) : null;
+  const factor = o.subtotal - o.lineDiscountTotal > 0 ? o.total / (o.subtotal - o.lineDiscountTotal) : 1;
   const completed = d.status === "delivered" || d.status === "partially_delivered";
   const customerLabel = c.businessName ?? c.name;
   const today = todayIso();
@@ -126,7 +129,15 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
           {canRecord ? (
             <OutcomeForm
               deliveryId={d.id}
-              lines={items.map(({ item, sku }) => ({ id: item.id, productName: item.productName, sku, unit: item.unit, quantity: item.quantity }))}
+              lines={items.map(({ item, sku, lineTotal, orderQuantity }) => ({
+                id: item.id,
+                productName: item.productName,
+                sku,
+                unit: item.unit,
+                quantity: item.quantity,
+                unitValue: lineTotal != null && orderQuantity ? (lineTotal / orderQuantity) * factor : 0,
+              }))}
+              account={{ balance: account?.balance ?? 0, creditLimit: account?.creditLimit ?? 0 }}
             />
           ) : (
             <Card className="animate-in overflow-hidden">
@@ -248,7 +259,13 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
                 <div>
                   <dt className="text-xs font-semibold text-subtle">Order value</dt>
                   <dd className="font-semibold tabular-nums">{formatMoney(o.total)}</dd>
-                  <dd className="text-xs text-subtle">Payment collection arrives with Part 8.</dd>
+                  {completed && (
+                    <dd className="text-xs">
+                      <Link href={`/orders/${o.id}#payments`} className="text-primary hover:underline">
+                        Payments for this order
+                      </Link>
+                    </dd>
+                  )}
                 </div>
               </div>
               {o.notes && (

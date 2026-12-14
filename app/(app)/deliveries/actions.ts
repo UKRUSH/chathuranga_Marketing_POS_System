@@ -10,9 +10,10 @@ import type { OrderStatus } from "@/lib/db/schema";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { changeReservations, nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { assertCreditLimit, createPayment, PaymentError } from "@/lib/payments";
 import { postVehicleMovement } from "@/lib/vehicle-stock";
 import { ASSIGNABLE_STATUSES, ORDER_STATUS } from "@/lib/order-labels";
-import { formatQty, parseQuantity, roundQty } from "@/lib/products";
+import { formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
@@ -41,7 +42,7 @@ async function addHistory(tx: Transaction, orderId: string, from: OrderStatus, t
 }
 
 function fail(error: unknown): FormState {
-  if (error instanceof DeliveryError || error instanceof StockError) return { status: "error", message: error.message };
+  if (error instanceof DeliveryError || error instanceof StockError || error instanceof PaymentError) return { status: "error", message: error.message };
   throw error;
 }
 
@@ -390,6 +391,8 @@ export type DeliveryOutcomeInput = {
   lines: { itemId: string; delivered: string }[];
   receiverName: string;
   note: string;
+  /** Money collected at the door (Part 8). Omitted = the full value in cash. */
+  payment?: { method: "cash" | "card" | "cheque" | "none"; amount: string; chequeNo?: string; chequeDate?: string; bankName?: string; reference?: string };
 };
 
 /** Records what was handed over. All of it → Delivered; some of it → Partly delivered. */
@@ -470,6 +473,39 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         .where(eq(schema.deliveries.id, deliveryId));
       await tx.update(schema.orders).set({ status, updatedAt: now }).where(eq(schema.orders.id, order.id));
 
+      // ---- payment at the door ----
+      const pay = input.payment ?? { method: "cash" as const, amount: "" };
+      const payMethod = pay.method === "card" || pay.method === "cheque" || pay.method === "none" ? pay.method : "cash";
+      const amountText = String(pay.amount ?? "").trim();
+      const collected = payMethod === "none" ? 0 : amountText === "" ? deliveredValue : parseMoney(amountText);
+      if (Number.isNaN(collected) || collected < 0) throw new DeliveryError("Enter the amount collected (0 if nothing).");
+      if (collected > deliveredValue + 0.005) throw new DeliveryError(`Collect at most ${formatMoney(deliveredValue)} for this delivery. Older balances are collected with "Record payment".`);
+      if (payMethod === "cheque" && collected > 0) {
+        if (!/^\d{4,12}$/.test(String(pay.chequeNo ?? "").trim())) throw new DeliveryError("Enter the cheque number.");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pay.chequeDate ?? ""))) throw new DeliveryError("Enter the date on the cheque.");
+        if (!String(pay.bankName ?? "").trim()) throw new DeliveryError("Enter the cheque's bank.");
+      }
+      const onAccount = round2(deliveredValue - collected);
+      if (onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount);
+      if (collected > 0) {
+        await createPayment(tx, {
+          customerId: order.customerId,
+          method: payMethod === "none" ? "cash" : payMethod,
+          amount: collected,
+          source: "delivery",
+          collector: user,
+          teamId: delivery.teamId,
+          vehicleId: delivery.vehicleId,
+          chequeNo: payMethod === "cheque" ? String(pay.chequeNo).trim() : null,
+          chequeDate: payMethod === "cheque" ? String(pay.chequeDate) : null,
+          bankName: payMethod === "cheque" ? String(pay.bankName).trim().slice(0, 80) : null,
+          referenceNo: payMethod === "card" ? String(pay.reference ?? "").trim().slice(0, 60) || null : null,
+          notes: `Collected on delivery ${delivery.number}`,
+          receivedAt: now,
+          allocations: [{ orderId: order.id, amount: collected }],
+        });
+      }
+
       const short = lines.filter((l) => l.delivered < l.item.quantity).map((l) => `${l.item.productName} ${formatQty(l.delivered)}/${formatQty(l.item.quantity, l.item.unit)}`);
       await addHistory(
         tx,
@@ -496,9 +532,10 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         },
         tx,
       );
+      const paidNote = collected > 0 ? ` Collected ${formatMoney(collected)}${onAccount > 0.005 ? `, ${formatMoney(onAccount)} on account` : ""}.` : onAccount > 0.005 ? ` ${formatMoney(onAccount)} on account.` : "";
       message = full
-        ? `${order.number} delivered — ${formatMoney(deliveredValue)}.`
-        : `${order.number} partly delivered (${formatMoney(deliveredValue)}). ${delivery.onVehicle ? "Bring the rest back with the end-of-day return." : "Undelivered stock is available again."}`;
+        ? `${order.number} delivered — ${formatMoney(deliveredValue)}.${paidNote}`
+        : `${order.number} partly delivered (${formatMoney(deliveredValue)}).${paidNote} ${delivery.onVehicle ? "Bring the rest back with the end-of-day return." : "Undelivered stock is available again."}`;
     });
   } catch (error) {
     return fail(error);
