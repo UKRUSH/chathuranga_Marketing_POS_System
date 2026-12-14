@@ -2037,6 +2037,1275 @@ body {
   }
 }
 
+/* ==================================================================== */
+/* Delivery teams (app/(app)/teams)                                     */
+/* Each card carries --team-hue (same hue as its chip on Deliveries).   */
+/* ==================================================================== */
+
+.team-tile {
+  --team-tone: var(--primary);
+  position: relative;
+  overflow: hidden;
+}
+.team-tile[data-tone="success"] { --team-tone: var(--chart-4); }
+.team-tile[data-tone="warning"] { --team-tone: var(--chart-3); }
+.team-tile[data-tone="danger"] { --team-tone: var(--destructive); }
+.team-tile[data-tone="muted"] { --team-tone: var(--border); }
+.team-tile::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--team-tone);
+  opacity: 0.85;
+}
+
+.team-card {
+  --team-tint: oklch(0.95 0.035 var(--team-hue, 245));
+  --team-ink: oklch(0.52 0.14 var(--team-hue, 245));
+  /* Entrance animates `translate`, hover uses `transform`, so the two never fight. */
+  animation: team-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 9) * 45ms);
+  transition: box-shadow 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+}
+@keyframes team-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+.dark .team-card {
+  --team-tint: oklch(0.29 0.05 var(--team-hue, 245));
+  --team-ink: oklch(0.8 0.12 var(--team-hue, 245));
+}
+.team-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in oklch, var(--team-ink) 35%, var(--border));
+  box-shadow: var(--shadow-card-hover);
+}
+.team-card:focus-within {
+  border-color: color-mix(in oklch, var(--team-ink) 45%, var(--border));
+}
+.team-card[data-state="inactive"] {
+  opacity: 0.65;
+  filter: grayscale(0.6);
+}
+
+/* Header band in the team's colour. */
+.team-band {
+  background: linear-gradient(160deg, var(--team-tint), color-mix(in oklch, var(--team-tint) 25%, var(--surface)) 70%);
+  border-bottom: 1px solid color-mix(in oklch, var(--team-ink) 12%, var(--border));
+}
+.team-badge {
+  background: var(--team-ink);
+  color: var(--surface);
+  box-shadow: 0 6px 14px -6px color-mix(in oklch, var(--team-ink) 70%, transparent);
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.team-card:hover .team-badge {
+  transform: translateX(3px) rotate(-4deg);
+}
+
+/* Status line under the name. */
+.team-state {
+  --team-state: var(--chart-4);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in oklch, var(--team-state) 70%, var(--foreground));
+}
+.team-state[data-state="road"] { --team-state: var(--chart-3); }
+.team-state[data-state="pending"] { --team-state: oklch(0.6 0.17 295); }
+.team-state[data-state="inactive"] { --team-state: var(--subtle-foreground); }
+.team-state-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--team-state);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--team-state) 22%, transparent);
+}
+.team-state[data-state="road"] .team-state-dot {
+  animation: ord-pulse 1.8s ease-in-out infinite;
+}
+
+/* Success-rate ring. */
+.team-ring {
+  --team-ring: var(--chart-4);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  flex-shrink: 0;
+}
+.team-ring[data-state="fair"] { --team-ring: var(--chart-3); }
+.team-ring[data-state="poor"] { --team-ring: var(--destructive); }
+.team-ring svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.team-ring circle {
+  fill: none;
+  stroke-width: 3.5;
+}
+.team-ring-track {
+  stroke: color-mix(in oklch, var(--foreground) 9%, transparent);
+}
+.team-ring-value {
+  stroke: var(--team-ring);
+  stroke-linecap: round;
+  animation: team-ring-draw 800ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+@keyframes team-ring-draw {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+.team-ring-label {
+  font-size: 11px;
+  font-weight: 800;
+}
+.team-ring[data-state="none"] .team-ring-label {
+  color: var(--subtle-foreground);
+}
+
+/* Number plate. */
+.team-plate {
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid color-mix(in oklch, var(--foreground) 70%, transparent);
+  border-radius: 0.35rem;
+  padding: 0.05rem 0.45rem;
+  background: oklch(0.97 0.06 95);
+  color: oklch(0.2 0.01 250);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  box-shadow: inset 0 0 0 1.5px oklch(0.97 0.06 95), inset 0 0 0 2.5px oklch(0.2 0.01 250 / 0.35);
+}
+.team-vstatus {
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  background: color-mix(in oklch, var(--chart-3) 18%, transparent);
+  color: color-mix(in oklch, var(--chart-3) 50%, var(--foreground));
+  font-size: 11px;
+  font-weight: 700;
+}
+.team-vstatus[data-status="maintenance"] {
+  background: color-mix(in oklch, var(--destructive) 13%, transparent);
+  color: var(--destructive);
+}
+.team-papers {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  background: color-mix(in oklch, var(--chart-3) 18%, transparent);
+  color: color-mix(in oklch, var(--chart-3) 50%, var(--foreground));
+  font-size: 11px;
+  font-weight: 700;
+}
+.team-papers[data-state="expired"] {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+.team-area {
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  background: color-mix(in oklch, var(--team-tint) 80%, transparent);
+  color: color-mix(in oklch, var(--team-ink) 85%, var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.team-foot {
+  background: var(--surface-muted-bg);
+}
+.team-actions {
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .team-card:hover,
+  .team-card:hover .team-badge {
+    transform: none;
+  }
+  .team-state-dot {
+    animation: none !important;
+  }
+}
+
+/* ==================================================================== */
+/* Vehicles (app/(app)/vehicles)                                        */
+/* data-status: available (green) | on_trip (amber) | maintenance (red) */
+/* | inactive (grey) → --veh-tone.                                      */
+/* ==================================================================== */
+
+.veh-tile {
+  --veh-tone: var(--primary);
+  position: relative;
+  overflow: hidden;
+  transition: box-shadow 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
+}
+.veh-tile[data-tone="success"] { --veh-tone: var(--chart-4); }
+.veh-tile[data-tone="warning"] { --veh-tone: var(--chart-3); }
+.veh-tile[data-tone="danger"] { --veh-tone: var(--destructive); }
+.veh-tile[data-tone="muted"] { --veh-tone: var(--border); }
+.veh-tile::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--veh-tone);
+  opacity: 0.85;
+}
+.veh-tile:hover {
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+  border-color: color-mix(in oklch, var(--veh-tone) 35%, var(--border));
+}
+.veh-tile:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.veh-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+.veh-chip {
+  --veh-tone: var(--primary);
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in oklch, var(--foreground) 80%, transparent);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.veh-chip[data-kind="available"] { --veh-tone: var(--chart-4); }
+.veh-chip[data-kind="on_trip"] { --veh-tone: var(--chart-3); }
+.veh-chip[data-kind="maintenance"], .veh-chip[data-kind="papers"] { --veh-tone: var(--destructive); }
+.veh-chip:hover {
+  border-color: color-mix(in oklch, var(--veh-tone) 40%, var(--border));
+  background: color-mix(in oklch, var(--veh-tone) 7%, var(--surface));
+}
+.veh-chip[data-active] {
+  border-color: color-mix(in oklch, var(--veh-tone) 55%, var(--border));
+  background: color-mix(in oklch, var(--veh-tone) 14%, var(--surface));
+  color: var(--foreground);
+}
+.veh-chip:is([data-kind="active"], [data-kind="all"], [data-kind="inactive"])[data-active] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.veh-chip-count {
+  min-width: 1.25rem;
+  padding: 0.0625rem 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.veh-chip:is([data-kind="active"], [data-kind="all"], [data-kind="inactive"])[data-active] .veh-chip-count {
+  background: color-mix(in oklch, var(--background) 22%, transparent);
+}
+.veh-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--primary) 11%, transparent);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Vehicle cards. */
+.veh-card, .veh-status {
+  --veh-tone: var(--chart-4);
+}
+:is(.veh-card, .veh-status)[data-status="on_trip"] { --veh-tone: var(--chart-3); }
+:is(.veh-card, .veh-status)[data-status="maintenance"] { --veh-tone: var(--destructive); }
+:is(.veh-card, .veh-status)[data-status="inactive"] { --veh-tone: color-mix(in oklch, var(--foreground) 35%, var(--background)); }
+.veh-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: inset 0 3px 0 0 var(--veh-tone), var(--shadow-card);
+  animation: team-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 9) * 40ms);
+  transition: box-shadow 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 220ms ease;
+}
+.veh-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in oklch, var(--veh-tone) 40%, var(--border));
+  box-shadow: inset 0 3px 0 0 var(--veh-tone), var(--shadow-card-hover);
+}
+.veh-card[data-status="inactive"] {
+  opacity: 0.65;
+  filter: grayscale(0.7);
+}
+.veh-icon {
+  background: color-mix(in oklch, var(--veh-tone) 14%, transparent);
+  color: color-mix(in oklch, var(--veh-tone) 70%, var(--foreground));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.veh-card:hover .veh-icon {
+  transform: translateX(3px);
+}
+.veh-card[data-status="on_trip"] .veh-icon svg {
+  animation: veh-bump 900ms ease-in-out infinite;
+}
+@keyframes veh-bump {
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+/* Number plate (also the card's main link). */
+.veh-plate {
+  display: inline-flex;
+  align-items: center;
+  border: 1.5px solid color-mix(in oklch, var(--foreground) 70%, transparent);
+  border-radius: 0.4rem;
+  padding: 0.1rem 0.55rem;
+  background: oklch(0.97 0.06 95);
+  color: oklch(0.2 0.01 250);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  box-shadow: inset 0 0 0 1.5px oklch(0.97 0.06 95), inset 0 0 0 2.5px oklch(0.2 0.01 250 / 0.35);
+  transition: box-shadow 150ms ease;
+}
+.veh-plate:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.veh-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: color-mix(in oklch, var(--veh-tone) 13%, transparent);
+  color: color-mix(in oklch, var(--veh-tone) 70%, var(--foreground));
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.veh-status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--veh-tone);
+}
+.veh-status[data-status="on_trip"] .veh-status-dot {
+  animation: ord-pulse 1.8s ease-in-out infinite;
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--veh-tone) 22%, transparent);
+}
+.veh-noteam {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--subtle-foreground);
+  font-weight: 600;
+}
+
+/* Document rows: days-left meter (a full bar = a year or more). */
+.veh-doc {
+  --veh-doc: var(--chart-4);
+}
+.veh-doc[data-state="soon"] { --veh-doc: var(--chart-3); }
+.veh-doc[data-state="expired"] { --veh-doc: var(--destructive); }
+.veh-doc[data-state="none"] { --veh-doc: color-mix(in oklch, var(--foreground) 25%, transparent); }
+.veh-doc :is(svg) {
+  color: var(--veh-doc);
+}
+.veh-doc[data-state="ok"] svg {
+  color: var(--subtle-foreground);
+}
+.veh-doc-when {
+  color: var(--subtle-foreground);
+}
+.veh-doc:is([data-state="soon"], [data-state="expired"]) .veh-doc-when {
+  font-weight: 700;
+  color: color-mix(in oklch, var(--veh-doc) 75%, var(--foreground));
+}
+.veh-doc-meter {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+.veh-doc[data-state="expired"] .veh-doc-meter {
+  background: color-mix(in oklch, var(--destructive) 25%, transparent);
+}
+.veh-doc-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--veh-doc);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+
+.veh-foot {
+  background: var(--surface-muted-bg);
+}
+.veh-actions {
+  background: var(--surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veh-tile:hover,
+  .veh-card:hover,
+  .veh-card:hover .veh-icon {
+    transform: none;
+  }
+  .veh-card[data-status="on_trip"] .veh-icon svg,
+  .veh-status-dot {
+    animation: none !important;
+  }
+}
+
+/* ==================================================================== */
+/* Vehicle loading (app/(app)/transfers)                                */
+/* data-tone: warning (waiting) | success (loaded) | danger (rejected) |*/
+/* muted → --ldg-tone. Team chip and plate reuse .dlv-team/.team-plate. */
+/* ==================================================================== */
+
+.ldg-tile, .ldg-tab, .ldg-row, .ldg-status {
+  --ldg-tone: var(--primary);
+}
+:is(.ldg-tile, .ldg-tab, .ldg-row, .ldg-status)[data-tone="success"] { --ldg-tone: var(--chart-4); }
+:is(.ldg-tile, .ldg-tab, .ldg-row, .ldg-status)[data-tone="warning"] { --ldg-tone: var(--chart-3); }
+:is(.ldg-tile, .ldg-tab, .ldg-row, .ldg-status)[data-tone="danger"] { --ldg-tone: var(--destructive); }
+:is(.ldg-tab, .ldg-row, .ldg-status)[data-tone="muted"] { --ldg-tone: color-mix(in oklch, var(--foreground) 35%, var(--background)); }
+.ldg-tile[data-tone="muted"] { --ldg-tone: var(--border); }
+
+.ldg-tile {
+  position: relative;
+  overflow: hidden;
+  transition: box-shadow 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
+}
+.ldg-tile::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--ldg-tone);
+  opacity: 0.85;
+}
+.ldg-tile-link:hover {
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+  border-color: color-mix(in oklch, var(--ldg-tone) 35%, var(--border));
+}
+.ldg-tile-link:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.ldg-tab {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in oklch, var(--foreground) 75%, transparent);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.ldg-tab:hover {
+  border-color: color-mix(in oklch, var(--ldg-tone) 40%, var(--border));
+  background: color-mix(in oklch, var(--ldg-tone) 7%, var(--surface));
+  color: var(--foreground);
+}
+.ldg-tab[data-active] {
+  border-color: color-mix(in oklch, var(--ldg-tone) 60%, var(--border));
+  background: color-mix(in oklch, var(--ldg-tone) 15%, var(--surface));
+  color: var(--foreground);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--ldg-tone) 12%, transparent);
+}
+.ldg-tab:not([data-tone])[data-active] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow: none;
+}
+.ldg-tab-count {
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+}
+.ldg-tab[data-tone="warning"] .ldg-tab-count {
+  background: var(--chart-3);
+  color: oklch(0.25 0.05 80);
+  font-weight: 700;
+}
+.ldg-tab:not([data-tone])[data-active] .ldg-tab-count {
+  background: color-mix(in oklch, var(--background) 22%, transparent);
+}
+
+.ldg-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--ldg-tone);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--ldg-tone) 22%, transparent);
+}
+:is(.ldg-tab, .ldg-status)[data-tone="warning"] .ldg-dot {
+  animation: ord-pulse 1.8s ease-in-out infinite;
+}
+
+/* Rows: waiting requests stand out with a warm tint. */
+.ldg-row {
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 18ms);
+}
+.ldg-row td:first-child {
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--ldg-tone) 75%, transparent);
+}
+.ldg-row[data-tone="warning"] {
+  background-color: color-mix(in oklch, var(--chart-3) 6%, transparent);
+}
+.ldg-row[data-tone="danger"] {
+  background-color: color-mix(in oklch, var(--destructive) 4%, transparent);
+}
+
+.ldg-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  background: color-mix(in oklch, var(--ldg-tone) 13%, transparent);
+  color: color-mix(in oklch, var(--ldg-tone) 65%, var(--foreground));
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ldg-status[data-tone="muted"] {
+  color: var(--subtle-foreground);
+}
+.ldg-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in oklch, var(--chart-3) 55%, var(--foreground));
+}
+.ldg-wait.is-slow {
+  color: var(--destructive);
+}
+.ldg-wait svg {
+  animation: ldg-tip 2.4s ease-in-out infinite;
+}
+@keyframes ldg-tip {
+  0%, 40% { transform: rotate(0); }
+  50%, 90% { transform: rotate(180deg); }
+  100% { transform: rotate(180deg); }
+}
+
+.ldg-when {
+  --ldg-tone: var(--primary);
+  margin-left: 0.15rem;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  background: color-mix(in oklch, var(--ldg-tone) 13%, transparent);
+  color: color-mix(in oklch, var(--ldg-tone) 80%, var(--foreground));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.ldg-when[data-when="tomorrow"] { --ldg-tone: var(--chart-2); }
+
+/* Goods mix: units for orders (blue) vs extra stock to sell (teal). */
+.ldg-mix {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+}
+.ldg-mix > span {
+  flex-basis: 0;
+  min-width: 4px;
+  transform-origin: left;
+  animation: inv-grow 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+.ldg-mix > [data-kind="orders"] { background: var(--primary); }
+.ldg-mix > [data-kind="extra"] { background: var(--chart-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ldg-tile-link:hover {
+    transform: none;
+  }
+  .ldg-dot,
+  .ldg-wait svg {
+    animation: none !important;
+  }
+}
+
+/* ==================================================================== */
+/* Vehicle returns (app/(app)/returns) — reuses .ldg-* tiles/tabs/rows. */
+/* ==================================================================== */
+
+/* Declared (track) vs counted (overlay) bar. */
+.ret-count {
+  --ret-tone: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+.ret-count[data-match="match"] { --ret-tone: var(--chart-4); }
+.ret-count[data-match="off"] { --ret-tone: var(--destructive); }
+.ret-count[data-match="open"] { --ret-tone: var(--chart-3); }
+.ret-bars {
+  position: relative;
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.ret-bar {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  border-radius: inherit;
+}
+.ret-bar[data-kind="declared"] {
+  right: 0;
+  background: color-mix(in oklch, var(--foreground) 9%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in oklch, var(--foreground) 7%, transparent) 4px 6px);
+}
+.ret-bar[data-kind="counted"] {
+  background: var(--ret-tone);
+  transform-origin: left;
+  animation: inv-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+
+/* "Matched" / "2 · Rs 1,200" next to a checked return's status. */
+.ret-flag {
+  --ret-tone: var(--chart-4);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  background: color-mix(in oklch, var(--ret-tone) 13%, transparent);
+  color: color-mix(in oklch, var(--ret-tone) 70%, var(--foreground));
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ret-flag[data-kind="off"] {
+  --ret-tone: var(--destructive);
+  transition: background-color 150ms ease;
+}
+a.ret-flag:hover {
+  background: color-mix(in oklch, var(--ret-tone) 22%, transparent);
+}
+
+/* ==================================================================== */
+/* Stock discrepancies (app/(app)/returns/discrepancies)                */
+/* ==================================================================== */
+
+.dsc-row {
+  --dsc-tone: var(--destructive);
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 18ms);
+}
+.dsc-row[data-kind="surplus"] { --dsc-tone: var(--primary); }
+.dsc-row[data-kind="resolved"] { --dsc-tone: var(--chart-4); }
+.dsc-row td:first-child {
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--dsc-tone) 75%, transparent);
+}
+.dsc-row[data-kind="short"] {
+  background-color: color-mix(in oklch, var(--destructive) 4%, transparent);
+}
+
+.dsc-qty {
+  --dsc-tone: var(--destructive);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dsc-tone);
+}
+.dsc-qty[data-kind="surplus"] {
+  --dsc-tone: color-mix(in oklch, var(--chart-4) 70%, var(--foreground));
+}
+
+.dsc-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-top: 0.15rem;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: color-mix(in oklch, var(--chart-3) 55%, var(--foreground));
+}
+.dsc-age.is-stale {
+  color: var(--destructive);
+}
+
+/* Resolution pill, one colour per outcome. */
+.dsc-res, .dsc-split > span, .dsc-legend {
+  --dsc-res: var(--chart-4);
+}
+.dsc-res[data-res="write_off"],
+:is(.dsc-split > span, .dsc-legend)[data-kind="write_off"] { --dsc-res: color-mix(in oklch, var(--foreground) 45%, var(--background)); }
+.dsc-res[data-res="charge_employee"],
+:is(.dsc-split > span, .dsc-legend)[data-kind="charge_employee"] { --dsc-res: oklch(0.6 0.17 295); }
+.dsc-res[data-res="found_later"],
+:is(.dsc-split > span, .dsc-legend)[data-kind="found_later"] { --dsc-res: var(--chart-4); }
+.dsc-res[data-res="accepted"] { --dsc-res: var(--primary); }
+.dsc-res {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  background: color-mix(in oklch, var(--dsc-res) 14%, transparent);
+  color: color-mix(in oklch, var(--dsc-res) 70%, var(--foreground));
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* How missing stock was settled: one stacked bar. */
+.dsc-split {
+  display: flex;
+  gap: 3px;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.dsc-split > span {
+  flex-basis: 0;
+  min-width: 6px;
+  background: var(--dsc-res);
+}
+.dsc-legend-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 3px;
+  background: var(--dsc-res);
+}
+
+/* ==================================================================== */
+/* Field POS (app/(app)/pos)                                            */
+/* ==================================================================== */
+
+/* Till header in the team's colour. */
+.pos-head {
+  --team-tint: oklch(0.95 0.035 var(--team-hue, 245));
+  --team-ink: oklch(0.52 0.14 var(--team-hue, 245));
+  background: linear-gradient(120deg, color-mix(in oklch, var(--team-tint) 80%, var(--surface)), var(--surface) 55%);
+}
+.dark .pos-head {
+  --team-tint: oklch(0.29 0.05 var(--team-hue, 245));
+  --team-ink: oklch(0.8 0.12 var(--team-hue, 245));
+}
+.pos-head-badge {
+  background: var(--team-ink);
+  color: var(--surface);
+  box-shadow: 0 6px 14px -6px color-mix(in oklch, var(--team-ink) 70%, transparent);
+}
+.pos-stat {
+  border: 1px solid color-mix(in oklch, var(--border) 80%, transparent);
+  background: color-mix(in oklch, var(--surface) 75%, transparent);
+}
+
+.pos-search:focus {
+  border-color: color-mix(in oklch, var(--primary) 55%, var(--border));
+  box-shadow: 0 0 0 4px color-mix(in oklch, var(--primary) 14%, transparent);
+}
+
+/* Product tiles. */
+.pos-tile {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.pos-tile:hover {
+  border-color: color-mix(in oklch, var(--primary) 35%, var(--border));
+  box-shadow: var(--shadow-card-hover);
+}
+.pos-tile:active {
+  transform: scale(0.97);
+}
+.pos-tile:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 40%, transparent);
+  outline-offset: 2px;
+}
+.pos-tile[data-in-cart] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary), 0 8px 20px -10px color-mix(in oklch, var(--primary) 60%, transparent);
+  background: color-mix(in oklch, var(--primary) 4%, var(--surface));
+}
+.pos-tile-media img {
+  transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pos-tile:hover .pos-tile-media img {
+  transform: scale(1.05);
+}
+.pos-tile-add {
+  position: absolute;
+  right: 0.4rem;
+  bottom: 0.4rem;
+  display: flex;
+  width: 1.9rem;
+  height: 1.9rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 4px 10px -3px color-mix(in oklch, var(--primary) 70%, transparent);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 150ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pos-tile:hover .pos-tile-add,
+.pos-tile:focus-visible .pos-tile-add {
+  opacity: 1;
+  transform: scale(1);
+}
+@media (hover: none) {
+  .pos-tile-add {
+    opacity: 0.9;
+    transform: scale(0.85);
+  }
+}
+.pos-tile-low {
+  position: absolute;
+  left: 0.4rem;
+  bottom: 0.4rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.45rem;
+  background: color-mix(in oklch, var(--chart-3) 92%, transparent);
+  color: oklch(0.25 0.05 80);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.pos-tile-qty {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: 0 2px 6px -1px color-mix(in oklch, var(--primary) 60%, transparent);
+  animation: pos-pop 260ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes pos-pop {
+  from {
+    transform: scale(0.5);
+  }
+}
+
+/* Cart. */
+.pos-customer {
+  border: 1px dashed color-mix(in oklch, var(--foreground) 22%, transparent);
+  background: var(--surface-muted-bg);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.pos-customer:hover {
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  background: var(--accent);
+}
+.pos-customer[data-picked] {
+  border-style: solid;
+  border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
+  background: color-mix(in oklch, var(--primary) 6%, var(--surface));
+}
+.pos-customer-icon {
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.pos-customer[data-picked] .pos-customer-icon {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.pos-empty {
+  border: 1px dashed color-mix(in oklch, var(--foreground) 18%, transparent);
+  background: var(--surface-muted-bg);
+}
+.pos-empty-icon {
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.pos-line {
+  border: 1px solid var(--border);
+  background: var(--surface-muted-bg);
+  animation: fade-in-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pos-line[data-problem] {
+  border-color: color-mix(in oklch, var(--destructive) 55%, var(--border));
+  background: color-mix(in oklch, var(--destructive) 5%, var(--surface-muted-bg));
+}
+.pos-stepper {
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+.pos-stepper:focus-within {
+  border-color: color-mix(in oklch, var(--primary) 50%, var(--border));
+}
+
+/* Totals as a receipt: dashed rule above the total. */
+.pos-totals {
+  background: var(--surface-muted-bg);
+  border: 1px solid var(--border);
+}
+.pos-total-row {
+  border-top: 1.5px dashed color-mix(in oklch, var(--foreground) 22%, transparent);
+  margin-top: 0.25rem;
+}
+.pos-total {
+  animation: pos-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.pos-charge:not(:disabled) {
+  box-shadow: 0 10px 22px -10px color-mix(in oklch, var(--primary) 80%, transparent);
+}
+
+/* Phone cart bar. */
+.pos-cartbar {
+  box-shadow: 0 10px 24px -10px color-mix(in oklch, var(--primary) 80%, transparent);
+}
+.pos-cartbar:active {
+  transform: scale(0.98);
+}
+.pos-cartbar-count {
+  position: absolute;
+  top: -0.55rem;
+  right: -0.65rem;
+  display: flex;
+  min-width: 1.15rem;
+  height: 1.15rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding-inline: 0.2rem;
+  background: var(--primary-foreground);
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: 800;
+  animation: pos-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Checkout. */
+.pos-method {
+  border-color: var(--border);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+.pos-method:not(:disabled):hover {
+  background: var(--accent);
+}
+.pos-method[data-active] {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 10%, var(--surface));
+  color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 15%, transparent);
+}
+.pos-quick {
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding-inline: 0.75rem;
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.pos-quick:hover {
+  border-color: color-mix(in oklch, var(--primary) 40%, var(--border));
+  background: var(--accent);
+}
+.pos-quick[data-active] {
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 12%, var(--surface));
+  color: var(--primary);
+}
+.pos-change {
+  border: 1px solid color-mix(in oklch, var(--chart-4) 40%, transparent);
+  background: color-mix(in oklch, var(--chart-4) 12%, transparent);
+  color: color-mix(in oklch, var(--chart-4) 55%, var(--foreground));
+}
+.pos-change > span:last-child {
+  animation: pos-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pos-tile:active,
+  .pos-cartbar:active,
+  .pos-tile:hover .pos-tile-media img {
+    transform: none;
+  }
+  .pos-tile-qty,
+  .pos-total,
+  .pos-cartbar-count,
+  .pos-change > span:last-child {
+    animation: none;
+  }
+}
+
+/* ==================================================================== */
+/* Sales (app/(app)/sales) — status chips reuse .ldg-tab / .ldg-status. */
+/* Payment colours: cash green · card blue · on account violet.         */
+/* ==================================================================== */
+
+.sal-tile {
+  --sal-tone: var(--primary);
+  position: relative;
+  overflow: hidden;
+}
+.sal-tile[data-tone="success"] { --sal-tone: var(--chart-4); }
+.sal-tile[data-tone="warning"] { --sal-tone: var(--chart-3); }
+.sal-tile[data-tone="danger"] { --sal-tone: var(--destructive); }
+.sal-tile[data-tone="muted"] { --sal-tone: var(--border); }
+.sal-tile::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--sal-tone);
+  opacity: 0.85;
+}
+
+/* Timeline: one column per hour/day, bars grow up from the baseline. */
+.sal-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  height: 11rem;
+  padding-top: 0.25rem;
+}
+.sal-col {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-rows: 1fr auto;
+  gap: 0.35rem;
+}
+.sal-bar {
+  position: relative;
+  align-self: end;
+  height: max(var(--h), 2px);
+  border-radius: 4px 4px 2px 2px;
+  background: color-mix(in oklch, var(--primary) 55%, transparent);
+  transform-origin: bottom;
+  animation: sal-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 31) * 14ms);
+  transition: background-color 150ms ease;
+}
+.sal-bar[data-best] {
+  background: var(--primary);
+}
+.sal-col:hover .sal-bar {
+  background: color-mix(in oklch, var(--primary) 85%, var(--foreground));
+}
+@keyframes sal-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+.sal-tick {
+  overflow: visible;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--subtle-foreground);
+}
+/* A soft grid line behind the bars. */
+.sal-chart {
+  background-image: linear-gradient(to top, transparent calc(50% - 0.5px), color-mix(in oklch, var(--foreground) 7%, transparent) 50%, transparent calc(50% + 0.5px));
+  background-size: 100% calc(100% - 1.1rem);
+  background-repeat: no-repeat;
+}
+
+/* Payment pill + split bar. */
+.sal-pay {
+  --sal-pay: var(--chart-4);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.125rem 0.55rem;
+  background: color-mix(in oklch, var(--sal-pay) 13%, transparent);
+  color: color-mix(in oklch, var(--sal-pay) 70%, var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+:is(.sal-pay, .sal-split > span)[data-method="card"] { --sal-pay: var(--primary); }
+:is(.sal-pay, .sal-split > span)[data-method="credit"] { --sal-pay: oklch(0.6 0.17 295); }
+.sal-split {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.sal-split > span {
+  --sal-pay: var(--chart-4);
+  flex-basis: 0;
+  min-width: 5px;
+  background: var(--sal-pay);
+}
+
+/* Top sellers. */
+.sal-rank {
+  display: inline-flex;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--subtle-foreground);
+}
+li:first-child > span > span > .sal-rank {
+  background: var(--chart-3);
+  color: oklch(0.25 0.05 80);
+}
+.sal-seller-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+.sal-seller-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transform-origin: left;
+  animation: inv-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+
+.sal-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+.sal-preset {
+  display: inline-flex;
+  align-items: center;
+  height: 1.75rem;
+  padding-inline: 0.65rem;
+  border: 1px dashed color-mix(in oklch, var(--foreground) 22%, transparent);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--subtle-foreground);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.sal-preset:hover {
+  border-style: solid;
+  border-color: color-mix(in oklch, var(--primary) 45%, var(--border));
+  color: var(--foreground);
+}
+.sal-preset[data-active] {
+  border-style: solid;
+  border-color: var(--primary);
+  background: color-mix(in oklch, var(--primary) 13%, transparent);
+  color: var(--foreground);
+}
+.sal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--primary) 11%, transparent);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Rows: voided sales fade and strike through their amount. */
+.sal-row {
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 18ms);
+}
+.sal-row td:first-child {
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--chart-4) 70%, transparent);
+}
+.sal-row[data-voided] td:first-child {
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--destructive) 70%, transparent);
+}
+.sal-row[data-voided] {
+  background-color: color-mix(in oklch, var(--destructive) 3%, transparent);
+}
+.sal-row[data-voided] .sal-amount {
+  color: var(--subtle-foreground);
+  text-decoration: line-through;
+}
+.sal-off {
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  background: color-mix(in oklch, var(--chart-3) 18%, transparent);
+  color: color-mix(in oklch, var(--chart-3) 45%, var(--foreground));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
 /* Sign-in page canvas: soft brand glow + map-dot texture. */
 .login-canvas {
   background-color: var(--canvas);

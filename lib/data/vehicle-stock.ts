@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gt, inArray, lt, lte, or, sql, type SQL } fr
 import type { CurrentUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
+import { col } from "@/lib/db/sql";
 import { getMyTeam, isTeamScoped, myTeamIdSql } from "./delivery";
 
 export const STOCK_DOC_PAGE_SIZE = 25;
@@ -62,8 +63,12 @@ export async function listTransfers(f: { status?: string; page: number }, user: 
         decidedByName: st.decidedByName,
         teamName: t.name,
         registrationNo: v.registrationNo,
+        decidedAt: st.decidedAt,
         products: sql<number>`(select count(*) from ${sti} where ${sti.transferId} = ${st.id})`.mapWith(Number),
         orders: sql<number>`(select count(*) from ${std} where ${std.transferId} = ${st.id})`.mapWith(Number),
+        /** Units for the orders vs extra stock (approved extra once decided, else requested). */
+        orderQty: sql<number>`(select coalesce(sum(${sti.orderQuantity}), 0) from ${sti} where ${sti.transferId} = ${st.id})`.mapWith(Number),
+        extraQty: sql<number>`(select coalesce(sum(coalesce(${sti.approvedExtra}, ${sti.requestedExtra})), 0) from ${sti} where ${sti.transferId} = ${st.id})`.mapWith(Number),
       })
       .from(st)
       .innerJoin(t, eq(t.id, st.teamId))
@@ -75,6 +80,28 @@ export async function listTransfers(f: { status?: string; page: number }, user: 
     db.select({ total: count() }).from(st).where(condition),
   ]);
   return { rows, total };
+}
+
+/**
+ * Loading-page summary (respecting the user's scope). `today` is the Colombo day (YYYY-MM-DD).
+ * Approval time is averaged over loadings decided in the last 30 days.
+ */
+export async function transferSummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const recent = sql`${st.decidedAt} >= now() - interval '30 days'`;
+  const [row] = await db
+    .select({
+      pending: sql<number>`count(*) filter (where ${st.status} = 'pending')`.mapWith(Number),
+      oldestPendingAt: sql<Date | null>`min(${st.createdAt}) filter (where ${st.status} = 'pending')`.mapWith((x) => (x ? new Date(x) : null)),
+      loadedToday: sql<number>`count(*) filter (where ${st.status} = 'posted' and ${st.loadDate} = ${today})`.mapWith(Number),
+      forToday: sql<number>`count(*) filter (where ${st.loadDate} = ${today} and ${st.status} in ('pending','posted'))`.mapWith(Number),
+      avgApprovalMinutes: sql<number | null>`avg(extract(epoch from (${st.decidedAt} - ${st.createdAt})) / 60) filter (where ${st.status} = 'posted' and ${recent})`.mapWith((x) => (x == null ? null : Number(x))),
+      rejected30: sql<number>`count(*) filter (where ${st.status} = 'rejected' and ${recent})`.mapWith(Number),
+      decided30: sql<number>`count(*) filter (where ${st.status} in ('posted','rejected') and ${recent})`.mapWith(Number),
+    })
+    .from(st)
+    .where(teamScope(user, st.teamId));
+  return row;
 }
 
 export async function transferStatusCounts(user: CurrentUser) {
@@ -261,8 +288,16 @@ export async function listReturns(f: { status?: string; page: number }, user: Cu
         checkedByName: vr.checkedByName,
         teamName: t.name,
         registrationNo: v.registrationNo,
+        checkedAt: vr.checkedAt,
         products: sql<number>`(select count(*) from ${vri} where ${vri.returnId} = ${vr.id})`.mapWith(Number),
         discrepancies: sql<number>`(select count(*) from ${sd} where ${sd.returnId} = ${vr.id})`.mapWith(Number),
+        /** Units the team said it brought back (sellable + damaged). */
+        declaredQty: sql<number>`(select coalesce(sum(${vri.declaredQuantity} + ${vri.declaredDamaged}), 0) from ${vri} where ${vri.returnId} = ${vr.id})`.mapWith(Number),
+        /** Units Inventory counted (null until checked). */
+        countedQty: sql<number | null>`(select sum(coalesce(${vri.countedQuantity}, 0) + coalesce(${vri.countedDamaged}, 0)) from ${vri} where ${vri.returnId} = ${vr.id} and ${vri.countedQuantity} is not null)`.mapWith((x) => (x == null ? null : Number(x))),
+        damagedQty: sql<number>`(select coalesce(sum(coalesce(${vri.countedDamaged}, ${vri.declaredDamaged})), 0) from ${vri} where ${vri.returnId} = ${vr.id})`.mapWith(Number),
+        /** Net value of differences found (negative = missing). */
+        discrepancyValue: sql<number>`(select coalesce(sum(${sd.value}), 0) from ${sd} where ${sd.returnId} = ${vr.id})`.mapWith(Number),
       })
       .from(vr)
       .innerJoin(t, eq(t.id, vr.teamId))
@@ -274,6 +309,60 @@ export async function listReturns(f: { status?: string; page: number }, user: Cu
     db.select({ total: count() }).from(vr).where(condition),
   ]);
   return { rows, total };
+}
+
+/**
+ * Returns-page summary (respecting the user's scope). `today` is the Colombo day (YYYY-MM-DD).
+ * Accuracy = share of returns checked in the last 30 days that had no discrepancy.
+ */
+export async function returnSummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const recent = sql`${vr.checkedAt} >= now() - interval '30 days'`;
+  const clean = sql`not exists (select 1 from ${sd} where ${col(sd.returnId)} = ${col(vr.id)})`;
+  const scope = teamScope(user, vr.teamId);
+  const [[row], [disc]] = await Promise.all([
+    db
+      .select({
+        pending: sql<number>`count(*) filter (where ${vr.status} = 'pending')`.mapWith(Number),
+        oldestPendingAt: sql<Date | null>`min(${vr.createdAt}) filter (where ${vr.status} = 'pending')`.mapWith((x) => (x ? new Date(x) : null)),
+        checkedToday: sql<number>`count(*) filter (where ${vr.status} = 'posted' and ${vr.returnDate} = ${today})`.mapWith(Number),
+        checked30: sql<number>`count(*) filter (where ${vr.status} = 'posted' and ${recent})`.mapWith(Number),
+        clean30: sql<number>`count(*) filter (where ${vr.status} = 'posted' and ${recent} and ${clean})`.mapWith(Number),
+      })
+      .from(vr)
+      .where(scope),
+    db
+      .select({
+        open: sql<number>`count(*) filter (where ${sd.resolvedAt} is null)`.mapWith(Number),
+        openShortValue: sql<number>`coalesce(-sum(${sd.value}) filter (where ${sd.resolvedAt} is null and ${sd.quantity} < 0), 0)`.mapWith(Number),
+      })
+      .from(sd)
+      .where(teamScope(user, sd.teamId)),
+  ]);
+  return { ...row, openDiscrepancies: disc.open, openShortValue: disc.openShortValue };
+}
+
+/** Discrepancies-page summary: open shortages / surpluses, oldest open, and last 30 days' outcomes. */
+export async function discrepancySummary(user: CurrentUser) {
+  const db = await getDb();
+  const open = sql`${sd.resolvedAt} is null`;
+  const recent = sql`${sd.resolvedAt} >= now() - interval '30 days'`;
+  const [row] = await db
+    .select({
+      openShort: sql<number>`count(*) filter (where ${open} and ${sd.quantity} < 0)`.mapWith(Number),
+      openShortValue: sql<number>`coalesce(-sum(${sd.value}) filter (where ${open} and ${sd.quantity} < 0), 0)`.mapWith(Number),
+      openSurplus: sql<number>`count(*) filter (where ${open} and ${sd.quantity} > 0)`.mapWith(Number),
+      openSurplusValue: sql<number>`coalesce(sum(${sd.value}) filter (where ${open} and ${sd.quantity} > 0), 0)`.mapWith(Number),
+      oldestOpenAt: sql<Date | null>`min(${sd.createdAt}) filter (where ${open})`.mapWith((x) => (x ? new Date(x) : null)),
+      resolved30: sql<number>`count(*) filter (where ${recent})`.mapWith(Number),
+      writtenOff30: sql<number>`coalesce(-sum(${sd.value}) filter (where ${recent} and ${sd.resolution} = 'write_off'), 0)`.mapWith(Number),
+      charged30: sql<number>`coalesce(-sum(${sd.value}) filter (where ${recent} and ${sd.resolution} = 'charge_employee'), 0)`.mapWith(Number),
+      found30: sql<number>`coalesce(-sum(${sd.value}) filter (where ${recent} and ${sd.resolution} = 'found_later'), 0)`.mapWith(Number),
+      resolvedTotal: sql<number>`count(*) filter (where ${sd.resolvedAt} is not null)`.mapWith(Number),
+    })
+    .from(sd)
+    .where(teamScope(user, sd.teamId));
+  return row;
 }
 
 export async function returnStatusCounts(user: CurrentUser) {

@@ -134,6 +134,47 @@ export async function listSales(f: SaleFilters, user: CurrentUser) {
 
 export type SaleRow = Awaited<ReturnType<typeof listSales>>["rows"][number];
 
+/**
+ * Sales-page dashboard for the filtered period (same filters and scope as listSales):
+ * payment split, cost (for profit), a timeline (by hour for one day, else by day) and top sellers.
+ * Only completed sales count.
+ */
+export async function salesBreakdown(f: Omit<SaleFilters, "page" | "pageSize">, user: CurrentUser) {
+  const db = await getDb();
+  const done = and(saleWhere({ ...f, status: "completed", page: 1 }, user));
+  const oneDay = !!f.from && f.from === f.to;
+  const bucket = oneDay ? sql<number>`extract(hour from ${s.createdAt} at time zone 'Asia/Colombo')::int` : sql<string>`to_char(${colomboDay(s.createdAt)}, 'YYYY-MM-DD')`;
+  const [[totals], timeline, sellers] = await Promise.all([
+    db
+      .select({
+        cash: sql<number>`coalesce(sum(${s.total}) filter (where ${s.paymentMethod} = 'cash'), 0)`.mapWith(Number),
+        card: sql<number>`coalesce(sum(${s.total}) filter (where ${s.paymentMethod} = 'card'), 0)`.mapWith(Number),
+        credit: sql<number>`coalesce(sum(${s.total}) filter (where ${s.paymentMethod} = 'credit'), 0)`.mapWith(Number),
+        cost: sql<number>`coalesce(sum(${s.costTotal}), 0)`.mapWith(Number),
+        /** Off the list price (same basis as discountPercent): total × pct ÷ (100 − pct). */
+        discounts: sql<number>`coalesce(sum(case when ${s.discountPercent} > 0 and ${s.discountPercent} < 100 then ${s.total} * ${s.discountPercent} / (100 - ${s.discountPercent}) else 0 end), 0)`.mapWith((x) => Math.round(Number(x) * 100) / 100),
+        customers: sql<number>`count(distinct ${s.customerId})`.mapWith(Number),
+        walkIns: sql<number>`count(*) filter (where ${s.customerId} is null)`.mapWith(Number),
+      })
+      .from(s)
+      .where(done),
+    db
+      .select({ bucket, count: count(), value: sql<number>`coalesce(sum(${s.total}), 0)`.mapWith(Number) })
+      .from(s)
+      .where(done)
+      .groupBy(bucket)
+      .orderBy(bucket),
+    db
+      .select({ sellerName: s.sellerName, count: count(), value: sql<number>`coalesce(sum(${s.total}), 0)`.mapWith(Number) })
+      .from(s)
+      .where(done)
+      .groupBy(s.sellerName)
+      .orderBy(desc(sql`coalesce(sum(${s.total}), 0)`))
+      .limit(5),
+  ]);
+  return { ...totals, oneDay, timeline: timeline.map((r) => ({ bucket: String(r.bucket), count: r.count, value: r.value })), sellers };
+}
+
 export async function getSale(id: string, user: CurrentUser) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();

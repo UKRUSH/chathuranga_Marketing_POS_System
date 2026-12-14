@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Banknote, Camera, CreditCard, LoaderCircle, Minus, Plus, Search, ShieldCheck, ShoppingCart, Store, Trash2, UserRound, X } from "lucide-react";
+import { Banknote, Camera, CreditCard, LoaderCircle, Minus, PackageCheck, Plus, Search, ShieldCheck, ShoppingCart, Store, Trash2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import { BarcodeScannerDialog } from "@/components/barcode-scanner";
 import { ProductImage } from "@/components/product-image";
@@ -17,7 +17,6 @@ import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { lineFloor, lineGross, round2, saleTotals } from "@/lib/pos-pricing";
 import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
-import { cn } from "@/lib/utils";
 import { searchCustomers } from "../customers/actions";
 import { loadCustomerAccount } from "../payments/actions";
 import { completeSale } from "./actions";
@@ -38,6 +37,9 @@ type CartLine = { productId: string; qty: string; price: string; discount: strin
 type Saved = { lines: CartLine[]; customer: CustomerPick | null; walkInName: string; saleDiscount: string };
 
 const storageKey = (vehicleId: string) => `cms-pos-cart:${vehicleId}`;
+
+/** At or below this many free units a product tile says "Only N left". */
+const LOW_STOCK = 5;
 
 const WIDE = "(min-width: 1024px)";
 /** True on tablets/desktops (cart beside the products), false on phones (cart in a sheet). */
@@ -107,6 +109,19 @@ export function PosTerminal({
       /* storage unavailable */
     }
   }, [restored, lines, customer, walkInName, saleDiscount, vehicleId]);
+
+  // "/" jumps to the product search, like most web apps.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   function add(product: TillProduct) {
     setLines((prev) => {
@@ -189,9 +204,10 @@ export function PosTerminal({
       <button
         type="button"
         onClick={() => setCustomerOpen(true)}
-        className="surface-muted flex items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm hover:bg-accent/60"
+        className="pos-customer flex items-center gap-3 rounded-lg px-3.5 py-3 text-left text-sm"
+        data-picked={customer ? "" : undefined}
       >
-        <span className="flex size-9 items-center justify-center rounded-full bg-primary/12 text-primary">{customer ? <Store className="size-4" /> : <UserRound className="size-4" />}</span>
+        <span className="pos-customer-icon flex size-9 shrink-0 items-center justify-center rounded-full">{customer ? <Store className="size-4" /> : <UserRound className="size-4" />}</span>
         <span className="grid min-w-0 flex-1 leading-tight">
           <span className="truncate font-semibold">{customer ? (customer.businessName ?? customer.name) : walkInName || "Walk-in customer"}</span>
           <span className="truncate text-xs text-subtle">{customer ? `${customer.code} · ${formatPhone(customer.phone)}` : "Tap to choose a customer"}</span>
@@ -219,26 +235,35 @@ export function PosTerminal({
       </button>
 
       {rows.length === 0 ? (
-        <div className="surface-muted flex flex-col items-center gap-2 rounded-lg px-6 py-10 text-center text-sm text-subtle">
-          <ShoppingCart className="size-7 text-primary" aria-hidden />
+        <div className="pos-empty flex flex-col items-center gap-2 rounded-lg px-6 py-10 text-center text-sm text-subtle">
+          <span className="pos-empty-icon flex size-12 items-center justify-center rounded-full" aria-hidden>
+            <ShoppingCart className="size-6" />
+          </span>
+          <span className="font-semibold text-foreground">The cart is empty</span>
           Tap a product, scan a barcode, or type a code and press Enter.
         </div>
       ) : (
         <ul className="grid gap-2">
           {rows.map((r) => (
-            <li key={r.product.id} className={cn("surface-muted grid gap-2 rounded-lg p-3", r.problem && "ring-1 ring-destructive/50")}>
+            <li key={r.product.id} className="pos-line grid gap-2 rounded-lg p-3" data-problem={r.problem ? "" : undefined}>
               <div className="flex items-start justify-between gap-2">
-                <div className="grid min-w-0 leading-tight">
+                <ProductImage fileId={r.product.coverFileId} alt="" className="size-10 shrink-0 rounded-md ring-1 ring-border" sizes="40px" />
+                <div className="grid min-w-0 flex-1 leading-tight">
                   <span className="truncate text-sm font-semibold">{r.product.name}</span>
                   <span className="text-xs text-subtle">
                     {formatMoney(r.product.sellingPrice)} · {formatQty(r.product.free, r.product.unit)} on vehicle
                   </span>
                 </div>
-                <span className="text-sm font-bold whitespace-nowrap tabular-nums">{formatMoney(round2(lineGross(r.priced) - r.priced.discount))}</span>
+                <span className="grid justify-items-end gap-0.5">
+                  <span className="text-sm font-bold whitespace-nowrap tabular-nums">{formatMoney(round2(lineGross(r.priced) - r.priced.discount))}</span>
+                  <Button variant="ghost" size="icon-sm" className="-mr-1.5 size-7" onClick={() => setLines((prev) => prev.filter((l) => l.productId !== r.product.id))} aria-label={`Remove ${r.product.name}`} title="Remove">
+                    <Trash2 className="text-destructive" />
+                  </Button>
+                </span>
               </div>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="flex items-center gap-1">
-                  <Button variant="outline" size="icon-sm" className="size-9" onClick={() => step(r, -1)} aria-label={`One less ${r.product.name}`}>
+              <div className="flex flex-wrap items-end gap-1.5">
+                <div className="pos-stepper flex items-center">
+                  <Button variant="ghost" size="icon-sm" className="size-9" onClick={() => step(r, -1)} aria-label={`One less ${r.product.name}`}>
                     <Minus />
                   </Button>
                   <Input
@@ -246,32 +271,29 @@ export function PosTerminal({
                     value={r.line.qty}
                     onChange={(e) => update(r.product.id, { qty: e.target.value })}
                     inputMode={allowsFraction(r.product.unit) ? "decimal" : "numeric"}
-                    className="h-9 w-16 text-center font-bold tabular-nums"
+                    className="h-9 w-14 border-0 bg-transparent text-center font-bold tabular-nums shadow-none"
                   />
-                  <Button variant="outline" size="icon-sm" className="size-9" onClick={() => step(r, 1)} aria-label={`One more ${r.product.name}`}>
+                  <Button variant="ghost" size="icon-sm" className="size-9" onClick={() => step(r, 1)} aria-label={`One more ${r.product.name}`}>
                     <Plus />
                   </Button>
                 </div>
                 <label className="grid gap-0.5">
                   <span className="text-[10.5px] font-semibold text-subtle">Price</span>
-                  <Input aria-label={`Price ${r.product.name}`} value={r.line.price} onChange={(e) => update(r.product.id, { price: e.target.value })} inputMode="decimal" className="h-9 w-24 text-right tabular-nums" />
+                  <Input aria-label={`Price ${r.product.name}`} value={r.line.price} onChange={(e) => update(r.product.id, { price: e.target.value })} inputMode="decimal" className="h-9 w-[5.25rem] px-2 text-right tabular-nums" />
                 </label>
                 <label className="grid gap-0.5">
                   <span className="text-[10.5px] font-semibold text-subtle">Discount</span>
-                  <Input aria-label={`Discount ${r.product.name}`} value={r.line.discount} onChange={(e) => update(r.product.id, { discount: e.target.value })} inputMode="decimal" placeholder="0" className="h-9 w-20 text-right tabular-nums" />
+                  <Input aria-label={`Discount ${r.product.name}`} value={r.line.discount} onChange={(e) => update(r.product.id, { discount: e.target.value })} inputMode="decimal" placeholder="0" className="h-9 w-16 px-2 text-right tabular-nums" />
                 </label>
-                <Button variant="ghost" size="icon-sm" className="ml-auto size-9" onClick={() => setLines((prev) => prev.filter((l) => l.productId !== r.product.id))} aria-label={`Remove ${r.product.name}`}>
-                  <Trash2 className="text-destructive" />
-                </Button>
               </div>
-              {r.problem && <p className="text-xs font-medium text-destructive">{r.problem}</p>}
+              {r.problem && <p className="pos-problem text-xs font-medium text-destructive">{r.problem}</p>}
             </li>
           ))}
         </ul>
       )}
 
       {rows.length > 0 && (
-        <dl className="grid gap-1.5 text-sm">
+        <dl className="pos-totals grid gap-1.5 rounded-lg p-3 text-sm">
           <div className="flex justify-between">
             <dt className="text-subtle">Subtotal</dt>
             <dd className="tabular-nums">{formatMoney(totals.subtotal)}</dd>
@@ -291,7 +313,7 @@ export function PosTerminal({
             </dd>
           </div>
           {tooMuchDiscount && <p className="text-xs font-medium text-destructive">Too much discount — the lowest this sale can go is {formatMoney(totals.floorTotal)}.</p>}
-          <div className="flex items-baseline justify-between pt-1">
+          <div className="pos-total-row flex items-baseline justify-between pt-2">
             <dt className="font-semibold">
               Total
               {totals.discountPercent > 0 && (
@@ -300,7 +322,9 @@ export function PosTerminal({
                 </Badge>
               )}
             </dt>
-            <dd className="text-2xl font-extrabold tabular-nums">{formatMoney(totals.total)}</dd>
+            <dd key={totals.total} className="pos-total text-2xl font-extrabold tabular-nums">
+              {formatMoney(totals.total)}
+            </dd>
           </div>
         </dl>
       )}
@@ -309,7 +333,7 @@ export function PosTerminal({
         <Button variant="ghost" onClick={clear} disabled={!lines.length && !customer}>
           Clear
         </Button>
-        <Button size="lg" onClick={() => setCheckoutOpen(true)} disabled={blocked}>
+        <Button size="lg" className="pos-charge" onClick={() => setCheckoutOpen(true)} disabled={blocked}>
           <Banknote /> Charge {lines.length ? formatMoney(totals.total) : ""}
         </Button>
       </div>
@@ -334,13 +358,27 @@ export function PosTerminal({
               placeholder="Search, or scan with a barcode reader"
               aria-label="Find product"
               autoComplete="off"
-              className="h-12 pl-11 text-base"
+              className="pos-search h-12 pr-12 pl-11 text-base"
             />
+            {!query && (
+              <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-md border border-border bg-canvas px-1.5 py-0.5 font-sans text-[11px] font-semibold text-subtle sm:block" aria-hidden>
+                /
+              </kbd>
+            )}
           </div>
           <Button variant="secondary" className="h-12 px-4" onClick={() => setScanOpen(true)} aria-label="Scan with the camera">
             <Camera /> <span className="hidden sm:inline">Scan</span>
           </Button>
         </div>
+        {products.length > 0 && (
+          <p className="flex items-center justify-between gap-2 px-0.5 text-xs text-subtle">
+            <span>
+              {query.trim() ? `${filtered.length} of ${products.length} products` : `${products.length} products on the vehicle`}
+              {lines.length > 0 && ` · ${lines.length} in the cart`}
+            </span>
+            <span className="hidden sm:inline">Tap to add · Enter adds a scanned code</span>
+          </p>
+        )}
         {products.length === 0 ? (
           <Alert variant="info" title="Nothing to sell on this vehicle">
             Free stock appears here after Inventory approves a loading with extra stock.
@@ -354,19 +392,30 @@ export function PosTerminal({
                   <button
                     type="button"
                     onClick={() => add(p)}
-                    className={cn(
-                      "surface relative grid h-full w-full content-start gap-2 overflow-hidden rounded-xl p-2.5 text-left transition-shadow hover:shadow-[var(--shadow-card)] focus-visible:ring-3 focus-visible:ring-ring/35 focus-visible:outline-none",
-                      inCart && "ring-2 ring-primary",
-                    )}
+                    className="pos-tile relative grid h-full w-full content-start gap-2 overflow-hidden rounded-xl p-2.5 text-left"
+                    data-in-cart={inCart ? "" : undefined}
                     aria-label={`Add ${p.name}`}
                   >
-                    <ProductImage fileId={p.coverFileId} alt="" className="aspect-[4/3] w-full rounded-lg" sizes="200px" />
+                    <span className="pos-tile-media relative block overflow-hidden rounded-lg">
+                      <ProductImage fileId={p.coverFileId} alt="" className="aspect-[4/3] w-full" sizes="200px" />
+                      <span className="pos-tile-add" aria-hidden>
+                        <Plus className="size-4" />
+                      </span>
+                      {p.free <= LOW_STOCK && <span className="pos-tile-low">Only {formatQty(p.free, p.unit)} left</span>}
+                    </span>
                     <span className="line-clamp-2 text-[13px] leading-snug font-semibold">{p.name}</span>
                     <span className="flex items-baseline justify-between gap-1">
                       <span className="text-sm font-extrabold tabular-nums">{formatMoney(p.sellingPrice)}</span>
-                      <span className="text-[11px] text-subtle">{formatQty(p.free, p.unit)}</span>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-subtle">
+                        <PackageCheck className="size-3" aria-hidden />
+                        {formatQty(p.free, p.unit)}
+                      </span>
                     </span>
-                    {inCart && <span className="absolute top-2 right-2 rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground tabular-nums">{inCart.qty}</span>}
+                    {inCart && (
+                      <span key={inCart.qty} className="pos-tile-qty absolute top-2 right-2 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums">
+                        ×{inCart.qty}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -378,15 +427,32 @@ export function PosTerminal({
 
       {/* Desktop / tablet: cart beside the products. */}
       {wide && (
-        <aside className="surface sticky top-20 rounded-xl p-4" aria-label="Cart">
+        <aside className="pos-cart surface sticky top-20 grid gap-3 rounded-xl p-4" aria-label="Cart">
+          <h2 className="flex items-center justify-between text-sm font-bold">
+            <span className="inline-flex items-center gap-2">
+              <ShoppingCart className="size-4 text-primary" aria-hidden /> Cart
+            </span>
+            {lines.length > 0 && (
+              <span className="text-xs font-semibold text-subtle tabular-nums">
+                {lines.length} product{lines.length === 1 ? "" : "s"} · {formatQty(roundQty(units))} units
+              </span>
+            )}
+          </h2>
           {cart}
         </aside>
       )}
 
       {/* Phone: a cart bar at the bottom that opens the cart full screen. */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface/95 p-3 backdrop-blur lg:hidden">
-        <button type="button" onClick={() => setCartOpen(true)} className="flex w-full items-center gap-3 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-sm">
-          <ShoppingCart className="size-5" aria-hidden />
+        <button type="button" onClick={() => setCartOpen(true)} className="pos-cartbar flex w-full items-center gap-3 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-sm">
+          <span className="relative">
+            <ShoppingCart className="size-5" aria-hidden />
+            {lines.length > 0 && (
+              <span key={lines.length} className="pos-cartbar-count" aria-hidden>
+                {lines.length}
+              </span>
+            )}
+          </span>
           <span className="flex-1 text-left text-sm font-semibold">
             {lines.length ? `${lines.length} product${lines.length === 1 ? "" : "s"} · ${formatQty(roundQty(units))} units` : "Cart is empty"}
           </span>
@@ -636,12 +702,10 @@ function CheckoutDialog({
               aria-checked={method === value}
               disabled={value === "credit" && !customerId}
               onClick={() => setMethod(value)}
-              className={cn(
-                "flex items-center justify-center gap-2 rounded-lg border px-2 py-3 text-sm font-semibold transition-colors disabled:opacity-45",
-                method === value ? "border-primary bg-primary/10 text-primary" : "border-border hover:bg-accent",
-              )}
+              className="pos-method flex flex-col items-center justify-center gap-1.5 rounded-lg border px-2 py-3 text-sm font-semibold disabled:opacity-45"
+              data-active={method === value ? "" : undefined}
             >
-              <Icon className="size-4" /> {label}
+              <Icon className="size-5" /> {label}
             </button>
           ))}
         </div>
@@ -661,15 +725,17 @@ function CheckoutDialog({
             </Field>
             <div className="flex flex-wrap gap-1.5">
               {quick.map((q) => (
-                <Button key={q} variant="outline" size="sm" onClick={() => setCash(q.toFixed(2))}>
-                  {formatMoney(q)}
-                </Button>
+                <button key={q} type="button" className="pos-quick" data-active={cash === q.toFixed(2) ? "" : undefined} onClick={() => setCash(q.toFixed(2))}>
+                  {q === total ? "Exact" : formatMoney(q)}
+                </button>
               ))}
             </div>
             {change != null && change >= 0 && (
-              <p className="flex justify-between rounded-lg bg-success/10 px-3 py-2 text-sm font-semibold">
-                <span>Change</span>
-                <span className="tabular-nums">{formatMoney(change)}</span>
+              <p className="pos-change flex items-baseline justify-between rounded-lg px-4 py-3">
+                <span className="text-sm font-semibold">Change to give</span>
+                <span key={change} className="text-2xl font-extrabold tabular-nums">
+                  {formatMoney(change)}
+                </span>
               </p>
             )}
           </div>

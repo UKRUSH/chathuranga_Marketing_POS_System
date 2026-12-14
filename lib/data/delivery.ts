@@ -92,6 +92,10 @@ export async function listVehicles(f: { q?: string; status?: string }) {
       vehicle: v,
       ...vehicleTeam,
       activeDeliveries: sql<number>`(select count(*) from ${d} where ${d.vehicleId} = ${v.id} and ${d.status} in ('assigned','out_for_delivery'))`.mapWith(Number),
+      /** Products currently on board (vehicle stock with something on hand). */
+      stockLines: sql<number>`(select count(*) from ${schema.vehicleStock} where ${schema.vehicleStock.vehicleId} = ${v.id} and ${schema.vehicleStock.onHand} > 0)`.mapWith(Number),
+      /** Deliveries completed with this vehicle in the last 30 days. */
+      trips30: sql<number>`(select count(*) from ${d} where ${d.vehicleId} = ${v.id} and ${d.status} in ('delivered','partially_delivered') and ${d.deliveryDate} >= (now() at time zone 'Asia/Colombo')::date - 29)`.mapWith(Number),
     })
     .from(v)
     .leftJoin(t, eq(t.vehicleId, v.id))
@@ -162,7 +166,13 @@ export async function listTeams(user: CurrentUser, opts: { today: string; status
       vehicleId: v.id,
       registrationNo: v.registrationNo,
       vehicleStatus: v.status,
+      vehicleType: v.type,
+      insuranceExpiry: v.insuranceExpiry,
+      licenceExpiry: v.licenceExpiry,
       today: sql<number>`(select count(*) from ${d} where ${d.teamId} = ${t.id} and ${d.deliveryDate} = ${opts.today} and ${d.status} <> 'cancelled')`.mapWith(Number),
+      todayDone: sql<number>`(select count(*) from ${d} where ${d.teamId} = ${t.id} and ${d.deliveryDate} = ${opts.today} and ${d.status} in ('delivered','partially_delivered'))`.mapWith(Number),
+      todayFailed: sql<number>`(select count(*) from ${d} where ${d.teamId} = ${t.id} and ${d.deliveryDate} = ${opts.today} and ${d.status} = 'failed')`.mapWith(Number),
+      todayOnRoad: sql<number>`(select count(*) from ${d} where ${d.teamId} = ${t.id} and ${d.deliveryDate} = ${opts.today} and ${d.status} = 'out_for_delivery')`.mapWith(Number),
       todayOpen: sql<number>`(select count(*) from ${d} where ${d.teamId} = ${t.id} and ${d.deliveryDate} <= ${opts.today} and ${d.status} in ('assigned','out_for_delivery'))`.mapWith(Number),
       ...performanceColumns(addDaysIso(opts.today, -29)),
     })
