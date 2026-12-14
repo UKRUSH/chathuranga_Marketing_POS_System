@@ -58,6 +58,12 @@ export async function listStock(filters: { q?: string; categoryId?: string; stoc
         damaged,
         avgCost,
         lastMovementAt: ws.lastMovementAt,
+        coverFileId: sql<string | null>`(
+          select ${schema.productImages.fileId} from ${schema.productImages}
+          where ${schema.productImages.productId} = ${p.id}
+          order by ${schema.productImages.sortOrder}, ${schema.productImages.createdAt}
+          limit 1
+        )`,
       })
       .from(p)
       .innerJoin(c, eq(c.id, p.categoryId))

@@ -16,6 +16,8 @@ const migrationsFolder = path.join(process.cwd(), "drizzle");
 async function main() {
   const url = process.env.DATABASE_URL?.trim();
   if (url) {
+    const { tuneNetworkForRemoteDb } = await import("../lib/db/network");
+    tuneNetworkForRemoteDb();
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const { migrate } = await import("drizzle-orm/node-postgres/migrator");

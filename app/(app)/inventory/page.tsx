@@ -1,12 +1,28 @@
-import { Suspense } from "react";
+import { cache, Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { AlertTriangle, ClipboardCheck, PackageCheck, PackageX, Plus, RotateCcw, Search, ShieldAlert, Truck, Wallet } from "lucide-react";
+import {
+  AlertTriangle,
+  ClipboardCheck,
+  Clock,
+  PackageCheck,
+  PackageX,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
+  Truck,
+  Wallet,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
+import { ProductImage } from "@/components/product-image";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input, Select } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -27,6 +43,17 @@ export const metadata: Metadata = { title: "Inventory" };
 
 type Props = PageProps<"/inventory">;
 
+/** The summary feeds both the tiles and the filter chip counts: query it once per request. */
+const getSummary = cache(inventorySummary);
+
+const STOCK_FILTERS = {
+  in: "In stock",
+  low: "Low stock",
+  out: "Out of stock",
+  damaged: "Has damaged",
+} as const;
+type StockFilter = keyof typeof STOCK_FILTERS;
+
 export default function InventoryPage({ searchParams }: Props) {
   return (
     <>
@@ -40,15 +67,7 @@ export default function InventoryPage({ searchParams }: Props) {
           </Suspense>
         }
       />
-      <Suspense
-        fallback={
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
-            {Array.from({ length: 5 }, (_, i) => (
-              <Skeleton key={i} className="h-24 rounded-xl" />
-            ))}
-          </div>
-        }
-      >
+      <Suspense fallback={<SummarySkeleton />}>
         <Summary />
       </Suspense>
       <Suspense fallback={<TableSkeleton rows={10} />}>
@@ -73,45 +92,150 @@ async function HeaderActions() {
   );
 }
 
+/* ---------------- Summary: tiles + stock health bar ---------------- */
+
+type Tone = "primary" | "success" | "warning" | "danger" | "teal" | "muted";
+
+const TONE_ICON: Record<Tone, string> = {
+  primary: "bg-primary/12 text-primary",
+  success: "bg-success/15 text-[color-mix(in_oklch,var(--chart-4)_70%,var(--foreground))]",
+  warning: "bg-warning/20 text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]",
+  danger: "bg-destructive/12 text-destructive",
+  teal: "bg-[var(--chart-2)]/14 text-[color-mix(in_oklch,var(--chart-2)_75%,var(--foreground))]",
+  muted: "bg-foreground/6 text-subtle",
+};
+
 async function Summary() {
   const { user, allowed } = await authorize("inventory.view");
   if (!allowed) return null;
-  const s = await inventorySummary();
-  const tiles = [
-    { label: "In stock", value: `${s.inStock} / ${s.products}`, hint: "active products", icon: PackageCheck, tone: "text-success bg-success/14", href: "/inventory?stock=in" },
-    { label: "Low stock", value: s.low, hint: "at or below alert level", icon: AlertTriangle, tone: s.low ? "text-[color-mix(in_oklch,var(--chart-3)_50%,var(--foreground))] bg-warning/20" : "text-subtle bg-foreground/6", href: "/inventory?stock=low" },
-    { label: "Out of stock", value: s.out, hint: "nothing available", icon: PackageX, tone: s.out ? "text-destructive bg-destructive/12" : "text-subtle bg-foreground/6", href: "/inventory?stock=out" },
-    { label: "Awaiting approval", value: s.pendingAdjustments, hint: `adjustments${s.draftReceipts ? ` · ${s.draftReceipts} draft GRN` : ""}`, icon: ShieldAlert, tone: s.pendingAdjustments ? "text-primary bg-primary/12" : "text-subtle bg-foreground/6", href: "/inventory/adjustments?status=pending" },
-    ...(canSeeCost(user.role)
-      ? [{ label: "Stock value", value: formatMoney(s.value), hint: "at average cost", icon: Wallet, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14", href: "/inventory" }]
-      : []),
+  const s = await getSummary();
+  const healthy = Math.max(0, s.inStock - s.low);
+  const pct = (n: number) => (s.products ? Math.round((n / s.products) * 1000) / 10 : 0);
+
+  const tiles: { label: string; value: string | number; hint: string; icon: LucideIcon; tone: Tone; href?: string }[] = [
+    { label: "In stock", value: `${s.inStock} / ${s.products}`, hint: `${pct(s.inStock)}% of active products`, icon: PackageCheck, tone: "success", href: "/inventory?stock=in" },
+    { label: "Low stock", value: s.low, hint: "At or below alert level", icon: AlertTriangle, tone: s.low ? "warning" : "muted", href: "/inventory?stock=low" },
+    { label: "Out of stock", value: s.out, hint: "Nothing available to sell", icon: PackageX, tone: s.out ? "danger" : "muted", href: "/inventory?stock=out" },
+    {
+      label: "Awaiting approval",
+      value: s.pendingAdjustments,
+      hint: `Adjustments${s.draftReceipts ? ` · ${s.draftReceipts} draft GRN` : ""}`,
+      icon: ShieldAlert,
+      tone: s.pendingAdjustments ? "primary" : "muted",
+      href: "/inventory/adjustments?status=pending",
+    },
+    ...(canSeeCost(user.role) ? [{ label: "Stock value", value: formatMoney(s.value), hint: "On hand at average cost", icon: Wallet, tone: "teal" as const }] : []),
   ];
+
+  const segments = [
+    { key: "healthy", label: "Healthy", n: healthy, href: "/inventory?stock=in" },
+    { key: "low", label: "Low", n: s.low, href: "/inventory?stock=low" },
+    { key: "out", label: "Out", n: s.out, href: "/inventory?stock=out" },
+  ];
+
   return (
-    <div className={cn("grid grid-cols-2 gap-4", tiles.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
-      {tiles.map(({ label, value, hint, icon: Icon, tone, href }) => (
-        <Link key={label} href={href} className="group">
-          <Card className="animate-in h-full transition-transform group-hover:-translate-y-0.5">
-            <CardContent className="grid gap-2 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-bold tracking-wide text-subtle uppercase">{label}</p>
-                <span className={cn("flex size-8 items-center justify-center rounded-xl", tone)}>
-                  <Icon className="size-4" aria-hidden />
+    <div className="grid gap-4">
+      <div className={cn("grid grid-cols-2 gap-3", tiles.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
+        {tiles.map((t, i) => {
+          // An odd last tile fills the row on the two-column (phone) layout.
+          const span = tiles.length % 2 === 1 && i === tiles.length - 1 ? "col-span-2 lg:col-span-1" : "";
+          const body = (
+            <>
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-subtle">{t.label}</span>
+                <span className={cn("flex size-8 items-center justify-center rounded-lg", TONE_ICON[t.tone])} aria-hidden>
+                  <t.icon className="size-4" />
                 </span>
-              </div>
-              <p className="truncate text-xl font-extrabold tracking-tight tabular-nums sm:text-2xl">{value}</p>
-              <p className="truncate text-xs text-subtle">{hint}</p>
-            </CardContent>
-          </Card>
-        </Link>
-      ))}
+              </span>
+              <span className="truncate text-xl font-bold tracking-tight tabular-nums sm:text-2xl">{t.value}</span>
+              <span className="truncate text-xs text-subtle">{t.hint}</span>
+            </>
+          );
+          return t.href ? (
+            <Link key={t.label} href={t.href} className={cn("inv-tile inv-tile-link surface grid gap-1.5 rounded-xl p-4", span)} data-tone={t.tone}>
+              {body}
+            </Link>
+          ) : (
+            <div key={t.label} className={cn("inv-tile surface grid gap-1.5 rounded-xl p-4", span)} data-tone={t.tone}>
+              {body}
+            </div>
+          );
+        })}
+      </div>
+
+      {s.products > 0 && (
+        <section aria-label="Stock health" className="surface grid gap-3 rounded-xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+            <h2 className="text-sm font-semibold">Stock health</h2>
+            <p className="text-xs text-subtle">
+              {s.products} active products{s.damagedProducts ? ` · ${s.damagedProducts} with damaged stock` : ""}
+            </p>
+          </div>
+          <div className="inv-health" role="img" aria-label={segments.map((g) => `${g.label}: ${g.n}`).join(", ")}>
+            {segments.map((g) =>
+              g.n ? <span key={g.key} className="inv-health-seg" data-kind={g.key} style={{ flexGrow: g.n } as CSSProperties} title={`${g.label}: ${g.n}`} /> : null,
+            )}
+          </div>
+          <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+            {segments.map((g) => (
+              <li key={g.key}>
+                <Link href={g.href} className="inv-legend inline-flex items-center gap-1.5 text-subtle hover:text-foreground" data-kind={g.key}>
+                  <span className="inv-legend-dot" aria-hidden />
+                  {g.label}
+                  <strong className="font-semibold text-foreground tabular-nums">{g.n}</strong>
+                  <span className="tabular-nums">({pct(g.n)}%)</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
 
-function StockBadge({ available, reorderLevel }: { available: number; reorderLevel: number }) {
-  if (available <= 0) return <Badge variant="destructive">Out of stock</Badge>;
-  if (reorderLevel > 0 && available <= reorderLevel) return <Badge variant="warning">Low</Badge>;
+function SummarySkeleton() {
+  return (
+    <div className="grid gap-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-[104px] rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-28 rounded-xl" />
+    </div>
+  );
+}
+
+/* ---------------- Stock table ---------------- */
+
+type State = "in" | "low" | "out";
+
+function stockState(available: number, reorderLevel: number): State {
+  if (available <= 0) return "out";
+  if (reorderLevel > 0 && available <= reorderLevel) return "low";
+  return "in";
+}
+
+function StockBadge({ state }: { state: State }) {
+  if (state === "out") return <Badge variant="destructive">Out of stock</Badge>;
+  if (state === "low") return <Badge variant="warning">Low</Badge>;
   return <Badge variant="success">In stock</Badge>;
+}
+
+/**
+ * Available quantity against the alert level: the bar's midpoint marks the alert level, so a
+ * bar under the marker is low. Without an alert level there is nothing to compare against.
+ */
+function AvailabilityMeter({ available, reorderLevel, state }: { available: number; reorderLevel: number; state: State }) {
+  if (reorderLevel <= 0) return null;
+  const fill = Math.max(0, Math.min(1, available / (reorderLevel * 2)));
+  return (
+    <span className="inv-meter" data-state={state} aria-hidden>
+      <span className="inv-meter-fill" style={{ width: `${fill * 100}%` }} />
+      <span className="inv-meter-mark" />
+    </span>
+  );
 }
 
 async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
@@ -121,26 +245,44 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
   const sp = await searchParams;
   const q = firstParam(sp.q);
   const category = firstParam(sp.category);
-  const stock = firstParam(sp.stock);
+  const stockParam = firstParam(sp.stock);
+  const stock: StockFilter | "" = stockParam in STOCK_FILTERS ? (stockParam as StockFilter) : "";
   const page = parsePage(sp.page);
-  const [{ rows, total }, categories] = await Promise.all([listStock({ q, categoryId: category, stock, page }), categoryOptions()]);
+  const [{ rows, total }, categories, summary] = await Promise.all([
+    listStock({ q, categoryId: category, stock, page }),
+    categoryOptions(),
+    getSummary(),
+  ]);
   const showCost = canSeeCost(user.role);
   const filtered = Boolean(q || category || stock);
   const now = requestTime();
 
-  const hrefFor = (p: number) => {
+  const href = (overrides: { q?: string; category?: string; stock?: string; page?: number }) => {
     const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (category) params.set("category", category);
-    if (stock) params.set("stock", stock);
-    if (p > 1) params.set("page", String(p));
+    const merged = { q, category, stock, page: 1, ...overrides };
+    if (merged.q) params.set("q", merged.q);
+    if (merged.category) params.set("category", merged.category);
+    if (merged.stock) params.set("stock", merged.stock);
+    if (merged.page > 1) params.set("page", String(merged.page));
     const qs = params.toString();
     return qs ? `/inventory?${qs}` : "/inventory";
   };
 
+  const chipCounts: Record<StockFilter | "", number> = {
+    "": summary.products,
+    in: summary.inStock,
+    low: summary.low,
+    out: summary.out,
+    damaged: summary.damagedProducts,
+  };
+  const categoryLabel = categories.find((c) => c.id === category)?.label;
+  const from = total === 0 ? 0 : (page - 1) * STOCK_PAGE_SIZE + 1;
+  const to = Math.min(total, page * STOCK_PAGE_SIZE);
+
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/inventory" className="grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_14rem_11rem_auto]">
+      <Form action="/inventory" className="inv-toolbar grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_15rem_auto]">
+        {stock && <input type="hidden" name="stock" value={stock} />}
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
           <Input name="q" type="search" defaultValue={q} placeholder="Search name, SKU or barcode…" aria-label="Search stock" className="pl-11" />
@@ -153,16 +295,9 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
             </option>
           ))}
         </Select>
-        <Select name="stock" defaultValue={stock} aria-label="Stock status">
-          <option value="">Any stock level</option>
-          <option value="in">In stock</option>
-          <option value="low">Low stock</option>
-          <option value="out">Out of stock</option>
-          <option value="damaged">Has damaged</option>
-        </Select>
         <div className="flex gap-2">
           <Button type="submit" variant="secondary" className="flex-1 md:flex-none">
-            Filter
+            <SlidersHorizontal /> Apply
           </Button>
           {filtered && (
             <Link href="/inventory" className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Clear filters" title="Clear filters">
@@ -172,13 +307,48 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
         </div>
       </Form>
 
+      <nav aria-label="Stock level" className="inv-chips flex flex-wrap gap-1.5 border-b border-border bg-[var(--surface-muted-bg)] px-4 py-2.5 sm:px-5">
+        {(["", "in", "low", "out", "damaged"] as const).map((k) => (
+          <Link key={k || "all"} href={href({ stock: k })} aria-current={stock === k ? "page" : undefined} className="inv-chip" data-kind={k || "all"} data-active={stock === k ? "" : undefined}>
+            {k && <span className="inv-chip-dot" aria-hidden />}
+            {k ? STOCK_FILTERS[k] : "All products"}
+            <span className="inv-chip-count">{chipCounts[k]}</span>
+          </Link>
+        ))}
+      </nav>
+
+      {total > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">
+          <span>
+            Showing <strong className="font-semibold text-foreground tabular-nums">{from}</strong>–<strong className="font-semibold text-foreground tabular-nums">{to}</strong> of{" "}
+            <strong className="font-semibold text-foreground tabular-nums">{total}</strong> products · most urgent first
+          </span>
+          {q && (
+            <Link href={href({ q: "" })} className="inv-filter-pill" title="Remove filter">
+              “{q}” <X className="size-3" aria-hidden />
+              <span className="sr-only">Remove filter</span>
+            </Link>
+          )}
+          {categoryLabel && (
+            <Link href={href({ category: "" })} className="inv-filter-pill" title="Remove filter">
+              {categoryLabel} <X className="size-3" aria-hidden />
+              <span className="sr-only">Remove filter</span>
+            </Link>
+          )}
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <EmptyState
           icon={PackageX}
           title={filtered ? "No products match these filters" : "No active products"}
           description={filtered ? "Try a different filter." : "Add products first, then receive stock or enter the opening stock with a stock take."}
           action={
-            !filtered && can(user.role, "inventory.manage") ? (
+            filtered ? (
+              <Link href="/inventory" className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <RotateCcw /> Clear filters
+              </Link>
+            ) : can(user.role, "inventory.manage") ? (
               <Link href="/inventory/stock-take" className={buttonVariants({ variant: "outline" })}>
                 <Plus /> Enter opening stock
               </Link>
@@ -186,51 +356,67 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
           }
         />
       ) : (
-        <Table>
-          <THead>
-            <TR className="hover:bg-transparent">
-              <TH>Product</TH>
-              <TH className="text-right">On hand</TH>
-              <TH className="text-right">Reserved</TH>
-              <TH className="text-right">Available</TH>
-              <TH className="text-right">Damaged</TH>
-              {showCost && <TH className="text-right">Value</TH>}
-              <TH>Status</TH>
-              <TH>Last movement</TH>
-            </TR>
-          </THead>
-          <TBody>
-            {rows.map((r) => {
-              const availableQty = roundQty(r.onHand - r.reserved);
-              return (
-                <TR key={r.id} className="relative">
-                  <TD>
-                    <div className="grid leading-tight">
-                      <Link href={`/inventory/${r.id}`} className="font-semibold after:absolute after:inset-0 hover:text-primary">
-                        {r.name}
-                      </Link>
-                      <span className="text-xs text-subtle">
-                        <span className="font-mono">{r.sku}</span> · {r.categoryName}
-                        {r.reorderLevel > 0 ? ` · alert at ${formatQty(r.reorderLevel)}` : ""}
+        <div className="pt-3">
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH>Product</TH>
+                <TH className="text-right">On hand</TH>
+                <TH className="text-right">Reserved</TH>
+                <TH className="w-40 text-right">Available</TH>
+                <TH className="text-right">Damaged</TH>
+                {showCost && <TH className="text-right">Value</TH>}
+                <TH>Status</TH>
+                <TH>Last movement</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {rows.map((r, i) => {
+                const availableQty = roundQty(r.onHand - r.reserved);
+                const state = stockState(availableQty, r.reorderLevel);
+                return (
+                  <TR key={r.id} className="inv-row relative" data-state={state} style={{ "--i": i } as CSSProperties}>
+                    <TD>
+                      <div className="flex min-w-56 items-center gap-3">
+                        <ProductImage fileId={r.coverFileId} alt="" className="size-10 shrink-0 rounded-lg ring-1 ring-border" sizes="40px" />
+                        <div className="grid min-w-0 leading-tight">
+                          <Link href={`/inventory/${r.id}`} className="line-clamp-2 font-semibold after:absolute after:inset-0 hover:text-primary" title={r.name}>
+                            {r.name}
+                          </Link>
+                          <span className="truncate text-xs text-subtle">
+                            <span className="font-mono">{r.sku}</span> · {r.categoryName}
+                          </span>
+                        </div>
+                      </div>
+                    </TD>
+                    <TD className="text-right whitespace-nowrap tabular-nums">{formatQty(r.onHand, r.unit)}</TD>
+                    <TD className="text-right text-subtle tabular-nums">{r.reserved ? formatQty(r.reserved) : "—"}</TD>
+                    <TD className="text-right">
+                      <div className="ml-auto grid w-full max-w-36 justify-items-end gap-1">
+                        <span className={cn("font-bold tabular-nums", state === "out" && "text-destructive")}>{formatQty(availableQty)}</span>
+                        <AvailabilityMeter available={availableQty} reorderLevel={r.reorderLevel} state={state} />
+                        {r.reorderLevel > 0 && <span className="text-[10.5px] text-subtle">alert at {formatQty(r.reorderLevel)}</span>}
+                      </div>
+                    </TD>
+                    <TD className={cn("text-right tabular-nums", r.damaged ? "font-semibold text-destructive" : "text-subtle")}>{r.damaged ? formatQty(r.damaged) : "—"}</TD>
+                    {showCost && <TD className="text-right whitespace-nowrap text-subtle tabular-nums">{formatMoney(r.onHand * r.avgCost)}</TD>}
+                    <TD>
+                      <StockBadge state={state} />
+                    </TD>
+                    <TD className="text-xs whitespace-nowrap text-subtle">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="size-3.5 opacity-60" aria-hidden />
+                        {r.lastMovementAt ? formatRelative(r.lastMovementAt, now) : "Never"}
                       </span>
-                    </div>
-                  </TD>
-                  <TD className="text-right tabular-nums">{formatQty(r.onHand, r.unit)}</TD>
-                  <TD className="text-right text-subtle tabular-nums">{r.reserved ? formatQty(r.reserved) : "—"}</TD>
-                  <TD className="text-right font-bold tabular-nums">{formatQty(availableQty)}</TD>
-                  <TD className={cn("text-right tabular-nums", r.damaged ? "text-destructive" : "text-subtle")}>{r.damaged ? formatQty(r.damaged) : "—"}</TD>
-                  {showCost && <TD className="text-right text-subtle tabular-nums">{formatMoney(r.onHand * r.avgCost)}</TD>}
-                  <TD>
-                    <StockBadge available={availableQty} reorderLevel={r.reorderLevel} />
-                  </TD>
-                  <TD className="text-xs whitespace-nowrap text-subtle">{r.lastMovementAt ? formatRelative(r.lastMovementAt, now) : "Never"}</TD>
-                </TR>
-              );
-            })}
-          </TBody>
-        </Table>
+                    </TD>
+                  </TR>
+                );
+              })}
+            </TBody>
+          </Table>
+        </div>
       )}
-      {total > 0 && <Pagination page={page} pageSize={STOCK_PAGE_SIZE} total={total} hrefFor={hrefFor} />}
+      {total > 0 && <Pagination page={page} pageSize={STOCK_PAGE_SIZE} total={total} hrefFor={(p) => href({ page: p })} />}
     </Card>
   );
 }

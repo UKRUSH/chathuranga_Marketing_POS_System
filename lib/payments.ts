@@ -64,16 +64,26 @@ export function docMoney(row: { amount: number; returned: number; confirmed: num
   return { amount: row.amount, returned: row.returned, paid, pending: row.pending, due };
 }
 
+/**
+ * SQL for a customer's balance (positive = they owe), for use inside larger queries, e.g. as a
+ * per-row column: `customerBalanceSql(sql\`${customers.id}\`)`. Same formula as customerBalance().
+ */
+export function customerBalanceSql(customerId: SQL | string) {
+  return sql<number>`(
+      coalesce((select sum(${col(s.total)}) from ${s} where ${col(s.customerId)} = ${customerId} and ${col(s.status)} = 'completed'), 0)
+      + coalesce((select sum(${col(d.deliveredValue)}) from ${d} join ${o} on ${col(o.id)} = ${col(d.orderId)} where ${col(o.customerId)} = ${customerId} and ${col(d.status)} in ('delivered','partially_delivered')), 0)
+      - coalesce((select sum(${col(r.returnedValue)}) from ${r} where ${col(r.customerId)} = ${customerId}), 0)
+      - coalesce((select sum(${col(p.amount)}) from ${p} where ${col(p.customerId)} = ${customerId} and ${col(p.status)} = 'confirmed'), 0)
+      + coalesce((select sum(${col(r.refundAmount)}) from ${r} where ${col(r.customerId)} = ${customerId}), 0)
+    )`.mapWith((v) => round2(Number(v)));
+}
+
 /** The customer's balance (positive = they owe; negative = they are in credit). */
 export async function customerBalance(customerId: string, conn?: Conn) {
   const db = conn ?? (await getDb());
   const [row] = await db.execute<{ owed: string; pending: string }>(sql`
     select
-      coalesce((select sum(${s.total}) from ${s} where ${s.customerId} = ${customerId} and ${s.status} = 'completed'), 0)
-      + coalesce((select sum(${d.deliveredValue}) from ${d} join ${o} on ${o.id} = ${d.orderId} where ${o.customerId} = ${customerId} and ${d.status} in ('delivered','partially_delivered')), 0)
-      - coalesce((select sum(${r.returnedValue}) from ${r} where ${r.customerId} = ${customerId}), 0)
-      - coalesce((select sum(${p.amount}) from ${p} where ${p.customerId} = ${customerId} and ${p.status} = 'confirmed'), 0)
-      + coalesce((select sum(${r.refundAmount}) from ${r} where ${r.customerId} = ${customerId}), 0) as owed,
+      ${customerBalanceSql(customerId)} as owed,
       coalesce((select sum(${p.amount}) from ${p} where ${p.customerId} = ${customerId} and ${p.status} = 'pending'), 0) as pending
   `).then((res) => res.rows);
   return { balance: round2(Number(row.owed)), pending: round2(Number(row.pending)) };

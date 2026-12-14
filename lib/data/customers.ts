@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { col } from "@/lib/db/sql";
+import { customerBalanceSql } from "@/lib/payments";
 import { normalizePhone } from "@/lib/phone";
 import { likePattern } from "./search";
 
@@ -44,7 +45,18 @@ function customerSearch(q: string): SQL {
 const orderCount = sql<number>`(select count(*) from ${o} where ${o.customerId} = ${c.id} and ${o.status} <> 'cancelled')`.mapWith(Number);
 const lastOrderAt = sql<Date | null>`(select max(${o.createdAt}) from ${o} where ${o.customerId} = ${c.id})`.mapWith((v) => (v ? new Date(v) : null));
 
-export async function listCustomers(f: { q?: string; areaId?: string; type?: string; status?: string; page: number }) {
+export const CUSTOMER_SORTS = {
+  name: "Name A–Z",
+  recent: "Ordered recently",
+  orders: "Most orders",
+  balance: "Highest balance",
+  newest: "Newest first",
+} as const;
+export type CustomerSort = keyof typeof CUSTOMER_SORTS;
+
+const balance = customerBalanceSql(col(c.id));
+
+export async function listCustomers(f: { q?: string; areaId?: string; type?: string; status?: string; owing?: boolean; sort?: string; page: number }) {
   const db = await getDb();
   const where: SQL[] = [];
   if (f.q) where.push(customerSearch(f.q));
@@ -53,7 +65,19 @@ export async function listCustomers(f: { q?: string; areaId?: string; type?: str
   if (f.type === "retail" || f.type === "wholesale") where.push(eq(c.type, f.type));
   if (f.status === "inactive") where.push(eq(c.isActive, false));
   else if (f.status !== "all") where.push(eq(c.isActive, true));
+  if (f.owing) where.push(sql`${balance} > 0.005`);
   const condition = and(...where);
+
+  const order =
+    f.sort === "recent"
+      ? [sql`${lastOrderAt} desc nulls last`, asc(c.name)]
+      : f.sort === "orders"
+        ? [desc(orderCount), asc(c.name)]
+        : f.sort === "balance"
+          ? [desc(balance), asc(c.name)]
+          : f.sort === "newest"
+            ? [desc(c.createdAt), asc(c.name)]
+            : [asc(c.name)];
 
   const [rows, [{ total }]] = await Promise.all([
     db
@@ -66,18 +90,39 @@ export async function listCustomers(f: { q?: string; areaId?: string; type?: str
         type: c.type,
         isActive: c.isActive,
         areaName: a.name,
+        creditLimit: c.creditLimit,
+        createdAt: c.createdAt,
+        balance,
         orderCount,
         lastOrderAt,
       })
       .from(c)
       .leftJoin(a, eq(a.id, c.areaId))
       .where(condition)
-      .orderBy(asc(c.name))
+      .orderBy(...order)
       .limit(CUSTOMER_PAGE_SIZE)
       .offset((f.page - 1) * CUSTOMER_PAGE_SIZE),
     db.select({ total: count() }).from(c).where(condition),
   ]);
   return { rows, total };
+}
+
+/** Customer-list summary tiles: who is active, new, owing, and without an area. */
+export async function customerOverview() {
+  const db = await getDb();
+  const [row] = await db
+    .select({
+      active: sql<number>`count(*) filter (where ${c.isActive})`.mapWith(Number),
+      inactive: sql<number>`count(*) filter (where not ${c.isActive})`.mapWith(Number),
+      wholesale: sql<number>`count(*) filter (where ${c.isActive} and ${c.type} = 'wholesale')`.mapWith(Number),
+      newThisMonth: sql<number>`count(*) filter (where ${c.createdAt} >= now() - interval '30 days')`.mapWith(Number),
+      noArea: sql<number>`count(*) filter (where ${c.isActive} and ${c.areaId} is null)`.mapWith(Number),
+      orderedThisMonth: sql<number>`count(*) filter (where ${c.isActive} and exists (select 1 from ${o} where ${col(o.customerId)} = ${col(c.id)} and ${col(o.status)} <> 'cancelled' and ${col(o.createdAt)} >= now() - interval '30 days'))`.mapWith(Number),
+      owing: sql<number>`count(*) filter (where ${balance} > 0.005)`.mapWith(Number),
+      receivable: sql<number>`coalesce(sum(greatest(${balance}, 0)), 0)`.mapWith(Number),
+    })
+    .from(c);
+  return row;
 }
 
 export async function getCustomer(id: string) {

@@ -344,6 +344,51 @@ export async function deliveryStatusCounts(user: CurrentUser): Promise<Record<st
   return result;
 }
 
+/**
+ * Deliveries-page summary (respecting the user's scope). `today` is the Colombo day (YYYY-MM-DD).
+ * "Done" = delivered or partly delivered; the success rate covers the last 30 days.
+ */
+export async function deliverySummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const done = sql`${d.status} in ('delivered','partially_delivered')`;
+  const active = sql`${d.status} in ('assigned','out_for_delivery')`;
+  const since = addDaysIso(today, -29);
+  const [row] = await db
+    .select({
+      active: sql<number>`count(*) filter (where ${active})`.mapWith(Number),
+      onTheRoad: sql<number>`count(*) filter (where ${d.status} = 'out_for_delivery')`.mapWith(Number),
+      overdue: sql<number>`count(*) filter (where ${active} and ${d.deliveryDate} < ${today})`.mapWith(Number),
+      todayTotal: sql<number>`count(*) filter (where ${d.deliveryDate} = ${today} and ${d.status} <> 'cancelled')`.mapWith(Number),
+      todayDone: sql<number>`count(*) filter (where ${d.deliveryDate} = ${today} and ${done})`.mapWith(Number),
+      todayValue: sql<number>`coalesce(sum(${d.deliveredValue}) filter (where ${d.deliveryDate} = ${today} and ${done}), 0)`.mapWith(Number),
+      monthDone: sql<number>`count(*) filter (where ${d.deliveryDate} >= ${since} and ${done})`.mapWith(Number),
+      monthFailed: sql<number>`count(*) filter (where ${d.deliveryDate} >= ${since} and ${d.status} = 'failed')`.mapWith(Number),
+    })
+    .from(d)
+    .where(deliveryScope(user));
+  return row;
+}
+
+/** Today's run per team: how many deliveries, done, failed, on the road, and value handed over. */
+export async function teamProgressToday(user: CurrentUser, today: string) {
+  const db = await getDb();
+  return db
+    .select({
+      teamId: t.id,
+      teamName: t.name,
+      total: count(),
+      done: sql<number>`count(*) filter (where ${d.status} in ('delivered','partially_delivered'))`.mapWith(Number),
+      failed: sql<number>`count(*) filter (where ${d.status} = 'failed')`.mapWith(Number),
+      onTheRoad: sql<number>`count(*) filter (where ${d.status} = 'out_for_delivery')`.mapWith(Number),
+      value: sql<number>`coalesce(sum(${d.deliveredValue}), 0)`.mapWith(Number),
+    })
+    .from(d)
+    .innerJoin(t, eq(t.id, d.teamId))
+    .where(and(eq(d.deliveryDate, today), sql`${d.status} <> 'cancelled'`, deliveryScope(user)))
+    .groupBy(t.id, t.name)
+    .orderBy(asc(t.name));
+}
+
 export async function getDelivery(id: string, user: CurrentUser) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();

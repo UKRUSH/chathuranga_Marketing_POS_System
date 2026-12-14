@@ -65,8 +65,26 @@ export type ProductFilters = {
   q?: string;
   categoryId?: string;
   status?: string; // "active" (default) | "inactive" | "all"
+  /** "name" (default) | "price-asc" | "price-desc" | "newest" | "stock-asc" */
+  sort?: string;
+  /** "" (any) | "in" | "low" | "out" — warehouse availability. */
+  stock?: string;
   page: number;
 };
+
+export const PRODUCT_SORTS = {
+  name: "Name A–Z",
+  newest: "Newest first",
+  "price-asc": "Price: low to high",
+  "price-desc": "Price: high to low",
+  "stock-asc": "Stock: lowest first",
+} as const;
+export type ProductSort = keyof typeof PRODUCT_SORTS;
+
+/** Warehouse availability (on hand − reserved); products that never moved count as zero. */
+const availableQty = sql`(coalesce(${schema.warehouseStock.onHand}, 0) - coalesce(${schema.warehouseStock.reserved}, 0))`;
+const isLowStock = sql`${schema.products.reorderLevel} > 0 and ${availableQty} <= ${schema.products.reorderLevel} and ${availableQty} > 0`;
+const isOutOfStock = sql`${availableQty} <= 0`;
 
 /** First photo of each product, as a correlated sub-query. */
 function coverFileId() {
@@ -95,8 +113,21 @@ export async function listProducts(filters: ProductFilters) {
   }
   if (filters.status === "inactive") where.push(eq(p.isActive, false));
   else if (filters.status !== "all") where.push(eq(p.isActive, true));
+  if (filters.stock === "in") where.push(sql`${availableQty} > 0`);
+  else if (filters.stock === "low") where.push(isLowStock);
+  else if (filters.stock === "out") where.push(isOutOfStock);
 
   const condition = where.length ? and(...where) : undefined;
+  const order =
+    filters.sort === "price-asc"
+      ? [asc(p.sellingPrice), asc(p.name)]
+      : filters.sort === "price-desc"
+        ? [desc(p.sellingPrice), asc(p.name)]
+        : filters.sort === "newest"
+          ? [desc(p.createdAt), asc(p.name)]
+          : filters.sort === "stock-asc"
+            ? [asc(availableQty), asc(p.name)]
+            : [desc(p.isActive), asc(p.name)];
   const [rows, [{ total }]] = await Promise.all([
     db
       .select({
@@ -111,16 +142,42 @@ export async function listProducts(filters: ProductFilters) {
         isActive: p.isActive,
         categoryName: c.name,
         coverFileId: coverFileId(),
+        reorderLevel: p.reorderLevel,
+        available: sql<number>`${availableQty}`.mapWith(Number),
+        createdAt: p.createdAt,
       })
       .from(p)
       .innerJoin(c, eq(c.id, p.categoryId))
+      .leftJoin(schema.warehouseStock, eq(schema.warehouseStock.productId, p.id))
       .where(condition)
-      .orderBy(desc(p.isActive), asc(p.name))
+      .orderBy(...order)
       .limit(PRODUCT_PAGE_SIZE)
       .offset((filters.page - 1) * PRODUCT_PAGE_SIZE),
-    db.select({ total: count() }).from(p).where(condition),
+    db
+      .select({ total: count() })
+      .from(p)
+      .leftJoin(schema.warehouseStock, eq(schema.warehouseStock.productId, p.id))
+      .where(condition),
   ]);
   return { rows, total };
+}
+
+/** Catalogue summary for the products page tiles: stock health and catalogue gaps. */
+export async function productCatalogueStats() {
+  const db = await getDb();
+  const { products: p } = schema;
+  const [row] = await db
+    .select({
+      active: sql<number>`count(*) filter (where ${p.isActive})`.mapWith(Number),
+      inactive: sql<number>`count(*) filter (where not ${p.isActive})`.mapWith(Number),
+      low: sql<number>`count(*) filter (where ${p.isActive} and ${isLowStock})`.mapWith(Number),
+      out: sql<number>`count(*) filter (where ${p.isActive} and ${isOutOfStock})`.mapWith(Number),
+      noPhoto: sql<number>`count(*) filter (where ${p.isActive} and not exists (select 1 from ${schema.productImages} where ${schema.productImages.productId} = ${p.id}))`.mapWith(Number),
+      newThisMonth: sql<number>`count(*) filter (where ${p.createdAt} >= now() - interval '30 days')`.mapWith(Number),
+    })
+    .from(p)
+    .leftJoin(schema.warehouseStock, eq(schema.warehouseStock.productId, p.id));
+  return row ?? { active: 0, inactive: 0, low: 0, out: 0, noPhoto: 0, newThisMonth: 0 };
 }
 
 export async function getProduct(id: string) {

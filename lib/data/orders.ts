@@ -72,6 +72,13 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
         phone: c.phone,
         areaName: a.name,
         items: sql<number>`(select count(*) from ${oi} where ${oi.orderId} = ${o.id})`.mapWith(Number),
+        /** Delivery team of the latest delivery attempt, if the order was ever assigned. */
+        teamName: sql<string | null>`(
+          select ${schema.teams.name} from ${schema.deliveries}
+          join ${schema.teams} on ${schema.teams.id} = ${schema.deliveries.teamId}
+          where ${schema.deliveries.orderId} = ${o.id}
+          order by ${schema.deliveries.assignedAt} desc limit 1
+        )`,
       })
       .from(o)
       .innerJoin(c, eq(c.id, o.customerId))
@@ -83,6 +90,27 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
     db.select({ total: count() }).from(o).innerJoin(c, eq(c.id, o.customerId)).where(where),
   ]);
   return { rows, total };
+}
+
+/**
+ * Orders-page summary (respecting the user's scope): open orders due today / overdue by
+ * delivery date (Colombo day `today`), drafts to confirm, confirmed orders waiting for a team, open value.
+ */
+export async function orderSummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const open = sql`${o.status} in ('draft','confirmed','assigned','out_for_delivery','failed')`;
+  const [row] = await db
+    .select({
+      dueToday: sql<number>`count(*) filter (where ${open} and ${o.deliveryDate} = ${today})`.mapWith(Number),
+      overdue: sql<number>`count(*) filter (where ${open} and ${o.deliveryDate} < ${today})`.mapWith(Number),
+      toConfirm: sql<number>`count(*) filter (where ${o.status} = 'draft')`.mapWith(Number),
+      toAssign: sql<number>`count(*) filter (where ${o.status} = 'confirmed')`.mapWith(Number),
+      openValue: sql<number>`coalesce(sum(${o.total}) filter (where ${open}), 0)`.mapWith(Number),
+      openCount: sql<number>`count(*) filter (where ${open})`.mapWith(Number),
+    })
+    .from(o)
+    .where(scopeFor(user));
+  return row;
 }
 
 /** Counts per status for the list tabs (respecting the user's scope). */

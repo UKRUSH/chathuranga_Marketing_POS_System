@@ -40,7 +40,12 @@ export function Dialog({
   return (
     <dialog
       ref={ref}
-      onClose={onClose}
+      // The close event is async. In development, Strict Mode mounts effects twice (open → cleanup
+      // closes → open again), so the cleanup's close event arrives after the dialog has reopened;
+      // passing it on would unmount dialogs that are rendered only while open. Ignore it then.
+      onClose={() => {
+        if (!ref.current?.open) onClose();
+      }}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}

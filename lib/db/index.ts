@@ -31,6 +31,8 @@ async function connect(): Promise<Database> {
 
   if (url) {
     // Production / shared PostgreSQL. Migrations are applied with `npm run db:migrate`.
+    const { tuneNetworkForRemoteDb } = await import("./network");
+    tuneNetworkForRemoteDb();
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const pool = new Pool({ connectionString: url, max: 10 });
