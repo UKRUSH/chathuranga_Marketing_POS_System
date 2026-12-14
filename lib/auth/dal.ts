@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { SESSION_COOKIE } from "./constants";
 import { can, type Permission } from "./permissions";
+import { syncRolePermissions } from "./role-permissions";
 import { validateSessionToken, type SessionUser } from "./session";
 
 /**
@@ -25,7 +26,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // Session validation reads the clock and the database. With Partial Prefetching, cookies()
   // can resolve during a runtime prefetch, so fence the rest to real request time.
   await io();
-  return validateSessionToken(token);
+  const user = await validateSessionToken(token);
+  // Load any administrator changes to role permissions before anything checks them.
+  if (user) await syncRolePermissions();
+  return user;
 });
 
 /**

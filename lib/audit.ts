@@ -85,6 +85,13 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "user.sessions_revoke": "All devices signed out",
     },
   },
+  role: {
+    label: "Role permissions",
+    actions: {
+      "role.permissions.update": "Role permissions changed",
+      "role.permissions.reset": "Role permissions reset",
+    },
+  },
   product: {
     label: "Products",
     actions: {

@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Alert } from "@/components/ui/alert";
@@ -49,6 +49,8 @@ async function NewRefund({ searchParams }: Pick<Props, "searchParams">) {
       </>
     );
   }
+  // Opened without an invoice, order or payment: the list explains how to start one.
+  if (!sale && !order) redirect("/refunds");
   const kind = sale ? "sale" : "order";
   const id = sale || order;
   const [source, money] = await Promise.all([returnableLines(kind, id), documentPayments(kind, id)]);

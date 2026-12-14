@@ -3709,6 +3709,567 @@ a.pay-method:hover {
   }
 }
 
+/* ==================================================================== */
+/* Employees (app/(app)/employees)                                      */
+/* Role colours: admin red · office blue · inventory amber · team       */
+/* leader violet · sales rep green; no login grey; locked/disabled red. */
+/* ==================================================================== */
+
+:is(.emp-role, .emp-role-chip, .emp-split > span) {
+  --emp: color-mix(in oklch, var(--foreground) 40%, var(--background));
+}
+:is(.emp-role, .emp-role-chip, .emp-split > span)[data-access="admin"] { --emp: var(--chart-5); }
+:is(.emp-role, .emp-role-chip, .emp-split > span)[data-access="office"] { --emp: var(--primary); }
+:is(.emp-role, .emp-role-chip, .emp-split > span)[data-access="inventory"] { --emp: var(--chart-3); }
+:is(.emp-role, .emp-role-chip, .emp-split > span)[data-access="team_leader"] { --emp: oklch(0.6 0.17 295); }
+:is(.emp-role, .emp-role-chip, .emp-split > span)[data-access="sales_rep"] { --emp: var(--chart-4); }
+.emp-role:is([data-access="locked"], [data-access="disabled"]) { --emp: var(--destructive); }
+
+.emp-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.125rem 0.55rem;
+  background: color-mix(in oklch, var(--emp) 14%, transparent);
+  color: color-mix(in oklch, var(--emp) 65%, var(--foreground));
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.emp-role[data-access="none"] {
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--subtle-foreground);
+}
+
+/* Role breakdown. */
+.emp-split {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.emp-split > span {
+  flex-basis: 0;
+  min-width: 6px;
+  background: var(--emp);
+}
+.emp-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 1.9rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding-inline: 0.7rem;
+  background: var(--surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.emp-role-chip:hover {
+  border-color: color-mix(in oklch, var(--emp) 45%, var(--border));
+  background: color-mix(in oklch, var(--emp) 7%, var(--surface));
+}
+.emp-role-chip[data-active] {
+  border-color: color-mix(in oklch, var(--emp) 65%, var(--border));
+  background: color-mix(in oklch, var(--emp) 15%, var(--surface));
+}
+.emp-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: var(--emp);
+}
+
+.emp-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+
+/* Rows and phone cards. */
+.emp-row {
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 18ms);
+}
+.emp-row td:first-child {
+  box-shadow: inset 0 0 0 0 var(--primary);
+  transition: box-shadow 160ms ease;
+}
+.emp-row:hover td:first-child {
+  box-shadow: inset 3px 0 0 0 var(--primary);
+}
+.emp-row[data-inactive],
+.emp-card[data-inactive] {
+  opacity: 0.6;
+}
+.emp-avatar {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px color-mix(in oklch, var(--foreground) 8%, transparent);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.emp-row:hover .emp-avatar {
+  transform: scale(1.07);
+}
+/* Green dot on the avatar: signed in within the last day. */
+.emp-online {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 0.7rem;
+  height: 0.7rem;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--chart-4);
+}
+.emp-inactive {
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--subtle-foreground);
+}
+.emp-never {
+  font-weight: 600;
+  color: color-mix(in oklch, var(--chart-3) 50%, var(--foreground));
+}
+.emp-chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+.emp-row:hover .emp-chevron {
+  transform: translateX(3px);
+  color: var(--primary);
+}
+.emp-card {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.emp-card:active {
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emp-row:hover .emp-avatar,
+  .emp-row:hover .emp-chevron {
+    transform: none;
+  }
+}
+
+/* ==================================================================== */
+/* Roles & access (app/(app)/roles) — role colours match Employees.     */
+/* ==================================================================== */
+
+:is(.rol-card, .rol-tab, .rol-th) {
+  --emp: var(--primary);
+}
+:is(.rol-card, .rol-tab, .rol-th)[data-access="admin"] { --emp: var(--chart-5); }
+:is(.rol-card, .rol-tab, .rol-th)[data-access="inventory"] { --emp: var(--chart-3); }
+:is(.rol-card, .rol-tab, .rol-th)[data-access="team_leader"] { --emp: oklch(0.6 0.17 295); }
+:is(.rol-card, .rol-tab, .rol-th)[data-access="sales_rep"] { --emp: var(--chart-4); }
+
+/* Role cards. */
+.rol-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: inset 0 3px 0 0 var(--emp), var(--shadow-card);
+  animation: team-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 9) * 40ms);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+.rol-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklch, var(--emp) 40%, var(--border));
+  box-shadow: inset 0 3px 0 0 var(--emp), var(--shadow-card-hover);
+}
+.rol-icon {
+  background: color-mix(in oklch, var(--emp) 14%, transparent);
+  color: color-mix(in oklch, var(--emp) 70%, var(--foreground));
+}
+.rol-meter {
+  display: block;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+}
+.rol-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--emp);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 150ms;
+}
+.rol-custom {
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  background: color-mix(in oklch, var(--chart-3) 20%, transparent);
+  color: color-mix(in oklch, var(--chart-3) 45%, var(--foreground));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* Small tags on permissions. */
+.rol-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  border-radius: 999px;
+  padding: 0.02rem 0.42rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.rol-tag[data-kind="sensitive"] {
+  background: color-mix(in oklch, var(--chart-3) 18%, transparent);
+  color: color-mix(in oklch, var(--chart-3) 45%, var(--foreground));
+}
+.rol-tag[data-kind="required"] {
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  color: var(--subtle-foreground);
+}
+.rol-tag[data-kind="added"] {
+  background: color-mix(in oklch, var(--chart-4) 16%, transparent);
+  color: color-mix(in oklch, var(--chart-4) 60%, var(--foreground));
+}
+.rol-tag[data-kind="removed"] {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+/* Editor: role tabs, permission groups, switches, save bar. */
+.rol-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 2.1rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding-inline: 0.8rem;
+  background: var(--surface);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.rol-tab:hover {
+  border-color: color-mix(in oklch, var(--emp) 45%, var(--border));
+}
+.rol-tab[data-active] {
+  border-color: color-mix(in oklch, var(--emp) 65%, var(--border));
+  background: color-mix(in oklch, var(--emp) 14%, var(--surface));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--emp) 12%, transparent);
+}
+.rol-tab-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--chart-3);
+}
+.rol-group {
+  border: 1px solid var(--border);
+  background: var(--surface-muted-bg);
+  overflow: hidden;
+}
+.rol-group > header {
+  background: var(--surface);
+}
+.rol-mini {
+  border-radius: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+}
+.rol-mini:hover {
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+}
+.rol-perm {
+  transition: background-color 150ms ease;
+}
+.rol-perm:hover {
+  background: color-mix(in oklch, var(--accent) 60%, transparent);
+}
+.rol-perm[data-unsaved] {
+  background: color-mix(in oklch, var(--primary) 7%, transparent);
+  box-shadow: inset 3px 0 0 0 var(--primary);
+}
+
+/* iOS-style switch on a native checkbox. */
+.rol-switch {
+  appearance: none;
+  position: relative;
+  width: 2.5rem;
+  height: 1.4rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 18%, transparent);
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+.rol-switch::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 999px;
+  background: white;
+  box-shadow: 0 1px 3px oklch(0 0 0 / 0.25);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.rol-switch:checked {
+  background: var(--chart-4);
+}
+.rol-switch:checked::after {
+  transform: translateX(1.1rem);
+}
+.rol-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.rol-switch:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.rol-savebar {
+  border: 1px solid var(--border);
+  background: color-mix(in oklch, var(--surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow-card);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+.rol-savebar[data-dirty] {
+  border-color: color-mix(in oklch, var(--primary) 50%, var(--border));
+  box-shadow: 0 10px 28px -12px color-mix(in oklch, var(--primary) 55%, transparent);
+}
+
+/* Matrix. */
+.rol-th {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.rol-th::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--emp);
+}
+.rol-group-row {
+  background: var(--surface-muted-bg);
+}
+.rol-cell {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: color-mix(in oklch, var(--foreground) 22%, transparent);
+}
+.rol-cell[data-state="on"] {
+  background: color-mix(in oklch, var(--chart-4) 16%, transparent);
+  color: color-mix(in oklch, var(--chart-4) 65%, var(--foreground));
+}
+.rol-cell[data-state="added"] {
+  background: color-mix(in oklch, var(--primary) 16%, transparent);
+  color: var(--primary);
+  box-shadow: 0 0 0 1.5px var(--primary);
+}
+.rol-cell[data-state="removed"] {
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+  box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--destructive) 60%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rol-card:hover {
+    transform: none;
+  }
+}
+
+/* ==================================================================== */
+/* Audit log (app/(app)/audit-logs + components/audit-list.tsx)          */
+/* ==================================================================== */
+
+/* 14-day activity: stacked column (events, with a red share for failed sign-ins). */
+.aud-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 10rem;
+}
+.aud-col {
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  grid-template-rows: 1fr auto;
+  gap: 0.35rem;
+  border-radius: 6px;
+}
+.aud-col:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring) 45%, transparent);
+}
+.aud-bar {
+  align-self: end;
+  height: max(var(--h), 2px);
+  border-radius: 4px 4px 2px 2px;
+  /* Bottom part red for alerts, the rest blue. */
+  background: linear-gradient(to top, var(--destructive) 0 var(--a), color-mix(in oklch, var(--primary) 60%, transparent) var(--a) 100%);
+  transform-origin: bottom;
+  animation: sal-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 13) * 18ms);
+  transition: filter 150ms ease;
+}
+.aud-col:hover .aud-bar {
+  filter: brightness(0.92) saturate(1.2);
+}
+.aud-col[data-active] .aud-bar {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+.aud-tick {
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--subtle-foreground);
+}
+/* Phones: fewer date labels so they don't run together. */
+@media (max-width: 639px) {
+  .aud-tick[data-minor] {
+    visibility: hidden;
+  }
+}
+.aud-key {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  background: color-mix(in oklch, var(--primary) 60%, transparent);
+}
+.aud-key[data-kind="alerts"] {
+  background: var(--destructive);
+}
+
+/* Event-type ranking. */
+.aud-group {
+  transition: background-color 150ms ease;
+}
+.aud-group:hover {
+  background: var(--accent);
+}
+.aud-group[data-active] {
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 40%, transparent);
+}
+.aud-group-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+}
+.aud-group-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transform-origin: left;
+  animation: inv-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aud-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+
+/* Timeline entries. */
+.aud-day {
+  background: var(--surface-muted-bg);
+}
+.aud-item {
+  position: relative;
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 16ms);
+  transition: background-color 150ms ease;
+}
+.aud-item:hover {
+  background: color-mix(in oklch, var(--accent) 45%, transparent);
+}
+/* Failed sign-ins and lock-outs: red edge and tint. */
+.aud-item[data-alert] {
+  background: color-mix(in oklch, var(--destructive) 4%, transparent);
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--destructive) 75%, transparent);
+}
+.aud-action {
+  border-radius: 0.35rem;
+  padding: 0.05rem 0.45rem;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  font-weight: 600;
+  color: color-mix(in oklch, var(--foreground) 70%, transparent);
+}
+.aud-action[data-alert] {
+  background: color-mix(in oklch, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+/* Details: before → after. */
+.aud-summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.aud-summary::-webkit-details-marker {
+  display: none;
+}
+.aud-summary::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 150ms ease;
+}
+details[open] > .aud-summary::before {
+  transform: rotate(45deg);
+}
+.aud-details {
+  border: 1px solid var(--border);
+  background: var(--surface-muted-bg);
+}
+.aud-change {
+  display: grid;
+  grid-template-columns: minmax(6rem, auto) 1fr;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.aud-from {
+  border-radius: 0.3rem;
+  padding: 0 0.3rem;
+  background: color-mix(in oklch, var(--destructive) 10%, transparent);
+  color: color-mix(in oklch, var(--destructive) 75%, var(--foreground));
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklch, var(--destructive) 50%, transparent);
+}
+.aud-to {
+  border-radius: 0.3rem;
+  padding: 0 0.3rem;
+  background: color-mix(in oklch, var(--chart-4) 13%, transparent);
+  color: color-mix(in oklch, var(--chart-4) 55%, var(--foreground));
+  font-weight: 600;
+}
+
 /* Sign-in page canvas: soft brand glow + map-dot texture. */
 .login-canvas {
   background-color: var(--canvas);

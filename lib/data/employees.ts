@@ -1,6 +1,7 @@
 import "server-only";
 import { aliasedTable, and, count, desc, eq, gt, ilike, isNotNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
+import { col } from "@/lib/db/sql";
 import { isRole, type Role } from "@/lib/auth/permissions";
 import { likePattern } from "./search";
 
@@ -47,6 +48,10 @@ export async function listEmployees(filters: EmployeeListFilters) {
         isActive: u.isActive,
         lockedUntil: u.lockedUntil,
         lastLoginAt: u.lastLoginAt,
+        /** Delivery team (an employee is in at most one) and their role in it. */
+        teamId: sql<string | null>`(select ${col(schema.teamMembers.teamId)} from ${schema.teamMembers} where ${col(schema.teamMembers.employeeId)} = ${col(e.id)} limit 1)`,
+        teamName: sql<string | null>`(select ${col(schema.teams.name)} from ${schema.teamMembers} join ${schema.teams} on ${col(schema.teams.id)} = ${col(schema.teamMembers.teamId)} where ${col(schema.teamMembers.employeeId)} = ${col(e.id)} limit 1)`,
+        teamRole: sql<string | null>`(select ${col(schema.teamMembers.role)}::text from ${schema.teamMembers} where ${col(schema.teamMembers.employeeId)} = ${col(e.id)} limit 1)`,
       })
       .from(e)
       .leftJoin(u, eq(u.employeeId, e.id))
@@ -134,6 +139,27 @@ export async function roleCounts(): Promise<Record<Role, number>> {
   const result = { admin: 0, office: 0, inventory: 0, team_leader: 0, sales_rep: 0 } as Record<Role, number>;
   for (const r of rows) result[r.role] = r.n;
   return result;
+}
+
+/** Employees-page summary: headcount, logins and their health, and team coverage. */
+export async function employeeOverview() {
+  const db = await getDb();
+  const { employees: e, users: u, teamMembers: tm } = schema;
+  const active = sql`${e.status} = 'active'`;
+  const [row] = await db
+    .select({
+      active: sql<number>`count(*) filter (where ${active})`.mapWith(Number),
+      inactive: sql<number>`count(*) filter (where not (${active}))`.mapWith(Number),
+      joined30: sql<number>`count(*) filter (where ${e.createdAt} >= now() - interval '30 days')`.mapWith(Number),
+      withLogin: sql<number>`count(*) filter (where ${active} and ${u.id} is not null and ${u.isActive})`.mapWith(Number),
+      neverSignedIn: sql<number>`count(*) filter (where ${active} and ${u.id} is not null and ${u.isActive} and ${u.lastLoginAt} is null)`.mapWith(Number),
+      locked: sql<number>`count(*) filter (where ${u.lockedUntil} > now())`.mapWith(Number),
+      disabled: sql<number>`count(*) filter (where ${u.id} is not null and not ${u.isActive})`.mapWith(Number),
+      inTeam: sql<number>`count(*) filter (where ${active} and exists (select 1 from ${tm} where ${col(tm.employeeId)} = ${col(e.id)}))`.mapWith(Number),
+    })
+    .from(e)
+    .leftJoin(u, eq(u.employeeId, e.id));
+  return row;
 }
 
 export async function recentEmployees(limit = 5) {

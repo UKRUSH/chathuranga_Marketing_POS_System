@@ -2,23 +2,24 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { Role } from "@/lib/auth/permissions";
-import { LIVE_PART, navForRole } from "@/lib/navigation";
+import type { Permission } from "@/lib/auth/permissions";
+import { LIVE_PART, navFor } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 /** Main menu, styled for the navy sidebar / drawer. */
 export function NavLinks({
-  role,
+  permissions,
   onNavigate,
   badges = {},
 }: {
-  role: Role;
+  /** The user's effective permissions (from the server). */
+  permissions: Permission[];
   onNavigate?: () => void;
   /** Small counters next to menu items, e.g. low-stock products on Inventory. */
   badges?: Record<string, number>;
 }) {
   const pathname = usePathname();
-  const sections = navForRole(role);
+  const sections = navFor(permissions);
 
   return (
     <nav aria-label="Main" className="grid gap-6">

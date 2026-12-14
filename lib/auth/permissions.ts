@@ -1,7 +1,12 @@
 /**
  * Role-based access control: the single place that decides who can do what.
- * Code always checks a permission (`can(role, "employees.manage")`), never a role name,
- * so changing what a role may do is a one-line edit here.
+ * Code always checks a permission (`can(role, "employees.manage")`), never a role name.
+ *
+ * Each role has DEFAULT permissions below. An administrator can change what the other roles may
+ * do on the Roles & Access page; those overrides are stored in the database and applied on the
+ * server by `syncRolePermissions()` (lib/auth/role-permissions.ts) before permissions are
+ * checked. Admin always keeps every permission. Browser code must not decide access with
+ * `can()` — the server passes the user's effective permissions down instead.
  *
  * The matrix already covers every module in docs/PROJECT_PLAN.md (Parts 1–10).
  * Shared by server and client code — keep it free of server-only imports.
@@ -130,7 +135,7 @@ export const PERMISSION_LABELS = Object.fromEntries(
   PERMISSION_GROUPS.flatMap((g) => Object.entries(g.permissions)),
 ) as Record<Permission, string>;
 
-const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
+const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: ALL_PERMISSIONS,
   office: [
     "dashboard.view",
@@ -189,16 +194,66 @@ const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   ],
 };
 
-const ROLE_PERMISSION_SETS = Object.fromEntries(
-  ROLES.map((role) => [role, new Set<Permission>(ROLE_PERMISSIONS[role])]),
-) as Record<Role, Set<Permission>>;
+/** Roles whose permissions an administrator may change (Admin always has everything). */
+export const EDITABLE_ROLES = ROLES.filter((r) => r !== "admin") as Exclude<Role, "admin">[];
+
+/** Every role keeps these: everyone lands on the dashboard after signing in. */
+export const REQUIRED_PERMISSIONS: readonly Permission[] = ["dashboard.view"];
+
+/** Powerful permissions: granting them to another role asks for confirmation. */
+export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["users.manage", "audit.view", "refunds.manage", "reports.financial", "inventory.approve", "payments.manage"];
+
+export type RolePermissionOverrides = Partial<Record<Role, Permission[]>>;
+
+const PERMISSION_ORDER = new Map(ALL_PERMISSIONS.map((p, i) => [p, i]));
+
+function isPermission(value: unknown): value is Permission {
+  return typeof value === "string" && PERMISSION_ORDER.has(value as Permission);
+}
+
+/** Valid, de-duplicated, in matrix order, with the required permissions always included. */
+export function normalizePermissions(list: readonly unknown[]): Permission[] {
+  const set = new Set<Permission>(REQUIRED_PERMISSIONS);
+  for (const p of list) if (isPermission(p)) set.add(p);
+  return [...set].sort((a, b) => PERMISSION_ORDER.get(a)! - PERMISSION_ORDER.get(b)!);
+}
+
+function buildSets(overrides: RolePermissionOverrides) {
+  return Object.fromEntries(
+    ROLES.map((role) => {
+      const list = role === "admin" ? ALL_PERMISSIONS : (overrides[role] ?? DEFAULT_ROLE_PERMISSIONS[role]);
+      return [role, new Set<Permission>(role === "admin" ? list : normalizePermissions(list))];
+    }),
+  ) as Record<Role, Set<Permission>>;
+}
+
+let ROLE_PERMISSION_SETS = buildSets({});
+
+/**
+ * Replace the effective permissions with the defaults plus these overrides (non-admin roles only).
+ * Called by the server loader; anything invalid is ignored.
+ */
+export function applyRolePermissionOverrides(overrides: RolePermissionOverrides | null | undefined) {
+  const clean: RolePermissionOverrides = {};
+  for (const role of EDITABLE_ROLES) {
+    const list = overrides?.[role];
+    if (Array.isArray(list)) clean[role] = normalizePermissions(list);
+  }
+  ROLE_PERMISSION_SETS = buildSets(clean);
+}
 
 export function can(role: Role, permission: Permission): boolean {
   return ROLE_PERMISSION_SETS[role].has(permission);
 }
 
-export function permissionsFor(role: Role): readonly Permission[] {
-  return ROLE_PERMISSIONS[role];
+/** The role's effective permissions, in matrix order. */
+export function permissionsFor(role: Role): Permission[] {
+  return ALL_PERMISSIONS.filter((p) => ROLE_PERMISSION_SETS[role].has(p));
+}
+
+/** What the role may do out of the box (before any administrator changes). */
+export function defaultPermissionsFor(role: Role): readonly Permission[] {
+  return DEFAULT_ROLE_PERMISSIONS[role];
 }
 
 export function isRole(value: unknown): value is Role {

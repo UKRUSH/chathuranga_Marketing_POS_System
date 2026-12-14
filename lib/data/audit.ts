@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, desc, eq, gte, ilike, like, lt, or, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, like, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { AUDIT_ACTION_GROUPS } from "@/lib/audit";
 import { likePattern } from "./search";
@@ -93,4 +93,56 @@ export async function failedLoginsSince(since: Date): Promise<number> {
       ),
     );
   return n;
+}
+
+/**
+ * Audit-log page summary (Colombo days): today's activity, security alerts in the last 7 days,
+ * events per day for the last 14 days and the busiest event types in the last 30 days.
+ */
+export async function auditSummary(today: string) {
+  const db = await getDb();
+  const a = schema.auditLogs;
+  const day = sql`(${a.createdAt} at time zone 'Asia/Colombo')::date`;
+  const isToday = sql`${day} = ${today}::date`;
+  const alert = sql`${a.action} in ('auth.login_failed', 'auth.locked')`;
+  const start14 = colomboMidnight(today);
+  start14.setUTCDate(start14.getUTCDate() - 13);
+  const start30 = colomboMidnight(today);
+  start30.setUTCDate(start30.getUTCDate() - 29);
+  const start7 = colomboMidnight(today);
+  start7.setUTCDate(start7.getUTCDate() - 6);
+
+  const [[row], days, groups, lastAlert] = await Promise.all([
+    db
+      .select({
+        eventsToday: sql<number>`count(*) filter (where ${isToday})`.mapWith(Number),
+        signInsToday: sql<number>`count(*) filter (where ${isToday} and ${a.action} = 'auth.login')`.mapWith(Number),
+        failedToday: sql<number>`count(*) filter (where ${isToday} and ${a.action} = 'auth.login_failed')`.mapWith(Number),
+        changesToday: sql<number>`count(*) filter (where ${isToday} and ${a.action} not like 'auth.%')`.mapWith(Number),
+        peopleToday: sql<number>`count(distinct ${a.userId}) filter (where ${isToday})`.mapWith(Number),
+        alerts7: sql<number>`count(*) filter (where ${alert} and ${a.createdAt} >= ${start7})`.mapWith(Number),
+        locked7: sql<number>`count(*) filter (where ${a.action} = 'auth.locked' and ${a.createdAt} >= ${start7})`.mapWith(Number),
+        total: count(),
+      })
+      .from(a),
+    db
+      .select({
+        day: sql<string>`to_char(${day}, 'YYYY-MM-DD')`,
+        total: count(),
+        alerts: sql<number>`count(*) filter (where ${alert})`.mapWith(Number),
+      })
+      .from(a)
+      .where(gte(a.createdAt, start14))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`),
+    db
+      .select({ group: sql<string>`split_part(${a.action}, '.', 1)`, n: count() })
+      .from(a)
+      .where(gte(a.createdAt, start30))
+      .groupBy(sql`1`)
+      .orderBy(desc(count()))
+      .limit(8),
+    db.select({ at: a.createdAt, summary: a.summary }).from(a).where(alert).orderBy(desc(a.createdAt)).limit(1),
+  ]);
+  return { ...row, days, groups: groups.filter((g) => g.group in AUDIT_ACTION_GROUPS), lastAlert: lastAlert[0] ?? null };
 }

@@ -10,6 +10,7 @@ export function Brand({ className, compact, tone = "default" }: { className?: st
   return (
     <Link
       href="/dashboard"
+      aria-label={compact ? "Chathuranga — go to dashboard" : undefined}
       className={cn("flex items-center gap-3 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none", className)}
     >
       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">

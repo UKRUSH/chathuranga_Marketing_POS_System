@@ -7,7 +7,7 @@ import { UserMenu } from "@/components/layout/user-menu";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
-import { can, ROLE_INFO, type Role } from "@/lib/auth/permissions";
+import { can, permissionsFor, ROLE_INFO, type Role } from "@/lib/auth/permissions";
 import { lowStockCount } from "@/lib/data/inventory";
 import { listNotifications, unreadCount } from "@/lib/notifications";
 import { requestTime } from "@/lib/now";
@@ -67,12 +67,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
 async function SidebarNav() {
   const user = await requireUser();
-  return <NavLinks role={user.role} badges={await navBadges(user.role)} />;
+  return <NavLinks permissions={permissionsFor(user.role)} badges={await navBadges(user.role)} />;
 }
 
 async function MobileNavForUser() {
   const user = await requireUser();
-  return <MobileNav role={user.role} badges={await navBadges(user.role)} />;
+  return <MobileNav permissions={permissionsFor(user.role)} badges={await navBadges(user.role)} />;
 }
 
 async function HeaderBell() {

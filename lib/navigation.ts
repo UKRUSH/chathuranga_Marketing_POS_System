@@ -18,7 +18,7 @@ import {
   Warehouse,
   type LucideIcon,
 } from "lucide-react";
-import { can, type Permission, type Role } from "@/lib/auth/permissions";
+import type { Permission } from "@/lib/auth/permissions";
 
 export type NavItem = {
   label: string;
@@ -84,10 +84,14 @@ export const NAV_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Sections filtered to what this role can see (empty sections dropped). */
-export function navForRole(role: Role): NavSection[] {
+/**
+ * Sections filtered to the given permissions (empty sections dropped). Pass the user's effective
+ * permissions from the server — they can differ from the built-in defaults.
+ */
+export function navFor(permissions: readonly Permission[]): NavSection[] {
+  const has = new Set(permissions);
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.permissions.some((p) => can(role, p))),
+    items: section.items.filter((item) => item.permissions.some((p) => has.has(p))),
   })).filter((section) => section.items.length > 0);
 }

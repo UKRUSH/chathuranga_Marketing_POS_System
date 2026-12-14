@@ -127,6 +127,7 @@ export function ProductGallery({
             multiple
             className="sr-only"
             tabIndex={-1}
+            aria-label="Choose product photos"
             onChange={(e) => onFiles(e.target.files)}
           />
           {selected && (

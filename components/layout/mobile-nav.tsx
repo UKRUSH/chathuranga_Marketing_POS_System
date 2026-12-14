@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
-import type { Role } from "@/lib/auth/permissions";
+import type { Permission } from "@/lib/auth/permissions";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Brand } from "./brand";
 import { NavLinks } from "./nav-links";
 
 /** Slide-in navigation drawer for phones and tablets (below the lg breakpoint). */
-export function MobileNav({ role, badges }: { role: Role; badges?: Record<string, number> }) {
+export function MobileNav({ permissions, badges }: { permissions: Permission[]; badges?: Record<string, number> }) {
   const [open, setOpen] = useState(false);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pathname = usePathname();
@@ -61,7 +61,7 @@ export function MobileNav({ role, badges }: { role: Role; badges?: Record<string
             </button>
           </div>
           <div className="flex-1 overflow-y-auto px-3 py-3">
-            <NavLinks role={role} badges={badges} onNavigate={() => setOpen(false)} />
+            <NavLinks permissions={permissions} badges={badges} onNavigate={() => setOpen(false)} />
           </div>
           <div className="flex items-center justify-between border-t border-nav-border px-4 py-3.5">
             <span className="text-xs font-medium text-nav-muted">Theme</span>

@@ -118,7 +118,7 @@ export function ImportWizard() {
           <CardDescription>Nothing is saved yet — you&apos;ll see every row checked first.</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4">
-          <input ref={inputRef} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} onChange={(e) => onFile(e.target.files?.[0])} />
+          <input ref={inputRef} type="file" accept=".csv,text/csv" className="sr-only" tabIndex={-1} aria-label="Choose a CSV file" onChange={(e) => onFile(e.target.files?.[0])} />
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
