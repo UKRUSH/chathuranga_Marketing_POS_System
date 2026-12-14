@@ -206,6 +206,10 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
     label: "Returns & refunds",
     actions: { "refund.create": "Return / refund recorded" },
   },
+  report: {
+    label: "Reports",
+    actions: { "report.export": "Report downloaded" },
+  },
   settings: {
     label: "Settings",
     actions: { "settings.update": "Setting changed" },

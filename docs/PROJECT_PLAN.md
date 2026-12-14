@@ -176,8 +176,8 @@ built last because it summarises data from every other module. Each part ends wi
 | 6 | Vehicle Stock: Loading, Transfers & Returns | 7 | 3, 5 | ✅ Done |
 | 7 | Field Sales POS | 8 | 6 | ✅ Done |
 | 8 | Payment Management | 9 | 4, 7 | ✅ Done |
-| 9 | Reports & Export | 10 | 2–8 | ⏳ Next |
-| 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | Planned |
+| 9 | Reports & Export | 10 | 2–8 | ✅ Done |
+| 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | ⏳ Next |
 
 ---
 
@@ -744,20 +744,62 @@ column inside a sub-select from now on.
 
 ---
 
-### Part 9 — Reports & Export
+### Part 9 — Reports & Export ✅
 
-**Delivers**
-- **Sales:** by day/week/month, product, category, customer, team, rep, area; POS vs orders.
-- **Inventory:** stock on hand & value, movement summary, low stock, damaged, slow-moving.
-- **Delivery:** orders by status, success rate, average delivery time, failed reasons, by team.
-- **Financial:** collections by method, outstanding receivables (aging), refunds, cash
-  hand-over differences.
-- **Profit estimation:** revenue − cost of goods (average cost) − discounts, by product/team/period.
-- **Daily vehicle sales summary.**
-- Every report: date-range filter, on-screen table + chart, export **PDF, Excel (.xlsx), CSV**.
+**Status:** Done (14 Dec 2026) — no new migration (reports read the existing tables). Neon still
+needs `0004`–`0007` applied with `npm run db:migrate` if not done yet. New dependency: `pdfkit`.
 
-**Screens:** `/reports` hub + one page per report.
-**Permissions:** `reports.view`, `reports.financial`.
+**Delivers** — 17 reports at `/reports`, grouped Sales · Inventory · Delivery · Financial:
+- **Sales:** *Sales summary* (POS vs delivered orders by day/week/month, discounts),
+  *Sales by product* (or by category), *Sales by customer*, *Sales by team* (or by rep / area),
+  *Daily vehicle summary* (per vehicle per day: POS sales, cash/other collected, deliveries).
+- **Inventory:** *Stock on hand & value* (filter low / out of stock / damaged; cost columns only
+  for users who may see cost), *Stock movements* (opening, in/out by type, closing),
+  *Damaged stock* (damaged write-offs and damaged customer returns), *Slow-moving stock*
+  (nothing sold in 30/60/90/180 days).
+- **Delivery:** *Delivery performance* (per team or per day: delivered, partly, failed, still
+  open, success rate, average time, value), *Failed deliveries* (by reason + list),
+  *Orders by status*.
+- **Financial:** *Collections* (by day/week/month, method or collector), *Receivables aging*
+  (current / 1–30 / 31–60 / 61–90 / 90+ days, plus money awaiting verification), *Returns &
+  refunds*, *Cash hand-overs* (differences), *Profit estimate* (revenue − cost − returns, by
+  period, product, category or team).
+- **Every report:** date range with quick presets (Today, 7 days, 30 days, this/last month, this
+  year), report-specific filters (team, area, category, vehicle…), headline figures, a chart,
+  the table(s) with totals, notes on how figures are worked out, and **Excel (.xlsx), CSV and
+  PDF** downloads of exactly what is on screen. Works on a phone (tables scroll inside their card).
+- **Sales figures** combine POS invoices (completed) and delivered orders (at the value handed
+  over, on the delivery date). Revenue is after line and invoice/order discounts. Cost: POS uses
+  the cost saved on the sale; deliveries use the product's average cost.
+
+**Files:** `lib/reports/` (`core.ts` shared SQL and date helpers, `sales.ts`, `inventory.ts`,
+`delivery.ts`, `financial.ts`, `index.ts` registry), `lib/reports/export/` (`xlsx.ts` — own
+small writer, `csv.ts`, `pdf.ts` — A4 landscape), `components/report-chart.tsx`.
+**Screens:** `/reports` hub, `/reports/[slug]`; downloads `/api/reports/[slug]?format=xlsx|csv|pdf`.
+**Permissions:** `reports.view` plus the module permission (sales / inventory / delivery) decides
+which reports a user sees; `reports.financial` (Admin) for the Financial section and Profit.
+Team leaders only ever see their own team (the team filter is fixed for them). Sales reps have no
+reports. Every download is written to the audit log (`report.export`).
+
+**Verification (14 Dec 2026):** automated browser run on a throwaway local database with the
+demo seed — 22 of 22 checks passed, zero browser console errors: all 17 reports render and
+download in all three formats (51 files; every .xlsx is a valid workbook that openpyxl
+opens), figures match the seed (sales 112,295 = POS 23,495 + delivered 88,800; receivables
+46,615; collections 65,680, cash 28,360), filters, an empty range shows zeros, Office sees 12
+reports and is refused Profit (page and download), Inventory sees 8, the team leader sees only
+Malabe Route (screen and CSV agree), sales rep refused, logged-out download refused (401),
+downloads audited. All 17 report pages checked at 390 px phone width with no sideways scrolling.
+
+**Bugs found and fixed while testing:** totals rows crashed date columns (label moved);
+receivables missed a customer whose only payment was an unverified cheque (now counted with an
+"awaiting verification" column); PDF page footer created an empty extra page; Excel warned about
+a missing default style; discount note was misleading; chart axis label overlapped the title;
+the sales-summary page and its chart were wider than a phone screen.
+
+**Implementation notes for Part 10**
+- The dashboard can reuse `FACTS`/`factsWhere`, `period()` and the report queries in
+  `lib/reports/*` for today / this-month sales, top products, team and vehicle performance,
+  and `ReportChart` for its charts.
 
 ---
 

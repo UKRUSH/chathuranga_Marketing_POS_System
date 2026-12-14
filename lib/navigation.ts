@@ -34,7 +34,7 @@ export type NavItem = {
 export type NavSection = { title: string; items: NavItem[] };
 
 /** Highest part that is built and live. Bump when a part is delivered. */
-export const LIVE_PART = 8;
+export const LIVE_PART = 9;
 
 export const NAV_SECTIONS: NavSection[] = [
   {
@@ -67,7 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Field POS", href: "/pos", icon: ShoppingCart, permissions: ["pos.use"], part: 7 },
       { label: "Sales", href: "/sales", icon: Receipt, permissions: ["sales.view"], part: 7 },
       { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8, match: ["/cash-handovers", "/refunds"] },
-      { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view"], part: 9 },
+      { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view", "reports.financial"], part: 9 },
     ],
   },
   {

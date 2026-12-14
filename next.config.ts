@@ -8,8 +8,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
-  // PGlite ships WebAssembly + data files and pg uses native bindings: load them from node_modules.
-  serverExternalPackages: ["@electric-sql/pglite", "pg"],
+  // PGlite ships WebAssembly + data files, pg uses native bindings and pdfkit reads its font
+  // files from disk: load them from node_modules.
+  serverExternalPackages: ["@electric-sql/pglite", "pg", "pdfkit"],
   poweredByHeader: false,
   turbopack: {
     rules: {
