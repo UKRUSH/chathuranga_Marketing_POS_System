@@ -3306,6 +3306,409 @@ li:first-child > span > span > .sal-rank {
   font-weight: 700;
 }
 
+/* ==================================================================== */
+/* Payments (app/(app)/payments) — reuses .ldg-* tabs/status/rows and   */
+/* .sal-preset / .sal-pill. Method colours: cash green · transfer blue  */
+/* · card violet · cheque amber.                                        */
+/* ==================================================================== */
+
+.pay-method, .pay-method-icon, .pay-split > span {
+  --pay: var(--chart-4);
+}
+:is(.pay-method, .pay-method-icon, .pay-split > span)[data-method="bank_transfer"] { --pay: var(--primary); }
+:is(.pay-method, .pay-method-icon, .pay-split > span)[data-method="card"] { --pay: oklch(0.6 0.17 295); }
+:is(.pay-method, .pay-method-icon, .pay-split > span)[data-method="cheque"] { --pay: var(--chart-3); }
+
+.pay-method {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 999px;
+  padding: 0.125rem 0.55rem;
+  background: color-mix(in oklch, var(--pay) 13%, transparent);
+  color: color-mix(in oklch, var(--pay) 65%, var(--foreground));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+a.pay-method:hover {
+  background: color-mix(in oklch, var(--pay) 22%, transparent);
+}
+.pay-method[data-active] {
+  box-shadow: 0 0 0 1.5px var(--pay);
+}
+.pay-method-icon {
+  background: color-mix(in oklch, var(--pay) 14%, transparent);
+  color: color-mix(in oklch, var(--pay) 70%, var(--foreground));
+}
+
+.pay-split {
+  display: flex;
+  gap: 3px;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  transform-origin: left;
+  animation: inv-grow 700ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.pay-split > span {
+  flex-basis: 0;
+  min-width: 5px;
+  background: var(--pay);
+}
+
+/* Verification queue: warm panel, one card per waiting payment. */
+.pay-queue {
+  border-color: color-mix(in oklch, var(--chart-3) 40%, var(--border));
+  background: linear-gradient(160deg, color-mix(in oklch, var(--chart-3) 9%, var(--surface)), var(--surface) 55%);
+}
+.pay-queue-dot {
+  --ldg-tone: var(--chart-3);
+  animation: ord-pulse 1.8s ease-in-out infinite;
+}
+.pay-queue-item {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: border-color 150ms ease, box-shadow 200ms ease;
+}
+.pay-queue-item:hover {
+  border-color: color-mix(in oklch, var(--chart-3) 50%, var(--border));
+  box-shadow: var(--shadow-card-hover);
+}
+
+/* Document chips ("For" column). */
+.pay-doc {
+  border-radius: 0.35rem;
+  padding: 0.05rem 0.4rem;
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--subtle-foreground);
+}
+.pay-doc[data-kind="advance"] {
+  background: color-mix(in oklch, var(--chart-2) 14%, transparent);
+  color: color-mix(in oklch, var(--chart-2) 70%, var(--foreground));
+  font-family: inherit;
+  font-weight: 600;
+}
+
+.pay-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pay-queue-dot {
+    animation: none;
+  }
+}
+
+/* ==================================================================== */
+/* Cash hand-overs (app/(app)/cash-handovers) — reuses .ldg-* pieces.   */
+/* ==================================================================== */
+
+.hnd-mine {
+  border-color: color-mix(in oklch, var(--chart-4) 40%, var(--border));
+  background: linear-gradient(150deg, color-mix(in oklch, var(--chart-4) 9%, var(--surface)), var(--surface) 55%);
+}
+.hnd-mine-icon {
+  background: var(--chart-4);
+  color: var(--surface);
+  box-shadow: 0 6px 14px -6px color-mix(in oklch, var(--chart-4) 70%, transparent);
+}
+.hnd-mine-row {
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* Collectors still holding cash. */
+.hnd-holder {
+  border: 1px solid var(--border);
+  background: var(--surface-muted-bg);
+  animation: fade-in-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 9) * 35ms);
+}
+.hnd-holder[data-late] {
+  border-color: color-mix(in oklch, var(--destructive) 45%, var(--border));
+  background: color-mix(in oklch, var(--destructive) 5%, var(--surface-muted-bg));
+}
+.hnd-share {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+}
+.hnd-share > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--chart-3);
+  transform-origin: left;
+  animation: inv-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hnd-holder[data-late] .hnd-share > span {
+  background: var(--destructive);
+}
+
+/* Expected vs counted bar + difference pill. */
+.hnd-count, .hnd-diff {
+  --hnd: color-mix(in oklch, var(--foreground) 30%, transparent);
+}
+:is(.hnd-count, .hnd-diff)[data-match="match"] { --hnd: var(--chart-4); }
+:is(.hnd-count, .hnd-diff)[data-match="short"] { --hnd: var(--destructive); }
+:is(.hnd-count, .hnd-diff)[data-match="over"] { --hnd: var(--primary); }
+:is(.hnd-count, .hnd-diff)[data-match="open"] { --hnd: var(--chart-3); }
+.hnd-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  background-image: repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in oklch, var(--foreground) 6%, transparent) 4px 6px);
+}
+.hnd-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--hnd);
+  transform-origin: left;
+  animation: inv-grow 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 120ms;
+}
+.hnd-diff {
+  display: inline-flex;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  background: color-mix(in oklch, var(--hnd) 14%, transparent);
+  color: color-mix(in oklch, var(--hnd) 70%, var(--foreground));
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ==================================================================== */
+/* Returns & refunds (app/(app)/refunds)                                */
+/* ==================================================================== */
+
+.rfd-tip {
+  border: 1px solid color-mix(in oklch, var(--primary) 30%, var(--border));
+  background: color-mix(in oklch, var(--primary) 6%, var(--surface));
+  color: color-mix(in oklch, var(--primary) 30%, var(--foreground));
+}
+.rfd-tip svg {
+  color: var(--primary);
+}
+
+.rfd-row {
+  --rfd: var(--primary);
+  animation: fade-in-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 15) * 18ms);
+}
+.rfd-row[data-kind="order"] { --rfd: oklch(0.6 0.17 295); }
+.rfd-row[data-kind="advance"] { --rfd: var(--chart-2); }
+.rfd-row td:first-child {
+  box-shadow: inset 3px 0 0 0 color-mix(in oklch, var(--rfd) 70%, transparent);
+}
+/* The return just recorded: a soft green glow that fades. */
+.rfd-row[data-new] {
+  animation: rfd-new 2.4s ease-out both;
+}
+@keyframes rfd-new {
+  from {
+    background-color: color-mix(in oklch, var(--chart-4) 22%, transparent);
+  }
+  to {
+    background-color: color-mix(in oklch, var(--chart-4) 6%, transparent);
+  }
+}
+
+/* Source document chip: invoice (blue) · order (violet) · advance (teal). */
+.rfd-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 0.45rem;
+  padding: 0.15rem 0.5rem;
+  background: color-mix(in oklch, var(--rfd) 12%, transparent);
+  color: color-mix(in oklch, var(--rfd) 70%, var(--foreground));
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms ease;
+}
+.rfd-doc:hover {
+  background: color-mix(in oklch, var(--rfd) 22%, transparent);
+}
+
+.rfd-reason {
+  display: flex;
+  min-width: 11rem;
+  max-width: 16rem;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 13px;
+  font-style: italic;
+  color: color-mix(in oklch, var(--foreground) 80%, transparent);
+}
+.rfd-reason svg {
+  margin-top: 0.2rem;
+  color: var(--subtle-foreground);
+}
+
+/* ==================================================================== */
+/* Reports hub (app/(app)/reports)                                      */
+/* One colour per section: Sales blue · Inventory amber · Delivery      */
+/* violet · Financial green → --rep.                                    */
+/* ==================================================================== */
+
+:is(.rep-chip, .rep-recent, .rep-section-icon, .rep-card) {
+  --rep: var(--primary);
+}
+:is(.rep-chip, .rep-recent, .rep-section-icon, .rep-card)[data-section="Inventory"] { --rep: var(--chart-3); }
+:is(.rep-chip, .rep-recent, .rep-section-icon, .rep-card)[data-section="Delivery"] { --rep: oklch(0.6 0.17 295); }
+:is(.rep-chip, .rep-recent, .rep-section-icon, .rep-card)[data-section="Financial"] { --rep: var(--chart-4); }
+
+.rep-toolbar {
+  background: linear-gradient(to bottom, var(--surface), var(--surface-muted-bg));
+}
+.rep-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2rem;
+  padding-inline: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: color-mix(in oklch, var(--foreground) 80%, transparent);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.rep-chip:not([data-section]) {
+  --rep: var(--foreground);
+}
+.rep-chip:hover {
+  border-color: color-mix(in oklch, var(--rep) 40%, var(--border));
+  background: color-mix(in oklch, var(--rep) 7%, var(--surface));
+}
+.rep-chip[data-active] {
+  border-color: color-mix(in oklch, var(--rep) 60%, var(--border));
+  background: color-mix(in oklch, var(--rep) 14%, var(--surface));
+  color: var(--foreground);
+}
+.rep-chip:not([data-section])[data-active] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
+.rep-chip svg {
+  color: var(--rep);
+}
+.rep-chip-count {
+  min-width: 1.25rem;
+  padding: 0 0.375rem;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  text-align: center;
+}
+.rep-chip:not([data-section])[data-active] .rep-chip-count {
+  background: color-mix(in oklch, var(--background) 22%, transparent);
+}
+
+.rep-recent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid color-mix(in oklch, var(--rep) 30%, var(--border));
+  border-radius: 0.6rem;
+  padding: 0.35rem 0.7rem;
+  background: color-mix(in oklch, var(--rep) 6%, var(--surface));
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.rep-recent svg {
+  color: var(--rep);
+}
+.rep-recent:hover {
+  border-color: color-mix(in oklch, var(--rep) 55%, var(--border));
+  background: color-mix(in oklch, var(--rep) 12%, var(--surface));
+}
+
+.rep-section-icon {
+  background: color-mix(in oklch, var(--rep) 14%, transparent);
+  color: color-mix(in oklch, var(--rep) 70%, var(--foreground));
+}
+
+/* Report cards: section-coloured top edge, lift on hover. */
+.rep-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: inset 0 3px 0 0 color-mix(in oklch, var(--rep) 75%, transparent), var(--shadow-card);
+  animation: team-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 9) * 35ms);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease;
+}
+.rep-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in oklch, var(--rep) 40%, var(--border));
+  box-shadow: inset 0 3px 0 0 var(--rep), var(--shadow-card-hover);
+}
+.rep-card:focus-within {
+  border-color: color-mix(in oklch, var(--rep) 50%, var(--border));
+}
+.rep-arrow {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+}
+.rep-card:hover .rep-arrow {
+  transform: translateX(3px);
+  color: var(--rep);
+}
+.rep-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.5rem;
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+  white-space: nowrap;
+}
+.rep-ranges {
+  background: var(--surface-muted-bg);
+}
+.rep-range {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: color-mix(in oklch, var(--rep) 70%, var(--foreground));
+  transition: background-color 150ms ease;
+}
+.rep-range:hover {
+  background: color-mix(in oklch, var(--rep) 14%, transparent);
+}
+.rep-range:focus-visible {
+  outline: 2px solid color-mix(in oklch, var(--ring) 45%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rep-card:hover,
+  .rep-card:hover .rep-arrow {
+    transform: none;
+  }
+}
+
 /* Sign-in page canvas: soft brand glow + map-dot texture. */
 .login-canvas {
   background-color: var(--canvas);

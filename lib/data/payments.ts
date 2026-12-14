@@ -197,6 +197,51 @@ export async function listPayments(f: PaymentFilters, user: CurrentUser) {
   return { rows, total: totals.total, value: totals.value, byMethod: Object.fromEntries(byMethod.map((m) => [m.method, m.value])) as Partial<Record<PaymentMethod, number>> };
 }
 
+/**
+ * Payments-page summary (respecting the user's scope). `today` is the Colombo day (YYYY-MM-DD).
+ * "Collected" counts confirmed money by the day it was received.
+ */
+export async function paymentSummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const confirmed = sql`${p.status} = 'confirmed'`;
+  const day = colomboDay(p.receivedAt);
+  const [row] = await db
+    .select({
+      pendingCount: sql<number>`count(*) filter (where ${p.status} = 'pending')`.mapWith(Number),
+      pendingValue: sql<number>`coalesce(sum(${p.amount}) filter (where ${p.status} = 'pending'), 0)`.mapWith(Number),
+      oldestPendingAt: sql<Date | null>`min(${p.receivedAt}) filter (where ${p.status} = 'pending')`.mapWith((x) => (x ? new Date(x) : null)),
+      todayValue: sql<number>`coalesce(sum(${p.amount}) filter (where ${confirmed} and ${day} = ${today}::date), 0)`.mapWith(Number),
+      todayCount: sql<number>`count(*) filter (where ${confirmed} and ${day} = ${today}::date)`.mapWith(Number),
+      monthValue: sql<number>`coalesce(sum(${p.amount}) filter (where ${confirmed} and ${day} >= ${`${today.slice(0, 7)}-01`}::date), 0)`.mapWith(Number),
+      rejected30: sql<number>`count(*) filter (where ${p.status} = 'rejected' and ${p.receivedAt} >= now() - interval '30 days')`.mapWith(Number),
+    })
+    .from(p)
+    .where(paymentScope(user));
+  return row;
+}
+
+/** The oldest payments waiting for the office to verify (bank transfers, cheques). */
+export async function pendingPaymentsQueue(user: CurrentUser, limit = 4) {
+  const db = await getDb();
+  return db
+    .select({
+      id: p.id,
+      number: p.number,
+      method: p.method,
+      amount: p.amount,
+      receivedAt: p.receivedAt,
+      referenceNo: p.referenceNo,
+      chequeNo: p.chequeNo,
+      collectedByName: p.collectedByName,
+      customerName: sql<string | null>`coalesce(${c.businessName}, ${c.name})`,
+    })
+    .from(p)
+    .leftJoin(c, eq(c.id, p.customerId))
+    .where(and(eq(p.status, "pending"), paymentScope(user)))
+    .orderBy(asc(p.receivedAt))
+    .limit(limit);
+}
+
 export async function paymentStatusCounts(user: CurrentUser) {
   const db = await getDb();
   const rows = await db.select({ status: p.status, n: count() }).from(p).where(paymentScope(user)).groupBy(p.status);
@@ -288,6 +333,41 @@ export async function listHandovers(f: { status?: string; page: number }, user: 
   return { rows, total };
 }
 
+/**
+ * Hand-overs page summary. Office sees everyone; a collector sees their own hand-overs.
+ * `today` is the Colombo day (YYYY-MM-DD).
+ */
+export async function handoverSummary(user: CurrentUser, today: string) {
+  const db = await getDb();
+  const scope = can(user.role, "payments.manage") ? undefined : eq(h.collectorId, user.id);
+  const recent = sql`${h.confirmedAt} >= now() - interval '30 days'`;
+  const [row] = await db
+    .select({
+      pendingCount: sql<number>`count(*) filter (where ${h.status} = 'pending')`.mapWith(Number),
+      pendingValue: sql<number>`coalesce(sum(${h.declaredAmount}) filter (where ${h.status} = 'pending'), 0)`.mapWith(Number),
+      oldestPendingAt: sql<Date | null>`min(${h.createdAt}) filter (where ${h.status} = 'pending')`.mapWith((x) => (x ? new Date(x) : null)),
+      receivedToday: sql<number>`coalesce(sum(${h.countedAmount}) filter (where ${h.status} = 'confirmed' and ${colomboDay(sql`${h.confirmedAt}`)} = ${today}::date), 0)`.mapWith(Number),
+      confirmed30: sql<number>`count(*) filter (where ${h.status} = 'confirmed' and ${recent})`.mapWith(Number),
+      exact30: sql<number>`count(*) filter (where ${h.status} = 'confirmed' and ${recent} and coalesce(${h.difference}, 0) = 0)`.mapWith(Number),
+      short30: sql<number>`coalesce(-sum(${h.difference}) filter (where ${h.status} = 'confirmed' and ${recent} and ${h.difference} < 0), 0)`.mapWith(Number),
+      over30: sql<number>`coalesce(sum(${h.difference}) filter (where ${h.status} = 'confirmed' and ${recent} and ${h.difference} > 0), 0)`.mapWith(Number),
+    })
+    .from(h)
+    .where(scope);
+  return row;
+}
+
+/** Hand-over counts per status (same scope as the list). */
+export async function handoverStatusCounts(user: CurrentUser) {
+  const db = await getDb();
+  const rows = await db
+    .select({ status: h.status, n: count() })
+    .from(h)
+    .where(can(user.role, "payments.manage") ? undefined : eq(h.collectorId, user.id))
+    .groupBy(h.status);
+  return Object.fromEntries(rows.map((x) => [x.status, x.n])) as Record<string, number>;
+}
+
 export async function getHandover(id: string, user: CurrentUser) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();
@@ -308,6 +388,24 @@ export async function getHandover(id: string, user: CurrentUser) {
 /* ------------------------------------------------------------------ */
 /* Refunds                                                             */
 /* ------------------------------------------------------------------ */
+
+/** Returns & refunds summary for this month (Colombo days) and all time. */
+export async function refundSummary(today: string) {
+  const db = await getDb();
+  const month = sql`${colomboDay(sql`${r.createdAt}`)} >= ${`${today.slice(0, 7)}-01`}::date`;
+  const [row] = await db
+    .select({
+      monthCount: sql<number>`count(*) filter (where ${month})`.mapWith(Number),
+      monthReturned: sql<number>`coalesce(sum(${r.returnedValue}) filter (where ${month}), 0)`.mapWith(Number),
+      monthRefunded: sql<number>`coalesce(sum(${r.refundAmount}) filter (where ${month}), 0)`.mapWith(Number),
+      total: count(),
+      fromSales: sql<number>`count(*) filter (where ${r.saleId} is not null)`.mapWith(Number),
+      fromOrders: sql<number>`count(*) filter (where ${r.orderId} is not null)`.mapWith(Number),
+      advances: sql<number>`count(*) filter (where ${r.saleId} is null and ${r.orderId} is null)`.mapWith(Number),
+    })
+    .from(r);
+  return row;
+}
 
 export async function listRefunds(page: number) {
   const db = await getDb();

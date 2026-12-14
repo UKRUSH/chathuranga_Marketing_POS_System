@@ -1,18 +1,21 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowRight, BarChart3, Boxes, Landmark, Truck } from "lucide-react";
+import { BarChart3, Boxes, Gauge, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
-import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requireUser } from "@/lib/auth/dal";
-import { isTeamScoped } from "@/lib/data/delivery";
+import { requireUser, type CurrentUser } from "@/lib/auth/dal";
+import { can, canSeeCost } from "@/lib/auth/permissions";
+import { deliverySummary, isTeamScoped } from "@/lib/data/delivery";
+import { inventorySummary } from "@/lib/data/inventory";
+import { paymentSummary } from "@/lib/data/payments";
+import { salesSummary } from "@/lib/data/pos";
+import { addDaysIso, formatMoney, todayIso } from "@/lib/format";
 import { reportsFor, SECTIONS } from "@/lib/reports";
+import { StockTiles, type StockTile } from "../transfers/stock-ui";
+import { ReportHub, type QuickRange } from "./report-hub";
 
 export const metadata: Metadata = { title: "Reports" };
-
-const ICONS = { Sales: BarChart3, Inventory: Boxes, Delivery: Truck, Financial: Landmark };
 
 export default function ReportsPage() {
   return (
@@ -22,52 +25,80 @@ export default function ReportsPage() {
         title="Reports"
         description="Pick a report, choose the dates, and download it as Excel, CSV or PDF. Every report shows the same numbers on screen and in the download."
       />
-      <Suspense fallback={<Skeleton className="h-96 rounded-xl" />}>
+      <Suspense
+        fallback={
+          <div className="grid gap-6">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              {Array.from({ length: 4 }, (_, i) => (
+                <Skeleton key={i} className="h-[104px] rounded-xl" />
+              ))}
+            </div>
+            <Skeleton className="h-96 rounded-xl" />
+          </div>
+        }
+      >
         <Hub />
       </Suspense>
     </div>
   );
 }
 
+/** "This month at a glance": one tile per area the user may see, each opening the matching report. */
+async function glance(user: CurrentUser, today: string, allowed: Set<string>): Promise<StockTile[]> {
+  const monthFrom = `${today.slice(0, 7)}-01`;
+  const range = `?from=${monthFrom}&to=${today}`;
+  const [sales, pay, stock, dlv] = await Promise.all([
+    can(user.role, "sales.view") ? salesSummary(today, user) : null,
+    can(user.role, "payments.view") || can(user.role, "payments.collect") ? paymentSummary(user, today) : null,
+    can(user.role, "inventory.view") && canSeeCost(user.role) ? inventorySummary() : null,
+    can(user.role, "delivery.view") || can(user.role, "delivery.update") ? deliverySummary(user, today) : null,
+  ]);
+  const tiles: StockTile[] = [];
+  if (sales) tiles.push({ label: "POS sales · this month", value: formatMoney(sales.monthValue), hint: `${formatMoney(sales.todayValue)} today`, icon: BarChart3, tone: "primary", href: `/reports/sales-summary${range}` });
+  if (pay) tiles.push({ label: "Collected · this month", value: formatMoney(pay.monthValue), hint: pay.pendingCount ? `${formatMoney(pay.pendingValue)} awaiting verification` : "Nothing awaiting verification", icon: Wallet, tone: "success", href: `/reports/collections${range}` });
+  if (stock) tiles.push({ label: "Stock value", value: formatMoney(stock.value), hint: `${stock.low} low · ${stock.out} out of stock`, icon: Boxes, tone: stock.out ? "warning" : "muted", href: "/reports/stock-on-hand" });
+  if (dlv) {
+    const done = dlv.monthDone + dlv.monthFailed;
+    const rate = done ? Math.round((dlv.monthDone / done) * 100) : null;
+    tiles.push({
+      label: "Delivery success · 30 days",
+      value: rate == null ? "—" : `${rate}%`,
+      hint: done ? `${dlv.monthDone} delivered · ${dlv.monthFailed} failed` : "No finished deliveries",
+      icon: Gauge,
+      tone: rate == null ? "muted" : rate >= 90 ? "success" : rate >= 75 ? "warning" : "danger",
+      href: `/reports/delivery-performance?from=${addDaysIso(today, -29)}&to=${today}`,
+    });
+  }
+  // Only link to reports this user may open.
+  return tiles.map((t) => (t.href && !allowed.has(t.href.split("?")[0].replace("/reports/", "")) ? { ...t, href: undefined } : t));
+}
+
 async function Hub() {
   const user = await requireUser();
   const reports = reportsFor(user);
   if (!reports.length) return <AccessDenied message="Reports aren't part of your role." />;
+  const today = todayIso();
+  const tiles = await glance(user, today, new Set(reports.map((r) => r.slug)));
+  const ranges: QuickRange[] = [
+    { key: "7", label: "7 days", from: addDaysIso(today, -6), to: today },
+    { key: "30", label: "30 days", from: addDaysIso(today, -29), to: today },
+    { key: "month", label: "This month", from: `${today.slice(0, 7)}-01`, to: today },
+  ];
+
   return (
-    <>
-      {isTeamScoped(user) && <p className="text-sm text-subtle">You see your own team&apos;s figures.</p>}
-      {SECTIONS.map(({ section, description }) => {
-        const list = reports.filter((r) => r.section === section);
-        if (!list.length) return null;
-        const Icon = ICONS[section];
-        return (
-          <section key={section} className="grid gap-3" aria-labelledby={`sec-${section}`}>
-            <div className="flex items-center gap-2">
-              <span className="flex size-8 items-center justify-center rounded-lg bg-primary/12 text-primary">
-                <Icon className="size-4" aria-hidden />
-              </span>
-              <div>
-                <h2 id={`sec-${section}`} className="font-bold">
-                  {section}
-                </h2>
-                <p className="text-xs text-subtle">{description}</p>
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {list.map((r) => (
-                <Card key={r.slug} className="animate-in relative transition-shadow hover:shadow-[var(--shadow-card)]">
-                  <CardContent className="grid h-full content-start gap-1.5 p-5">
-                    <Link href={`/reports/${r.slug}`} className="flex items-center justify-between gap-2 font-semibold after:absolute after:inset-0 hover:text-primary">
-                      {r.title} <ArrowRight className="size-4 shrink-0 text-subtle" aria-hidden />
-                    </Link>
-                    <p className="text-sm text-subtle">{r.description}</p>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </section>
-        );
-      })}
-    </>
+    <div className="grid gap-6">
+      {tiles.length > 0 && (
+        <section aria-label="This month at a glance" className="grid gap-2">
+          <h2 className="text-xs font-semibold tracking-wide text-subtle uppercase">At a glance</h2>
+          <StockTiles tiles={tiles} />
+        </section>
+      )}
+      {isTeamScoped(user) && <p className="text-sm text-subtle">You see your own team&apos;s figures in every report.</p>}
+      <ReportHub
+        reports={reports.map((r) => ({ slug: r.slug, title: r.title, description: r.description, section: r.section, snapshot: !!r.snapshot, days: r.defaults?.days ?? null }))}
+        sections={SECTIONS}
+        ranges={ranges}
+      />
+    </div>
   );
 }
