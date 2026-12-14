@@ -478,6 +478,146 @@ body {
   }
 }
 
+/* ==================================================================== */
+/* Notification centre (app/(app)/notifications)                        */
+/* Rows carry data-tone (primary | success | warning | danger) and      */
+/* data-unread; the tone drives the unread accent bar and tint.          */
+/* ==================================================================== */
+
+.notif-row {
+  --notif-tone: var(--primary);
+  transition: background-color 160ms ease;
+  animation: fade-in-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(min(var(--i, 0), 14) * 24ms);
+}
+.notif-row[data-tone="success"] { --notif-tone: var(--chart-4); }
+.notif-row[data-tone="warning"] { --notif-tone: var(--chart-3); }
+.notif-row[data-tone="danger"] { --notif-tone: var(--destructive); }
+
+.notif-row:hover {
+  background-color: color-mix(in oklch, var(--accent) 55%, transparent);
+}
+.notif-row[data-unread] {
+  background-color: color-mix(in oklch, var(--notif-tone) 5%, transparent);
+}
+.notif-row[data-unread]:hover {
+  background-color: color-mix(in oklch, var(--notif-tone) 9%, transparent);
+}
+/* Unread accent bar on the left edge. */
+.notif-row::before {
+  content: "";
+  position: absolute;
+  inset-block: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--notif-tone);
+  transform: scaleY(0);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.notif-row[data-unread]::before {
+  transform: scaleY(1);
+}
+.notif-row[data-unread] .notif-icon {
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--notif-tone) 14%, transparent);
+}
+.notif-row:not([data-unread]) .notif-icon {
+  opacity: 0.8;
+}
+
+.notif-chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+}
+.notif-row:hover .notif-chevron {
+  transform: translateX(3px);
+  color: var(--primary);
+}
+
+/* Unread dot that turns into a check on hover / focus. */
+.notif-mark .notif-dot,
+.notif-mark .notif-check {
+  transition: opacity 150ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.notif-mark .notif-dot {
+  background: var(--notif-tone);
+}
+.notif-mark .notif-check {
+  opacity: 0;
+  transform: scale(0.6);
+}
+.notif-mark:hover .notif-dot,
+.notif-mark:focus-visible .notif-dot {
+  opacity: 0;
+  transform: scale(0.4);
+}
+.notif-mark:hover .notif-check,
+.notif-mark:focus-visible .notif-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.notif-day {
+  background-color: var(--surface-muted-bg);
+}
+
+/* Small unread counter used on the filters. */
+.notif-count {
+  display: inline-flex;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 0.375rem;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Horizontal type filters: scroll on narrow screens without a visible bar. */
+.notif-tabs {
+  scrollbar-width: none;
+  scroll-snap-type: x proximity;
+}
+.notif-tabs::-webkit-scrollbar {
+  display: none;
+}
+.notif-tabs > * {
+  scroll-snap-align: start;
+}
+
+/* Summary tiles: a tone-coloured top edge, lifting slightly when clickable. */
+.notif-tile {
+  --notif-tone: var(--primary);
+  position: relative;
+  overflow: hidden;
+  transition: box-shadow 200ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease;
+}
+.notif-tile[data-tone="success"] { --notif-tone: var(--chart-4); }
+.notif-tile[data-tone="danger"] { --notif-tone: var(--destructive); }
+.notif-tile[data-tone="muted"] { --notif-tone: var(--border); }
+.notif-tile::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 3px;
+  background: var(--notif-tone);
+  opacity: 0.85;
+}
+.notif-tile-link:hover {
+  box-shadow: var(--shadow-card-hover);
+  transform: translateY(-2px);
+  border-color: color-mix(in oklch, var(--notif-tone) 35%, var(--border));
+}
+.notif-tile-link:focus-visible {
+  outline: 3px solid color-mix(in oklch, var(--ring) 35%, transparent);
+  outline-offset: 2px;
+}
+
 /* Sign-in page canvas: soft brand glow + map-dot texture. */
 .login-canvas {
   background-color: var(--canvas);

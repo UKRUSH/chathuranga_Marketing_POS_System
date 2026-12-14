@@ -131,6 +131,22 @@ export async function unreadCount(user: Reader): Promise<number> {
   return Number(result.rows[0]?.n ?? 0);
 }
 
+export type NotificationTypeStats = { type: string; total: number; unread: number; today: number };
+
+/** Per-type counts of what this user can see: total, unread and created today (Colombo time). */
+export async function notificationStats(user: Reader): Promise<NotificationTypeStats[]> {
+  const db = await getDb();
+  const result = await db.execute<{ type: string; total: string; unread: string; today: string }>(
+    sql`select n.type,
+          count(*) as total,
+          count(*) filter (where not exists (select 1 from notification_reads r where r.notification_id = n.id and r.user_id = ${user.id}::uuid)) as unread,
+          count(*) filter (where n.created_at >= (date_trunc('day', now() at time zone 'Asia/Colombo') at time zone 'Asia/Colombo')) as today
+        from notifications n where ${visibleTo(user)}
+        group by n.type`,
+  );
+  return result.rows.map((r) => ({ type: r.type, total: Number(r.total), unread: Number(r.unread), today: Number(r.today) }));
+}
+
 /** Newest first, created after `since` (used by the live stream). */
 export async function notificationsSince(user: Reader, since: Date, limit = 20): Promise<NotificationItem[]> {
   const db = await getDb();

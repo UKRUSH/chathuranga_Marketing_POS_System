@@ -43,6 +43,19 @@ export function formatRelative(value: Date | string | number, now: number = Date
   return formatDate(value);
 }
 
+const dayKeyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+const dayHeadingFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long" });
+const dayHeadingYearFmt = new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
+/** "Today", "Yesterday", "Monday 8 December" or, for another year, "Mon 8 Dec 2025" (Colombo days). */
+export function formatDayHeading(value: Date | string | number, now: number = Date.now()): string {
+  const d = toDate(value);
+  const key = dayKeyFmt.format(d);
+  if (key === dayKeyFmt.format(now)) return "Today";
+  if (key === dayKeyFmt.format(now - 86_400_000)) return "Yesterday";
+  return key.slice(0, 4) === dayKeyFmt.format(now).slice(0, 4) ? dayHeadingFmt.format(d) : dayHeadingYearFmt.format(d);
+}
+
 /** Today's date in Colombo as YYYY-MM-DD (for <input type="date"> defaults and limits). */
 export function todayIso(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(new Date());

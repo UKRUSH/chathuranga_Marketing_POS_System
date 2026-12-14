@@ -51,7 +51,7 @@ const TONES = {
 export function NotificationIcon({ type, className }: { type: string; className?: string }) {
   const Icon = ICONS[type] ?? Bell;
   return (
-    <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", TONES[notificationMeta(type).tone], className)} aria-hidden>
+    <span className={cn("notif-icon flex size-9 shrink-0 items-center justify-center rounded-xl", TONES[notificationMeta(type).tone], className)} aria-hidden>
       <Icon className="size-4" />
     </span>
   );
