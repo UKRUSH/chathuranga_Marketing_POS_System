@@ -1,8 +1,45 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Barcode, Receipt as ReceiptIcon, ShoppingCart as ShoppingCartIcon, CircleX, Navigation, PackageCheck, Truck, Wrench, CalendarClock, ClipboardList, FilePen, PhoneCall, Plus, CircleCheck, FolderTree, Package, PackageX, TriangleAlert, CircleDashed, ShieldAlert, Sparkles, UserCheck, Users, Wifi } from "lucide-react";
+import {
+  ArrowRight,
+  Barcode,
+  CreditCard,
+  FileBarChart2,
+  UserCog,
+  Receipt as ReceiptIcon,
+  ShoppingCart as ShoppingCartIcon,
+  CircleX,
+  Navigation,
+  PackageCheck,
+  Truck,
+  Wrench,
+  CalendarClock,
+  ClipboardList,
+  FilePen,
+  PhoneCall,
+  Plus,
+  FolderTree,
+  Package,
+  PackageX,
+  TriangleAlert,
+  ShieldAlert,
+  UserCheck,
+  Users,
+  Wifi,
+} from "lucide-react";
 import { AuditList } from "@/components/audit-list";
+import { LiveRefresh } from "@/components/dashboard/live-refresh";
+import {
+  KpiRow,
+  OrdersStatusCard,
+  PendingDeliveriesCard,
+  SalesTrendCard,
+  TeamPerformanceCard,
+  TopProductsCard,
+  VehiclePerformanceCard,
+  WaitingForYouCard,
+} from "@/components/dashboard/sections";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,125 +49,315 @@ import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
 import { recentAuditLogs, failedLoginsSince } from "@/lib/data/audit";
 import { coreStats } from "@/lib/data/dashboard";
 import { inventorySummary, lowStockProducts } from "@/lib/data/inventory";
-import { deliveryDashboardStats, getMyTeam, isTeamScoped, unassignedOrderCount } from "@/lib/data/delivery";
+import { deliveryDashboardStats, getMyTeam, isTeamScoped } from "@/lib/data/delivery";
 import { orderDashboardStats } from "@/lib/data/orders";
-import { vehicleStockSummary } from "@/lib/data/vehicle-stock";
 import { salesSummary } from "@/lib/data/pos";
 import { paymentDashboard, receivablesTotal } from "@/lib/data/payments";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { productStats } from "@/lib/data/products";
 import { formatQty, roundQty } from "@/lib/products";
-import { LIVE_PART } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import { requestTime } from "@/lib/now";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-const ROADMAP = [
-  "Core Platform, User Roles & Security",
-  "Product & Category Management",
-  "Warehouse Inventory Management",
-  "Customers & Call-Center Orders",
-  "Delivery Teams & Vehicles",
-  "Vehicle Stock: Loading, Transfers & Returns",
-  "Field Sales POS",
-  "Payment Management",
-  "Reports & Export",
-  "Admin Dashboard, Notifications & Launch",
-];
-
+/**
+ * One dashboard for everyone, assembled from what each person is responsible for: figures and
+ * charts for managers, approvals for Inventory and the office, today's run and cash in hand for
+ * delivery teams. Sections refresh live when something changes (see LiveRefresh).
+ */
 export default function DashboardPage() {
   return (
-    <div className="grid gap-6">
+    <div className="grid grid-cols-1 gap-6">
       <Suspense fallback={<Skeleton className="h-36 rounded-xl" />}>
         <Greeting />
       </Suspense>
-
-      <Suspense
-        fallback={
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            {Array.from({ length: 4 }, (_, i) => (
-              <Skeleton key={i} className="h-28 rounded-xl" />
-            ))}
-          </div>
-        }
-      >
-        <Stats />
+      <Suspense fallback={<DashboardSkeleton />}>
+        <LiveDashboard />
       </Suspense>
-
-      <div className="grid gap-6 lg:grid-cols-5">
-        <div className="grid content-start gap-6 lg:col-span-3">
-          <Suspense fallback={null}>
-            <SalesCard />
-          </Suspense>
-          <Suspense fallback={null}>
-            <MoneyCard />
-          </Suspense>
-          <Suspense fallback={null}>
-            <DeliverySummary />
-          </Suspense>
-          <Suspense fallback={null}>
-            <VehicleStockAlerts />
-          </Suspense>
-          <Suspense fallback={null}>
-            <OrdersSummary />
-          </Suspense>
-          <Suspense fallback={null}>
-            <InventoryAlerts />
-          </Suspense>
-          <Suspense fallback={null}>
-            <ProductsSummary />
-          </Suspense>
-          <Suspense fallback={<CardSkeleton />}>
-            <RecentActivity />
-          </Suspense>
-        </div>
-        <div className="grid content-start gap-6 lg:col-span-2">
-          <Suspense fallback={<CardSkeleton />}>
-            <MyAccess />
-          </Suspense>
-          <Roadmap />
-        </div>
-      </div>
     </div>
   );
 }
 
-async function Greeting() {
-  const user = await requireUser();
-  const hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Asia/Colombo" }).format(new Date()));
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+function DashboardSkeleton() {
+  return (
+    <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <Skeleton key={i} className="h-28 rounded-xl" />
+        ))}
+      </div>
+      <Skeleton className="h-80 rounded-xl" />
+    </div>
+  );
+}
 
-  const today = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Colombo" }).format(new Date());
+function SectionLabel({ id, title, children, className }: { id: string; title: string; children?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("flex items-center gap-3", className)}>
+      <h2 id={id} className="text-xs font-bold tracking-[0.12em] whitespace-nowrap text-subtle uppercase">
+        {title}
+      </h2>
+      <span className="h-px flex-1 bg-border" aria-hidden />
+      {children}
+    </div>
+  );
+}
+
+function Row({ children, split }: { children: ReactNode; split?: "halves" | "wide" }) {
+  return (
+    <div className={cn("grid grid-cols-1 gap-6", split === "halves" && "lg:grid-cols-2", split === "wide" && "xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}>
+      {children}
+    </div>
+  );
+}
+
+async function LiveDashboard() {
+  const user = await requireUser();
+  const today = todayIso();
+  const r = user.role;
+  const sales = can(r, "sales.view");
+  const scoped = isTeamScoped(user);
+  const showOrders = can(r, "orders.view") && !scoped;
+  const showWaiting =
+    can(r, "inventory.approve") ||
+    canUseVehicleStock(r) ||
+    can(r, "payments.view") ||
+    can(r, "payments.collect") ||
+    can(r, "delivery.manage") ||
+    can(r, "orders.manage");
+  const showPending = can(r, "delivery.view") || can(r, "delivery.update");
+  const updated = new Intl.DateTimeFormat("en-GB", {
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Colombo",
+  }).format(new Date(requestTime()));
+  const card = <T,>(node: T) => <Suspense fallback={<CardSkeleton />}>{node as ReactNode}</Suspense>;
 
   return (
-    <section className="animate-in relative overflow-hidden rounded-xl bg-nav text-nav-strong shadow-[var(--shadow-card)]">
-      <div className="absolute inset-y-0 left-0 w-1 bg-primary" aria-hidden />
-      <svg aria-hidden className="pointer-events-none absolute -top-28 -right-20 size-80 text-primary/30" viewBox="0 0 400 400" fill="none">
-        <circle cx="200" cy="200" r="199" stroke="currentColor" />
-        <circle cx="200" cy="200" r="140" stroke="currentColor" />
-        <circle cx="200" cy="200" r="80" stroke="currentColor" />
-      </svg>
-      <div className="relative flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
-        <div className="grid gap-1.5">
-          <p className="text-xs font-semibold tracking-[0.1em] text-primary uppercase">
-            {greeting} · {today}
-          </p>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-[28px]">{user.fullName}</h1>
-          <p className="flex flex-wrap items-center gap-2 text-sm text-nav-foreground">
-            <span className="rounded-md bg-primary px-2 py-0.5 text-[11.5px] font-semibold text-primary-foreground">{ROLE_INFO[user.role].label}</span>
-            <span>{user.designation}</span>
-            <span aria-hidden>·</span>
-            <span className="font-mono text-xs">{user.employeeCode}</span>
-          </p>
+    <div className="grid grid-cols-1 gap-6">
+      <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-today">
+        <SectionLabel id="dash-today" title="Today at a glance">
+          <LiveRefresh renderedAt={updated} />
+        </SectionLabel>
+        <Suspense fallback={<Skeleton className="h-32 rounded-xl" />}>
+          <KpiRow user={user} today={today} />
+        </Suspense>
+      </section>
+
+      {(showWaiting || showPending) && (
+        <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-work">
+          <SectionLabel id="dash-work" title="Work queue" />
+          <Row split={showWaiting && showPending ? "halves" : undefined}>
+            {showWaiting && card(<WaitingForYouCard user={user} today={today} />)}
+            {showPending && card(<PendingDeliveriesCard user={user} today={today} />)}
+          </Row>
+        </section>
+      )}
+
+      {(sales || showOrders) && (
+        <section className="grid grid-cols-1 gap-6" aria-labelledby="dash-perf">
+          <SectionLabel id="dash-perf" title="Performance" className="-mb-3" />
+          <Row split={sales && showOrders ? "wide" : undefined}>
+            {sales && card(<SalesTrendCard user={user} today={today} />)}
+            {showOrders && card(<OrdersStatusCard user={user} today={today} />)}
+          </Row>
+          {sales && (
+            <Row split={scoped ? undefined : "halves"}>
+              {card(<TopProductsCard user={user} today={today} />)}
+              {!scoped && card(<TeamPerformanceCard user={user} today={today} />)}
+            </Row>
+          )}
+          {sales && !scoped && card(<VehiclePerformanceCard user={user} today={today} />)}
+        </section>
+      )}
+
+      <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-modules">
+        <SectionLabel id="dash-modules" title="Modules & activity" />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
+          <div className="grid min-w-0 content-start gap-6 lg:col-span-3">
+            <Suspense fallback={null}>
+              <SalesCard />
+            </Suspense>
+            <Suspense fallback={null}>
+              <MoneyCard />
+            </Suspense>
+            <Suspense fallback={null}>
+              <DeliverySummary />
+            </Suspense>
+            <Suspense fallback={null}>
+              <OrdersSummary />
+            </Suspense>
+            <Suspense fallback={null}>
+              <InventoryAlerts />
+            </Suspense>
+            <Suspense fallback={null}>
+              <ProductsSummary />
+            </Suspense>
+          </div>
+          <div className="grid min-w-0 content-start gap-6 lg:col-span-2">
+            <Suspense fallback={<CardSkeleton />}>
+              <RecentActivity />
+            </Suspense>
+            <Suspense fallback={<CardSkeleton />}>
+              <MyAccess />
+            </Suspense>
+          </div>
         </div>
-        <Link
-          href="/profile"
-          className="inline-flex h-10 items-center gap-2 self-start rounded-lg border border-nav-border bg-nav-hover px-4 text-sm font-semibold text-nav-strong transition-colors hover:border-primary sm:self-auto"
-        >
-          My profile &amp; security <ArrowRight className="size-4" />
-        </Link>
+      </section>
+
+      <Suspense fallback={null}>
+        <Stats />
+      </Suspense>
+    </div>
+  );
+}
+
+type QuickAction = { href: string; label: string; icon: typeof Plus };
+
+/** The few things each role starts most often — at most four. */
+function quickActions(role: Parameters<typeof can>[0]): QuickAction[] {
+  const all: (QuickAction & { show: boolean })[] = [
+    {
+      show: can(role, "orders.create"),
+      href: "/orders/new",
+      label: "New order",
+      icon: Plus,
+    },
+    {
+      show: can(role, "delivery.manage"),
+      href: "/deliveries/assign",
+      label: "Assign orders",
+      icon: ClipboardList,
+    },
+    {
+      show: can(role, "pos.use"),
+      href: "/pos",
+      label: "Open POS",
+      icon: ShoppingCartIcon,
+    },
+    {
+      show: can(role, "transfers.request"),
+      href: "/transfers/new",
+      label: "Request loading",
+      icon: Truck,
+    },
+    {
+      show: can(role, "transfers.approve"),
+      href: "/transfers?status=pending",
+      label: "Loadings",
+      icon: Truck,
+    },
+    {
+      show: can(role, "inventory.manage"),
+      href: "/inventory/receipts/new",
+      label: "Receive goods",
+      icon: PackageCheck,
+    },
+    {
+      show: can(role, "payments.manage") || can(role, "payments.collect"),
+      href: "/payments/new",
+      label: "Record payment",
+      icon: CreditCard,
+    },
+    {
+      show: can(role, "reports.view") || can(role, "reports.financial"),
+      href: "/reports",
+      label: "Reports",
+      icon: FileBarChart2,
+    },
+  ];
+  return all.filter((a) => a.show).slice(0, 4);
+}
+
+async function Greeting() {
+  const user = await requireUser();
+  const now = new Date(requestTime());
+  const hour = Number(
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "numeric",
+      hour12: false,
+      timeZone: "Asia/Colombo",
+    }).format(now),
+  );
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const today = new Intl.DateTimeFormat("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Colombo",
+  }).format(now);
+  const actions = quickActions(user.role);
+
+  return (
+    <section className="animate-in relative overflow-hidden rounded-2xl bg-nav text-nav-strong shadow-[var(--shadow-card)]">
+      <div className="absolute inset-y-0 left-0 w-1 bg-[linear-gradient(180deg,var(--primary),var(--chart-2))]" aria-hidden />
+      {/* map texture + a delivery route, echoing the sign-in scene */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(color-mix(in_oklch,var(--nav-fg-strong)_9%,transparent)_1px,transparent_1px)] [background-size:16px_16px] [mask-image:linear-gradient(90deg,transparent_35%,black)]"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-24 -right-24 size-80 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_26%,transparent),transparent)]"
+      />
+      <svg aria-hidden className="pointer-events-none absolute right-6 bottom-0 hidden h-[88%] text-primary md:block" viewBox="0 0 260 120" fill="none">
+        <path
+          d="M 10 104 C 60 104, 70 40, 120 40 S 190 80, 246 22"
+          stroke="currentColor"
+          strokeOpacity="0.55"
+          strokeWidth="2"
+          strokeDasharray="3 7"
+          strokeLinecap="round"
+        />
+        <circle cx="10" cy="104" r="5" fill="var(--nav-bg)" stroke="currentColor" strokeWidth="2" />
+        <circle cx="120" cy="40" r="4" fill="var(--nav-bg)" stroke="currentColor" strokeWidth="2" />
+        <path d="M 246 30 C 238 21, 238 12, 246 10 C 254 12, 254 21, 246 30 Z" fill="var(--chart-2)" />
+        <circle cx="246" cy="17" r="2.5" fill="var(--nav-bg)" />
+      </svg>
+
+      <div className="relative grid gap-5 p-6 sm:p-7">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="grid gap-1.5">
+            <p className="text-xs font-semibold tracking-[0.1em] text-primary uppercase">
+              {greeting} · {today}
+            </p>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-[30px]">{user.fullName}</h1>
+            <p className="flex flex-wrap items-center gap-2 text-sm text-nav-foreground">
+              <span className="rounded-md bg-primary px-2 py-0.5 text-[11.5px] font-semibold text-primary-foreground">{ROLE_INFO[user.role].label}</span>
+              <span>{user.designation}</span>
+              <span aria-hidden>·</span>
+              <span className="font-mono text-xs">{user.employeeCode}</span>
+            </p>
+          </div>
+          <Link
+            href="/profile"
+            className="inline-flex h-9 items-center gap-2 self-start rounded-lg border border-nav-border bg-nav-hover px-3.5 text-[13px] font-semibold text-nav-strong transition-colors hover:border-primary"
+          >
+            <UserCog className="size-4" aria-hidden /> My profile &amp; security
+          </Link>
+        </div>
+        {actions.length > 0 && (
+          <nav aria-label="Quick actions" className="flex flex-wrap gap-2">
+            {actions.map((a, i) => (
+              <Link
+                key={a.href}
+                href={a.href}
+                className={cn(
+                  "inline-flex h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]",
+                  i === 0
+                    ? "bg-primary text-primary-foreground hover:bg-[color-mix(in_oklch,var(--primary)_88%,white)]"
+                    : "border border-nav-border bg-nav-hover text-nav-strong hover:border-primary",
+                )}
+              >
+                <a.icon className="size-4" aria-hidden /> {a.label}
+              </Link>
+            ))}
+          </nav>
+        )}
       </div>
     </section>
   );
@@ -147,9 +374,27 @@ async function Stats() {
   ]);
 
   const tiles = [
-    { label: "Employees", value: stats.employees, hint: `${stats.activeEmployees} active`, icon: Users, tone: "text-primary bg-primary/12" },
-    { label: "Active logins", value: stats.activeAccounts, hint: "user accounts", icon: UserCheck, tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14" },
-    { label: "Online now", value: stats.onlineUsers, hint: "active in last 30 min", icon: Wifi, tone: "text-success bg-success/14" },
+    {
+      label: "Employees",
+      value: stats.employees,
+      hint: `${stats.activeEmployees} active`,
+      icon: Users,
+      tone: "text-primary bg-primary/12",
+    },
+    {
+      label: "Active logins",
+      value: stats.activeAccounts,
+      hint: "user accounts",
+      icon: UserCheck,
+      tone: "text-[var(--chart-2)] bg-[var(--chart-2)]/14",
+    },
+    {
+      label: "Online now",
+      value: stats.onlineUsers,
+      hint: "active in last 30 min",
+      icon: Wifi,
+      tone: "text-success bg-success/14",
+    },
     ...(showSecurity
       ? [
           {
@@ -164,24 +409,27 @@ async function Stats() {
   ];
 
   return (
-    <div className={cn("grid grid-cols-2 gap-4", tiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
-      {tiles.map(({ label, value, hint, icon: Icon, tone }) => (
-        <Card key={label} className="animate-in">
-          <CardContent className="grid gap-3 p-5">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold tracking-wide text-subtle uppercase">{label}</p>
-              <span className={cn("flex size-9 items-center justify-center rounded-xl", tone)}>
-                <Icon className="size-4" aria-hidden />
-              </span>
-            </div>
-            <div>
-              <p className="text-3xl font-extrabold tracking-tight tabular-nums">{value}</p>
-              <p className="text-xs text-subtle">{hint}</p>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
+    <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-system">
+      <SectionLabel id="dash-system" title="System" />
+      <div className={cn("grid grid-cols-2 gap-4", tiles.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+        {tiles.map(({ label, value, hint, icon: Icon, tone }) => (
+          <Card key={label} className="animate-in">
+            <CardContent className="grid gap-3 p-5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold tracking-wide text-subtle uppercase">{label}</p>
+                <span className={cn("flex size-9 items-center justify-center rounded-xl", tone)}>
+                  <Icon className="size-4" aria-hidden />
+                </span>
+              </div>
+              <div>
+                <p className="text-3xl font-extrabold tracking-tight tabular-nums">{value}</p>
+                <p className="text-xs text-subtle">{hint}</p>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -204,11 +452,7 @@ async function RecentActivity() {
         )}
       </CardHeader>
       <CardContent className="pt-2">
-        {entries.length === 0 ? (
-          <p className="py-6 text-center text-sm text-subtle">No activity yet.</p>
-        ) : (
-          <AuditList entries={entries} compact />
-        )}
+        {entries.length === 0 ? <p className="py-6 text-center text-sm text-subtle">No activity yet.</p> : <AuditList entries={entries} compact />}
       </CardContent>
     </Card>
   );
@@ -232,47 +476,9 @@ async function MyAccess() {
         {groups.map((g) => (
           <div key={g.group} className="surface-muted flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm">
             <span className="font-medium">{g.group}</span>
-            <Badge variant={g.granted === g.total ? "success" : "muted"}>
-              {g.granted === g.total ? "Full" : `${g.granted} of ${g.total}`}
-            </Badge>
+            <Badge variant={g.granted === g.total ? "success" : "muted"}>{g.granted === g.total ? "Full" : `${g.granted} of ${g.total}`}</Badge>
           </div>
         ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-function Roadmap() {
-  return (
-    <Card className="animate-in">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Sparkles className="size-4 text-primary" aria-hidden /> System rollout
-        </CardTitle>
-        <CardDescription>Modules are delivered in 10 parts. Finished parts unlock in the menu.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <ol className="grid gap-2.5">
-          {ROADMAP.map((name, i) => {
-            const part = i + 1;
-            const done = part <= LIVE_PART;
-            const next = part === LIVE_PART + 1;
-            return (
-              <li key={name} className="flex items-center gap-3 text-sm">
-                {done ? (
-                  <CircleCheck className="size-4 shrink-0 text-success" aria-label="Done" />
-                ) : (
-                  <CircleDashed className={cn("size-4 shrink-0", next ? "text-primary" : "text-subtle/60")} aria-label="Planned" />
-                )}
-                <span className={cn("flex-1", done ? "font-semibold" : "text-subtle")}>
-                  <span className="mr-1.5 font-mono text-xs">{String(part).padStart(2, "0")}</span>
-                  {name}
-                </span>
-                {next && <Badge>Next</Badge>}
-              </li>
-            );
-          })}
-        </ol>
       </CardContent>
     </Card>
   );
@@ -285,10 +491,27 @@ async function ProductsSummary() {
   const manage = can(user.role, "products.manage");
 
   const items = [
-    { label: "Active products", value: stats.active, icon: Package, href: "/products" },
-    { label: "Categories", value: stats.categories, icon: FolderTree, href: "/categories" },
+    {
+      label: "Active products",
+      value: stats.active,
+      icon: Package,
+      href: "/products",
+    },
+    {
+      label: "Categories",
+      value: stats.categories,
+      icon: FolderTree,
+      href: "/categories",
+    },
     ...(manage
-      ? [{ label: "Without barcode", value: stats.withoutBarcode, icon: Barcode, href: "/products?view=table" }]
+      ? [
+          {
+            label: "Without barcode",
+            value: stats.withoutBarcode,
+            icon: Barcode,
+            href: "/products?view=table",
+          },
+        ]
       : []),
   ];
 
@@ -297,7 +520,9 @@ async function ProductsSummary() {
       <CardHeader className="flex-row items-start justify-between gap-3">
         <div className="grid gap-1">
           <CardTitle>Product catalogue</CardTitle>
-          <CardDescription>{stats.total - stats.active > 0 ? `${stats.total - stats.active} inactive products hidden from sales` : "Everything currently for sale"}</CardDescription>
+          <CardDescription>
+            {stats.total - stats.active > 0 ? `${stats.total - stats.active} inactive products hidden from sales` : "Everything currently for sale"}
+          </CardDescription>
         </div>
         <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm" })}>
           Open <ArrowRight />
@@ -339,14 +564,9 @@ async function InventoryAlerts() {
         </Link>
       </CardHeader>
       <CardContent className="grid gap-3">
-        {summary.pendingAdjustments > 0 && can(user.role, "inventory.approve") && (
-          <Link href="/inventory/adjustments?status=pending" className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
-            <ShieldAlert className="size-4" aria-hidden />
-            {summary.pendingAdjustments} stock adjustment{summary.pendingAdjustments === 1 ? "" : "s"} waiting for approval
-            <ArrowRight className="ml-auto size-4" />
-          </Link>
-        )}
-        {low.length > 0 && (
+        {low.length === 0 ? (
+          <p className="text-sm text-subtle">No product is at or below its alert level.</p>
+        ) : (
           <ul className="grid gap-2">
             {low.map((p) => {
               const available = roundQty(p.onHand - p.reserved);
@@ -354,7 +574,11 @@ async function InventoryAlerts() {
               return (
                 <li key={p.id}>
                   <Link href={`/inventory/${p.id}`} className="surface-muted flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm hover:bg-accent/50">
-                    {out ? <PackageX className="size-4 shrink-0 text-destructive" aria-hidden /> : <TriangleAlert className="size-4 shrink-0 text-[color-mix(in_oklch,var(--chart-3)_50%,var(--foreground))]" aria-hidden />}
+                    {out ? (
+                      <PackageX className="size-4 shrink-0 text-destructive" aria-hidden />
+                    ) : (
+                      <TriangleAlert className="size-4 shrink-0 text-[color-mix(in_oklch,var(--chart-3)_50%,var(--foreground))]" aria-hidden />
+                    )}
                     <span className="flex-1 truncate font-medium">{p.name}</span>
                     <span className={cn("text-xs font-semibold tabular-nums", out ? "text-destructive" : "text-subtle")}>
                       {formatQty(available)} / {formatQty(p.reorderLevel)} {p.unit}
@@ -375,10 +599,30 @@ async function OrdersSummary() {
   if (!can(user.role, "orders.create")) return null;
   const s = await orderDashboardStats(todayIso());
   const items = [
-    { label: "Taken today", value: String(s.today), icon: PhoneCall, href: "/orders?status=all" },
-    { label: "Due for delivery today", value: String(s.dueToday), icon: CalendarClock, href: `/orders?from=${todayIso()}&to=${todayIso()}` },
-    { label: "Confirmed, waiting for a team", value: String(s.awaitingTeam), icon: ClipboardList, href: "/orders?status=confirmed" },
-    { label: "Drafts to finish", value: String(s.drafts), icon: FilePen, href: "/orders?status=draft" },
+    {
+      label: "Taken today",
+      value: String(s.today),
+      icon: PhoneCall,
+      href: "/orders?status=all",
+    },
+    {
+      label: "Due for delivery today",
+      value: String(s.dueToday),
+      icon: CalendarClock,
+      href: `/orders?from=${todayIso()}&to=${todayIso()}`,
+    },
+    {
+      label: "Confirmed, waiting for a team",
+      value: String(s.awaitingTeam),
+      icon: ClipboardList,
+      href: "/orders?status=confirmed",
+    },
+    {
+      label: "Drafts to finish",
+      value: String(s.drafts),
+      icon: FilePen,
+      href: "/orders?status=draft",
+    },
   ];
   return (
     <Card className="animate-in">
@@ -413,20 +657,37 @@ async function DeliverySummary() {
   if (!can(user.role, "delivery.view") && !can(user.role, "delivery.update")) return null;
   const today = todayIso();
   const scoped = isTeamScoped(user);
-  const manage = can(user.role, "delivery.manage");
-  const [stats, waiting, myTeam] = await Promise.all([
-    deliveryDashboardStats(today, user),
-    manage ? unassignedOrderCount(today) : Promise.resolve(0),
-    scoped ? getMyTeam(user) : Promise.resolve(null),
-  ]);
+  const [stats, myTeam] = await Promise.all([deliveryDashboardStats(today, user), scoped ? getMyTeam(user) : Promise.resolve(null)]);
   const d = stats.deliveries;
   const items = [
-    { label: "To deliver today", value: d.assigned + d.out, icon: Truck, href: "/deliveries/today" },
-    { label: "Delivered today", value: d.delivered, icon: PackageCheck, href: "/deliveries?status=delivered" },
-    { label: "Not delivered today", value: d.failed, icon: CircleX, href: "/deliveries?status=failed" },
+    {
+      label: "To deliver today",
+      value: d.assigned + d.out,
+      icon: Truck,
+      href: "/deliveries/today",
+    },
+    {
+      label: "Delivered today",
+      value: d.delivered,
+      icon: PackageCheck,
+      href: "/deliveries?status=delivered",
+    },
+    {
+      label: "Not delivered today",
+      value: d.failed,
+      icon: CircleX,
+      href: "/deliveries?status=failed",
+    },
     ...(scoped
       ? []
-      : [{ label: "Vehicles in maintenance", value: stats.vehicles.maintenance, icon: Wrench, href: "/vehicles?status=maintenance" }]),
+      : [
+          {
+            label: "Vehicles in maintenance",
+            value: stats.vehicles.maintenance,
+            icon: Wrench,
+            href: "/vehicles?status=maintenance",
+          },
+        ]),
   ];
   return (
     <Card className="animate-in">
@@ -443,17 +704,11 @@ async function DeliverySummary() {
         </Link>
       </CardHeader>
       <CardContent className="grid gap-3">
-        {manage && waiting > 0 && (
-          <Link href="/deliveries/assign" className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
-            <ClipboardList className="size-4" aria-hidden />
-            {waiting} order{waiting === 1 ? "" : "s"} waiting for a delivery team
-            <ArrowRight className="ml-auto size-4" />
-          </Link>
-        )}
         {!scoped && stats.vehicles.expiring > 0 && (
           <Link href="/vehicles" className="flex items-center gap-3 rounded-lg bg-warning/15 px-4 py-3 text-sm font-semibold hover:bg-warning/20">
             <TriangleAlert className="size-4 text-warning" aria-hidden />
-            {stats.vehicles.expiring} vehicle{stats.vehicles.expiring === 1 ? " has" : "s have"} insurance or a licence expiring within 30 days
+            {stats.vehicles.expiring} vehicle
+            {stats.vehicles.expiring === 1 ? " has" : "s have"} insurance or a licence expiring within 30 days
             <ArrowRight className="ml-auto size-4" />
           </Link>
         )}
@@ -474,41 +729,6 @@ async function DeliverySummary() {
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
-  );
-}
-
-async function VehicleStockAlerts() {
-  const user = await requireUser();
-  if (!canUseVehicleStock(user.role)) return null;
-  const s = await vehicleStockSummary(user);
-  const approver = can(user.role, "transfers.approve");
-  const checker = can(user.role, "returns.manage");
-  const items = [
-    { show: s.pendingLoadings > 0, href: "/transfers?status=pending", text: `${s.pendingLoadings} loading request${s.pendingLoadings === 1 ? "" : "s"} ${approver ? "waiting for your approval" : "waiting for Inventory"}` },
-    { show: s.pendingReturns > 0, href: "/returns?status=pending", text: `${s.pendingReturns} vehicle return${s.pendingReturns === 1 ? "" : "s"} ${checker ? "to count and check" : "waiting for Inventory"}` },
-    {
-      show: s.openDiscrepancies > 0,
-      href: "/returns/discrepancies",
-      text: `${s.openDiscrepancies} open stock discrepanc${s.openDiscrepancies === 1 ? "y" : "ies"}${s.openShortValue ? ` — ${formatMoney(s.openShortValue)} missing` : ""}`,
-    },
-  ].filter((i) => i.show);
-  if (!items.length) return null;
-  return (
-    <Card className="animate-in">
-      <CardHeader>
-        <CardTitle>Vehicle stock</CardTitle>
-        <CardDescription>Loadings, end-of-day returns and count differences that need attention.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-2">
-        {items.map((i) => (
-          <Link key={i.href} href={i.href} className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
-            <Truck className="size-4" aria-hidden />
-            {i.text}
-            <ArrowRight className="ml-auto size-4" />
-          </Link>
-        ))}
       </CardContent>
     </Card>
   );
@@ -559,35 +779,20 @@ async function MoneyCard() {
   const office = can(user.role, "payments.view");
   if (!office && !can(user.role, "payments.collect")) return null;
   const [m, owed] = await Promise.all([paymentDashboard(todayIso(), user), office ? receivablesTotal() : Promise.resolve(null)]);
-  const alerts = [
-    office && m.awaiting > 0 && { href: "/payments?status=pending", text: `${m.awaiting} bank transfer${m.awaiting === 1 ? "" : "s"} / cheque${m.awaiting === 1 ? "" : "s"} to verify (${formatMoney(m.awaitingValue)})` },
-    m.pendingHandovers > 0 && { href: "/cash-handovers?status=pending", text: `${m.pendingHandovers} cash hand-over${m.pendingHandovers === 1 ? "" : "s"} ${can(user.role, "payments.manage") ? "to count" : "waiting for the office"}` },
-    m.cashInField > 0 && { href: "/cash-handovers", text: office ? `${formatMoney(m.cashInField)} cash still in the field` : `You hold ${formatMoney(m.cashInField)} cash — hand it over` },
-  ].filter(Boolean) as { href: string; text: string }[];
   return (
     <Card className="animate-in">
-      <CardHeader className="flex-row items-start justify-between gap-3">
+      <CardHeader className="flex-row items-start justify-between gap-3 pb-5 sm:pb-6">
         <div className="grid gap-1">
           <CardTitle>Payments</CardTitle>
           <CardDescription>
-            {formatMoney(m.todayValue)} received today ({formatMoney(m.todayCash)} cash){owed != null ? ` · customers owe ${formatMoney(owed)}` : ""}
+            {formatMoney(m.todayValue)} received today ({formatMoney(m.todayCash)} cash)
+            {owed != null ? ` · customers owe ${formatMoney(owed)}` : ""}
           </CardDescription>
         </div>
         <Link href="/payments" className={buttonVariants({ variant: "ghost", size: "sm" })}>
           Payments <ArrowRight />
         </Link>
       </CardHeader>
-      {alerts.length > 0 && (
-        <CardContent className="grid gap-2">
-          {alerts.map((a) => (
-            <Link key={a.href} href={a.href} className="flex items-center gap-3 rounded-lg bg-primary/10 px-4 py-3 text-sm font-semibold text-primary hover:bg-primary/15">
-              <ReceiptIcon className="size-4" aria-hidden />
-              {a.text}
-              <ArrowRight className="ml-auto size-4" />
-            </Link>
-          ))}
-        </CardContent>
-      )}
     </Card>
   );
 }

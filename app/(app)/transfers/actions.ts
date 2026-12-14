@@ -12,6 +12,7 @@ import { loadableDeliveriesWhere } from "@/lib/data/vehicle-stock";
 import { getDb, schema } from "@/lib/db";
 import { formatDate, todayIso } from "@/lib/format";
 import { changeReservations, nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { notify } from "@/lib/notifications";
 import { parseLines, readLines } from "@/lib/inventory-lines";
 import { formatQty, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
@@ -127,6 +128,14 @@ export async function requestLoading(teamId: string, _prev: FormState, formData:
         },
         tx,
       );
+      await notify(tx, {
+        type: "loading.requested",
+        title: `${team.team.name} asks to load ${team.vehicle.registrationNo}`,
+        body: `${number} for ${formatDate(loadDate)} · ${deliveries.length} order${deliveries.length === 1 ? "" : "s"}${extras.length ? `, ${extras.length} extra product${extras.length === 1 ? "" : "s"}` : ""} — waiting for approval`,
+        href: `/transfers/${created.id}`,
+        to: { permission: "transfers.approve" },
+        actor: user,
+      });
       return created.id;
     });
   } catch (error) {
@@ -266,6 +275,14 @@ export async function approveLoading(id: string, extras: { productId: string; qu
         },
         tx,
       );
+      await notify(tx, {
+        type: "loading.approved",
+        title: `Loading ${transfer.number} approved`,
+        body: `${formatQty(total)} units loaded onto ${vehicle.registrationNo}${changed.length ? ` — ${changed.length} quantit${changed.length === 1 ? "y was" : "ies were"} changed` : ""}${decisionNote ? `. ${decisionNote}` : ""}`,
+        href: `/transfers/${id}`,
+        to: { teamId: transfer.teamId },
+        actor: user,
+      });
       message = `${transfer.number} loaded onto ${vehicle.registrationNo}.${dropped ? ` ${dropped} order${dropped === 1 ? " was" : "s were"} no longer with the team and left out.` : ""}`;
     });
   } catch (error) {
@@ -311,6 +328,16 @@ async function closeLoading(id: string, user: CurrentUser, status: "rejected" | 
       },
       tx,
     );
+    if (status === "rejected") {
+      await notify(tx, {
+        type: "loading.rejected",
+        title: `Loading request ${transfer.number} rejected`,
+        body: note,
+        href: `/transfers/${id}`,
+        to: { teamId: transfer.teamId },
+        actor: user,
+      });
+    }
     return { status: "success", message: `${transfer.number} ${status}.` };
   });
   if (result.status === "success") refresh(id);

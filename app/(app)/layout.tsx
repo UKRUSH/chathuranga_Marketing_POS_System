@@ -1,6 +1,7 @@
 import { cache, Suspense, type ReactNode } from "react";
 import { Brand } from "@/components/layout/brand";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { NotificationBell } from "@/components/notifications/notification-bell";
 import { NavLinks } from "@/components/layout/nav-links";
 import { UserMenu } from "@/components/layout/user-menu";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
@@ -8,6 +9,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can, ROLE_INFO, type Role } from "@/lib/auth/permissions";
 import { lowStockCount } from "@/lib/data/inventory";
+import { listNotifications, unreadCount } from "@/lib/notifications";
+import { requestTime } from "@/lib/now";
 
 /** Menu counters, computed once per request for both the sidebar and the phone menu. */
 const navBadges = cache(async (role: Role): Promise<Record<string, number>> => {
@@ -47,6 +50,9 @@ export default function AppLayout({ children }: { children: ReactNode }) {
           <Brand compact />
         </div>
         <div className="flex-1" />
+        <Suspense fallback={<Skeleton className="size-10 rounded-lg" />}>
+          <HeaderBell />
+        </Suspense>
         <Suspense fallback={<Skeleton className="h-10 w-10 rounded-lg sm:w-44" />}>
           <HeaderUser />
         </Suspense>
@@ -67,6 +73,12 @@ async function SidebarNav() {
 async function MobileNavForUser() {
   const user = await requireUser();
   return <MobileNav role={user.role} badges={await navBadges(user.role)} />;
+}
+
+async function HeaderBell() {
+  const user = await requireUser();
+  const [list, unread] = await Promise.all([listNotifications(user, { limit: 15 }), unreadCount(user)]);
+  return <NotificationBell initialItems={list.items} initialUnread={unread} since={new Date(requestTime()).toISOString()} />;
 }
 
 async function HeaderUser() {

@@ -5,7 +5,8 @@ import { col } from "@/lib/db/sql";
 import type { PaymentMethod, PaymentSource } from "@/lib/db/schema";
 import { formatMoney } from "@/lib/format";
 import { nextDocumentNumber } from "@/lib/inventory";
-import { NEEDS_VERIFICATION } from "@/lib/payment-labels";
+import { notify } from "@/lib/notifications";
+import { NEEDS_VERIFICATION, PAYMENT_METHODS } from "@/lib/payment-labels";
 
 /**
  * Receivables. What a customer owes is worked out from the documents, never stored:
@@ -202,6 +203,23 @@ export async function createPayment(tx: Transaction, input: NewPayment) {
     })
     .returning({ id: p.id, number: p.number, status: p.status });
   await allocate(tx, { id: payment.id, customerId: input.customerId, amount: input.amount, alreadyAllocated: 0 }, input.allocations);
+
+  // The office hears about money to verify, and about money collected outside the office.
+  if (status === "pending" || input.source === "delivery" || input.source === "field") {
+    const [c] = input.customerId
+      ? await tx.select({ name: schema.customers.name, business: schema.customers.businessName }).from(schema.customers).where(eq(schema.customers.id, input.customerId))
+      : [];
+    const who = c ? (c.business ?? c.name) : "Walk-in customer";
+    const method = PAYMENT_METHODS[input.method].label;
+    await notify(tx, {
+      type: status === "pending" ? "payment.pending" : "payment.received",
+      title: status === "pending" ? `${method} of ${formatMoney(input.amount)} to verify` : `${formatMoney(input.amount)} ${method.toLowerCase()} received`,
+      body: `${who} · ${number} · collected by ${input.collector.fullName}${input.chequeNo ? ` · cheque ${input.chequeNo}` : ""}${input.referenceNo && status === "pending" ? ` · ref ${input.referenceNo}` : ""}`,
+      href: `/payments/${payment.id}`,
+      to: { permission: "payments.manage" },
+      actor: input.collector,
+    });
+  }
   return payment;
 }
 

@@ -12,6 +12,7 @@ import { getDb, schema } from "@/lib/db";
 import type { PaymentMethod } from "@/lib/db/schema";
 import { MAX_IMAGE_BYTES, saveFile, sniffImageType } from "@/lib/files";
 import { formatMoney } from "@/lib/format";
+import { notify } from "@/lib/notifications";
 import { PAYMENT_METHODS } from "@/lib/payment-labels";
 import { allocate, createPayment, PaymentError, unallocatedAmount, type AllocationInput } from "@/lib/payments";
 import { parseMoney } from "@/lib/products";
@@ -199,6 +200,14 @@ export async function verifyPayment(id: string, decision: "confirm" | "reject", 
       },
       tx,
     );
+    await notify(tx, {
+      type: decision === "confirm" ? "payment.verified" : "payment.rejected",
+      title: `${payment.number} ${decision === "confirm" ? "verified" : "rejected"} — ${formatMoney(payment.amount)} ${PAYMENT_METHODS[payment.method].label.toLowerCase()}`,
+      body: note ?? (decision === "confirm" ? "The money is in — the customer's balance is updated." : null),
+      href: `/payments/${id}`,
+      to: { userIds: [payment.collectedById] },
+      actor: auth.user,
+    });
     return { status: "success", message: decision === "confirm" ? `${payment.number} confirmed — the customer's balance is updated.` : `${payment.number} rejected — the documents are unpaid again.` };
   });
   if (result.status === "success") refresh(id, customerId);

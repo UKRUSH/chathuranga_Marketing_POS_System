@@ -299,6 +299,196 @@ body {
 }
 
 /* ==================================================================== */
+/* Sign-in scene (components/auth/delivery-scene.tsx)                   */
+/* One 10 s loop: door opens → van drives the route → parcel handed     */
+/* over → "Delivered" → van leaves. transform / opacity / dash only.    */
+/* ==================================================================== */
+
+.ls-scene {
+  --ls-on: var(--nav-fg-strong);
+  --ls-move: cubic-bezier(0.77, 0, 0.175, 1); /* on-screen movement */
+  --ls-pop: cubic-bezier(0.23, 1, 0.32, 1); /* entrances */
+  --ls-ink: color-mix(in oklch, var(--ls-on) 24%, transparent);
+  --ls-fill: color-mix(in oklch, var(--ls-on) 6%, transparent);
+  --ls-fill-strong: color-mix(in oklch, var(--ls-on) 12%, transparent);
+  --ls-road: color-mix(in oklch, var(--ls-on) 8%, transparent);
+  --ls-lane: color-mix(in oklch, var(--ls-on) 34%, transparent);
+  --ls-van: color-mix(in oklch, var(--ls-on) 94%, var(--nav-bg));
+  --ls-van-ink: var(--nav-bg);
+  --ls-chip: var(--background);
+  --ls-chip-ink: var(--foreground);
+  font-family: inherit;
+}
+.ls-scene[data-tone="canvas"] {
+  --ls-on: var(--foreground);
+  --ls-ink: color-mix(in oklch, var(--ls-on) 18%, transparent);
+  --ls-fill: color-mix(in oklch, var(--ls-on) 3%, transparent);
+  --ls-fill-strong: color-mix(in oklch, var(--ls-on) 7%, transparent);
+  --ls-road: color-mix(in oklch, var(--ls-on) 6%, transparent);
+  --ls-lane: color-mix(in oklch, var(--ls-on) 22%, transparent);
+  --ls-van: var(--surface);
+  --ls-van-ink: var(--foreground);
+  --ls-chip: var(--surface);
+}
+.ls-scene[data-compact] .ls-route {
+  display: none;
+}
+
+.ls-dot { fill: color-mix(in oklch, var(--ls-on) 9%, transparent); }
+.ls-building { fill: var(--ls-fill); stroke: var(--ls-ink); stroke-width: 1.5; }
+.ls-roof { fill: color-mix(in oklch, var(--primary) 30%, transparent); stroke: var(--primary); stroke-width: 1.5; stroke-linejoin: round; }
+.ls-sign { fill: var(--primary); }
+.ls-sign-text { fill: var(--primary-foreground); font-size: 7.5px; font-weight: 800; letter-spacing: 0.12em; }
+.ls-beacon { fill: var(--chart-3); animation: ls-blink 1.6s steps(1, end) infinite; }
+.ls-boxes rect { fill: color-mix(in oklch, var(--chart-3) 55%, transparent); stroke: color-mix(in oklch, var(--chart-3) 85%, transparent); stroke-width: 1; }
+.ls-boxes .ls-pallet { fill: var(--ls-ink); stroke: none; }
+.ls-bay { fill: color-mix(in oklch, var(--ls-on) 14%, transparent); }
+.ls-door { transform-box: fill-box; transform-origin: top; animation: ls-door 10s linear infinite; }
+.ls-door-panel { fill: color-mix(in oklch, var(--ls-on) 16%, var(--nav-bg)); stroke: var(--ls-ink); stroke-width: 1.5; }
+.ls-scene[data-tone="canvas"] .ls-door-panel { fill: color-mix(in oklch, var(--ls-on) 10%, var(--surface)); }
+.ls-door-slat { stroke: var(--ls-ink); stroke-width: 1; }
+.ls-awning-a { fill: var(--primary); }
+.ls-awning-b { fill: color-mix(in oklch, var(--ls-on) 88%, transparent); }
+.ls-scene[data-tone="canvas"] .ls-awning-b { fill: var(--surface); stroke: var(--ls-ink); stroke-width: 0.5; }
+.ls-window { fill: color-mix(in oklch, var(--primary) 18%, transparent); stroke: var(--ls-ink); stroke-width: 1.5; }
+.ls-shelf { stroke: var(--ls-ink); stroke-width: 1.5; }
+.ls-shop-door { fill: var(--ls-fill-strong); stroke: var(--ls-ink); stroke-width: 1.5; }
+.ls-knob { fill: var(--ls-lane); }
+.ls-kerb { fill: var(--ls-ink); }
+.ls-road { fill: var(--ls-road); }
+.ls-lane { stroke: var(--ls-lane); stroke-width: 2; stroke-dasharray: 14 12; }
+
+/* route map */
+.ls-route-track { fill: none; stroke: var(--ls-ink); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+.ls-route-progress {
+  fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linecap: round;
+  stroke-dasharray: 100; stroke-dashoffset: 100;
+  animation: ls-route 10s linear infinite;
+}
+.ls-stop { fill: var(--nav-bg); stroke: var(--primary); stroke-width: 2; }
+.ls-scene[data-tone="canvas"] .ls-stop { fill: var(--surface); }
+.ls-pin { fill: var(--chart-2); }
+.ls-pin-dot { fill: var(--primary-foreground); }
+.ls-pin-pulse {
+  fill: color-mix(in oklch, var(--chart-2) 45%, transparent);
+  transform-box: fill-box; transform-origin: center;
+  animation: ls-pulse 2s var(--ls-pop) infinite;
+}
+
+/* van */
+.ls-van { animation: ls-drive 10s linear infinite; }
+.ls-van-body { fill: var(--ls-van); stroke: var(--ls-ink); stroke-width: 1; }
+.ls-van-stripe { fill: var(--primary); }
+.ls-van-text { fill: var(--ls-van-ink); font-size: 11px; font-weight: 900; letter-spacing: 0.08em; }
+.ls-cab { fill: var(--primary); }
+.ls-glass { fill: color-mix(in oklch, var(--nav-bg) 70%, var(--primary)); }
+.ls-headlight { fill: var(--chart-3); }
+.ls-shadow { fill: color-mix(in oklch, black 30%, transparent); }
+.ls-tyre { fill: color-mix(in oklch, var(--nav-bg) 85%, black); stroke: var(--ls-ink); stroke-width: 1; }
+.ls-hub { fill: color-mix(in oklch, var(--ls-on) 70%, transparent); }
+.ls-scene[data-tone="canvas"] .ls-hub { fill: var(--surface); }
+.ls-spoke { stroke: color-mix(in oklch, var(--nav-bg) 85%, black); stroke-width: 1.5; }
+.ls-wheel { transform-box: fill-box; transform-origin: center; animation: ls-wheel 10s linear infinite; }
+.ls-speed line { stroke: var(--ls-lane); stroke-width: 2; stroke-linecap: round; }
+.ls-speed, .ls-beam { animation: ls-moving 10s linear infinite; }
+
+/* hand-over */
+.ls-parcel { opacity: 0; animation: ls-parcel 10s linear infinite; }
+.ls-parcel-box { fill: var(--chart-3); stroke: color-mix(in oklch, var(--chart-3) 60%, black); stroke-width: 1; }
+.ls-parcel-tape { stroke: color-mix(in oklch, var(--chart-3) 50%, black); stroke-width: 1.5; }
+.ls-bubble { opacity: 0; transform-box: fill-box; transform-origin: center bottom; animation: ls-bubble 10s linear infinite; }
+.ls-bubble-bg { fill: var(--ls-chip); stroke: color-mix(in oklch, var(--chart-2) 60%, transparent); stroke-width: 1.5; }
+.ls-check-bg { fill: var(--chart-2); }
+.ls-check { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ls-bubble-text { fill: var(--ls-chip-ink); font-size: 11.5px; font-weight: 700; }
+
+@keyframes ls-drive {
+  0% { transform: translateX(0); opacity: 0; }
+  3% { transform: translateX(0); opacity: 1; }
+  6% { transform: translateX(0); opacity: 1; animation-timing-function: var(--ls-move); }
+  40% { transform: translateX(196px); }
+  66% { transform: translateX(196px); animation-timing-function: var(--ls-move); }
+  88% { transform: translateX(470px); opacity: 1; }
+  90% { transform: translateX(470px); opacity: 0; }
+  100% { transform: translateX(0); opacity: 0; }
+}
+@keyframes ls-wheel {
+  0%, 6% { transform: rotate(0deg); animation-timing-function: var(--ls-move); }
+  40% { transform: rotate(600deg); }
+  66% { transform: rotate(600deg); animation-timing-function: var(--ls-move); }
+  88%, 100% { transform: rotate(1500deg); }
+}
+@keyframes ls-moving {
+  0%, 10%, 36%, 70%, 86%, 100% { opacity: 0; }
+  16%, 30%, 74%, 82% { opacity: 1; }
+}
+@keyframes ls-door {
+  0% { transform: scaleY(1); animation-timing-function: var(--ls-pop); }
+  4%, 10% { transform: scaleY(0.12); animation-timing-function: var(--ls-move); }
+  16%, 100% { transform: scaleY(1); }
+}
+@keyframes ls-route {
+  0%, 6% { stroke-dashoffset: 100; opacity: 1; animation-timing-function: var(--ls-move); }
+  40%, 86% { stroke-dashoffset: 0; opacity: 1; }
+  92% { stroke-dashoffset: 0; opacity: 0; }
+  100% { stroke-dashoffset: 100; opacity: 0; }
+}
+@keyframes ls-parcel {
+  0%, 42% { opacity: 0; transform: translate(0, 0); }
+  44% { opacity: 1; transform: translate(0, 0); animation-timing-function: var(--ls-pop); }
+  50% { opacity: 1; transform: translate(28px, -18px); animation-timing-function: var(--ls-move); }
+  56% { opacity: 1; transform: translate(56px, 2px); }
+  60%, 100% { opacity: 0; transform: translate(56px, 2px); }
+}
+@keyframes ls-bubble {
+  0%, 52% { opacity: 0; transform: translateY(6px) scale(0.96); animation-timing-function: var(--ls-pop); }
+  56%, 82% { opacity: 1; transform: translateY(0) scale(1); }
+  88%, 100% { opacity: 0; transform: translateY(0) scale(1); }
+}
+@keyframes ls-pulse {
+  from { transform: scale(1); opacity: 0.7; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+@keyframes ls-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+/* Reduced motion: a still frame of the finished delivery instead of a loop. */
+@media (prefers-reduced-motion: reduce) {
+  .ls-scene *,
+  .ls-scene *::before {
+    animation: none !important;
+  }
+  .ls-scene .ls-van { transform: translateX(196px); }
+  .ls-scene .ls-route-progress { stroke-dashoffset: 0; }
+  .ls-scene .ls-bubble { opacity: 1; }
+  .ls-scene .ls-speed,
+  .ls-scene .ls-beam,
+  .ls-scene .ls-pin-pulse { opacity: 0; }
+}
+
+/* Profile security score: the ring draws in once when the page opens. */
+.profile-ring {
+  animation: profile-ring 700ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes profile-ring {
+  from {
+    stroke-dashoffset: var(--ring-length);
+  }
+}
+
+/* Sign-in page canvas: soft brand glow + map-dot texture. */
+.login-canvas {
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(42rem 26rem at 100% 0%, color-mix(in oklch, var(--primary) 12%, transparent), transparent 70%),
+    radial-gradient(36rem 24rem at 0% 100%, color-mix(in oklch, var(--chart-2) 9%, transparent), transparent 70%),
+    radial-gradient(color-mix(in oklch, var(--foreground) 7%, transparent) 1px, transparent 1px);
+  background-size: auto, auto, 18px 18px;
+}
+
+/* ==================================================================== */
 /* Printing (barcode labels, later invoices/receipts)                   */
 /* Printable content is portalled into <body> as .print-root; when      */
 /* printing, everything else is removed from layout (no blank pages).   */

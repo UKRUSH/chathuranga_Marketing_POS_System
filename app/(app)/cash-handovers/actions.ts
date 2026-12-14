@@ -9,6 +9,7 @@ import { can } from "@/lib/auth/permissions";
 import { getMyTeam } from "@/lib/data/delivery";
 import { getDb, schema } from "@/lib/db";
 import { formatMoney } from "@/lib/format";
+import { notify } from "@/lib/notifications";
 import { nextDocumentNumber } from "@/lib/inventory";
 import { parseMoney } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
@@ -71,6 +72,14 @@ export async function createHandover(declaredInput: string, noteInput: string): 
       },
       tx,
     );
+    await notify(tx, {
+      type: "handover.submitted",
+      title: `${user.fullName} handed over ${formatMoney(declared)} cash`,
+      body: `${number} · ${held.length} payment${held.length === 1 ? "" : "s"} worth ${formatMoney(expected)} — count and confirm`,
+      href: `/cash-handovers/${created.id}`,
+      to: { permission: "payments.manage" },
+      actor: user,
+    });
     id = created.id;
     return null;
   });
@@ -109,6 +118,14 @@ export async function confirmHandover(id: string, countedInput: string, noteInpu
       },
       tx,
     );
+    await notify(tx, {
+      type: "handover.confirmed",
+      title: `${handover.number} received — ${difference === 0 ? "the cash matches" : `${difference < 0 ? "short" : "over"} by ${formatMoney(Math.abs(difference))}`}`,
+      body: `Counted ${formatMoney(counted)} of ${formatMoney(handover.expectedAmount)}${note ? ` · ${note}` : ""}`,
+      href: `/cash-handovers/${id}`,
+      to: { userIds: [handover.collectorId] },
+      actor: auth.user,
+    });
     return {
       status: "success",
       message: difference === 0 ? `${handover.number} received — the cash matches.` : `${handover.number} received — ${difference < 0 ? "short" : "over"} by ${formatMoney(Math.abs(difference))}.`,

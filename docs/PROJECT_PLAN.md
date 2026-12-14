@@ -177,7 +177,7 @@ built last because it summarises data from every other module. Each part ends wi
 | 7 | Field Sales POS | 8 | 6 | ✅ Done |
 | 8 | Payment Management | 9 | 4, 7 | ✅ Done |
 | 9 | Reports & Export | 10 | 2–8 | ✅ Done |
-| 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | ⏳ Next |
+| 10 | Admin Dashboard, Notifications & Launch | 2, 11 | 2–9 | ✅ Done |
 
 ---
 
@@ -803,22 +803,71 @@ the sales-summary page and its chart were wider than a phone screen.
 
 ---
 
-### Part 10 — Admin Dashboard, Notifications & Launch
+### Part 10 — Admin Dashboard, Notifications & Launch ✅
+
+**Status:** Done (14 Dec 2026) — migration `0008_notifications` must be applied to Neon with
+`npm run db:migrate` (together with `0004`–`0007` if they aren't applied yet). Launch steps are
+in [DEPLOYMENT.md](DEPLOYMENT.md); staff training in [USER_GUIDE.md](USER_GUIDE.md).
 
 **Delivers**
-- **Admin dashboard:** today / this month sales, orders by status, collections, live charts
-  (sales trend, top products, team performance, vehicle performance), low-stock list,
-  pending-delivery list, pending approvals. Role-specific dashboards for Office, Inventory,
-  Team Leader and Sales Rep.
-- **Notifications & alerts (real-time in-app):** new order, order assigned, delivery
-  completed/failed, low stock, loading request awaiting approval, discrepancy recorded, payment
-  received / bank slip awaiting verification. Bell with unread count, notification centre,
-  mark read, per-role targeting; delivered via Server-Sent Events.
-- Launch: production database, backups, environment setup, data import (products, customers,
-  employees), user training session, handover documentation, 2 months bug-fix support begins.
+- **Live dashboard** for every role, built from what the person is responsible for (by
+  permission, not role name), refreshing itself when a notification arrives and every minute:
+  - **Figures:** sales today / this month (everyone's, the team's for a team leader, own for a
+    rep — POS invoices plus delivered orders, the same numbers as the reports), collected today
+    and this month, what customers owe; for Inventory: stock value, low and out of stock, items
+    waiting for them; for teams: deliveries left today and cash to hand over.
+  - **Charts:** sales over the last 30 days (POS vs delivered orders), orders by status, top
+    products this month, team performance this month, vehicle performance this month (with
+    money collected and today's sales).
+  - **Waiting for you:** one list of everything that needs the person — adjustments, loading
+    requests, returns to check, discrepancies, payments to verify, hand-overs to count, cash
+    still in the field, orders waiting for a team, drafts to finish.
+  - **Pending deliveries** (today's and overdue, the team's own for team members), low-stock
+    list, and the existing module cards, recent activity and access summary.
+- **Notifications (real-time, in-app):** new confirmed order (→ office/admin), orders assigned
+  (→ the team's members), delivered / not delivered (→ office), low stock and out of stock
+  (→ Inventory/Admin, when available stock crosses the alert level), stock adjustment to approve,
+  loading requested (→ Inventory) / approved / rejected (→ the team), vehicle return to check,
+  stock discrepancy (→ Admin and the team), payment collected in the field or awaiting
+  verification (→ office), payment verified / rejected (→ the collector), cash hand-over
+  submitted (→ office) / received (→ the collector).
+  - Created in the same transaction as the event; targeted by role (via permission), user or
+    team; never sent to the person who caused it; new accounts don't inherit old ones.
+  - **Bell** in the header with unread count, the latest 15, mark all read; a toast pops up for
+    each new one. **Notification centre** (`/notifications`): unread / group filters, mark read,
+    pages; kept 90 days.
+  - Delivered over **Server-Sent Events** (`/api/notifications/stream`): woken instantly in the
+    same server process, re-checked every 30 s (multi-instance hosting), heartbeat every 20 s,
+    reconnects every 5 minutes.
+- **Launch:** customer and employee **spreadsheet import** (template, every row checked, problems
+  shown and skipped, new areas created, Excel's dropped leading zeros fixed, day-first dates);
+  public **health check** `/api/health`; deployment, backup/restore and go-live checklist
+  ([DEPLOYMENT.md](DEPLOYMENT.md)); user guide by role ([USER_GUIDE.md](USER_GUIDE.md)); README.
+  The demo seed now also creates realistic notifications.
 
-**Data:** `notifications`, `notification_reads`.
-**Screens:** `/dashboard` (full), `/notifications`.
+**Data:** `notifications` (type, title, body, link, roles, user ids, team, actor), 
+`notification_reads`. Migration `0008_notifications`.
+**Screens:** `/dashboard` (full), `/notifications`, `/customers/import`, `/employees/import`;
+`/api/notifications/stream`, `/api/health`.
+**Permissions:** notifications follow existing permissions (no new ones); imports need
+`customers.manage` / `employees.manage`.
+
+**Verification (14 Dec 2026):** automated browser run on a throwaway local database with the
+demo seed — 43 of 43 checks passed, zero browser console errors: dashboards for Admin, Office,
+Inventory, Team leader and Sales rep show the right figures (sales Rs 112,295.00 this month =
+the reports), charts and lists; the bell connects live; an order confirmed by the office pops
+up on the admin's screen and the admin's dashboard updates without reloading; the person who
+acted is not notified; an order assigned to Malabe Route reaches its team leader and sales rep
+live but not the other team; opening a notification marks it read; Inventory sees low stock
+but not payments; unread and group filters; mark all read; customer import (2 imported, a
+repeated phone and a wrong type skipped, 2 areas created, leading zero restored) and employee
+import (repeated NIC and bad phone skipped, 15/06/2025 read as 15 Jun 2025), both audited;
+Office may import customers but not employees; health check public and ok; the stream refuses
+signed-out users; dashboard, bell panel and notification centre fit a 390 px phone. Parts 5
+(59/59), 6 (41/41), 7 (36/36), 8 (32/32) and 9 (22/22) were re-run afterwards and still pass.
+
+**Fixed along the way:** the public receipt page (`/r/[token]`) logged a "current time during
+prerender" error on the local database; it now reads at request time.
 
 ---
 
@@ -838,6 +887,8 @@ Environment variables (`.env.local`, see `.env.example`):
 | `DATABASE_URL` | PostgreSQL connection string (Neon: use `sslmode=verify-full&channel_binding=require`). Leave empty to use the local PGlite database |
 | `PGLITE_DATA_DIR` | Where the local database lives (default `.data/pglite`) |
 | `INITIAL_ADMIN_USERNAME` / `INITIAL_ADMIN_PASSWORD` | First admin account (required in production) |
+
+Production deployment, backups and the launch checklist: see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 Database scripts: `npm run db:generate` (create a migration after editing `lib/db/schema.ts`),
 `npm run db:migrate` (apply migrations to `DATABASE_URL`), `npm run db:seed` (demo data, see

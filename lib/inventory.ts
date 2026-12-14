@@ -2,6 +2,7 @@ import "server-only";
 import { eq, sql } from "drizzle-orm";
 import { schema, type Database, type Transaction } from "@/lib/db";
 import type { StockMovementType } from "@/lib/db/schema";
+import { notify } from "@/lib/notifications";
 import { formatQty, roundQty } from "@/lib/products";
 
 /**
@@ -45,6 +46,8 @@ export async function postMovement(tx: Transaction | Database, input: MovementIn
       productName: schema.products.name,
       unit: schema.products.unit,
       costPrice: schema.products.costPrice,
+      reorderLevel: schema.products.reorderLevel,
+      isActive: schema.products.isActive,
     })
     .from(schema.warehouseStock)
     .innerJoin(schema.products, eq(schema.products.id, schema.warehouseStock.productId))
@@ -108,7 +111,32 @@ export async function postMovement(tx: Transaction | Database, input: MovementIn
     createdByName: input.actor.fullName,
   });
 
+  // Deliveries take out stock that was reserved for them, so what's available doesn't change.
+  if (!input.consumesReservation) {
+    await alertIfLow(tx, { ...current, productId: input.productId }, current.onHand - current.reserved, onHand - current.reserved);
+  }
+
   return { onHand, damaged, reserved: current.reserved };
+}
+
+/** Notifies Inventory when a product's available stock drops to its alert level or runs out. */
+async function alertIfLow(
+  tx: Transaction | Database,
+  p: { productId: string; productName: string; unit: string; reorderLevel: number; isActive: boolean },
+  before: number,
+  after: number,
+) {
+  if (!p.isActive || !(p.reorderLevel > 0)) return;
+  const level = (available: number) => (available <= 0 ? 2 : available <= p.reorderLevel ? 1 : 0);
+  if (level(roundQty(after)) <= level(roundQty(before))) return;
+  const out = level(roundQty(after)) === 2;
+  await notify(tx, {
+    type: out ? "stock.out" : "stock.low",
+    title: out ? `${p.productName} is out of stock` : `${p.productName} is running low`,
+    body: `${formatQty(Math.max(0, roundQty(after)), p.unit)} available · alert level ${formatQty(p.reorderLevel, p.unit)}`,
+    href: `/inventory/${p.productId}`,
+    to: { permission: "inventory.manage" },
+  });
 }
 
 /** GRN-00001, ADJ-00001, DMG-00001, DLV-00001, LOAD-00001, RET-00001, DSC-00001 from their sequences. */
@@ -159,6 +187,8 @@ export async function changeReservations(
         reserved: schema.warehouseStock.reserved,
         productName: schema.products.name,
         unit: schema.products.unit,
+        reorderLevel: schema.products.reorderLevel,
+        isActive: schema.products.isActive,
       })
       .from(schema.warehouseStock)
       .innerJoin(schema.products, eq(schema.products.id, schema.warehouseStock.productId))
@@ -178,6 +208,7 @@ export async function changeReservations(
       reserved = Math.max(0, roundQty(current.reserved - quantity));
     }
     await tx.update(schema.warehouseStock).set({ reserved }).where(eq(schema.warehouseStock.productId, productId));
+    if (direction === "reserve") await alertIfLow(tx, { ...current, productId }, current.onHand - current.reserved, current.onHand - reserved);
   }
 
   if (shortages.length) throw new StockError(`Not enough stock: ${shortages.join("; ")}.`);

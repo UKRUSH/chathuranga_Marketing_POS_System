@@ -8,8 +8,9 @@ import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { orderProductByCode, searchOrderProducts, type OrderProduct } from "@/lib/data/orders";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
-import { formatMoney, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { changeReservations, StockError } from "@/lib/inventory";
+import { notify } from "@/lib/notifications";
 import { CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
 import { parseMoney, parseQuantity } from "@/lib/products";
 import { orderHeaderSchema, validationError, type FormState } from "@/lib/validation";
@@ -24,6 +25,19 @@ function refresh(id?: string, customerId?: string) {
   revalidatePath("/deliveries", "layout");
   if (id) revalidatePath(`/orders/${id}`);
   if (customerId) revalidatePath(`/customers/${customerId}`);
+}
+
+/** A confirmed order is ready for a delivery team: tell the people who assign teams. */
+async function notifyNewOrder(tx: Transaction, user: CurrentUser, order: { id: string; number: string }, customerId: string, total: number, deliveryDate: string) {
+  const [c] = await tx.select({ name: schema.customers.name, business: schema.customers.businessName }).from(schema.customers).where(eq(schema.customers.id, customerId));
+  await notify(tx, {
+    type: "order.new",
+    title: `New order ${order.number} — assign a team`,
+    body: `${c?.business ?? c?.name ?? "Customer"} · ${formatMoney(total)} · deliver ${formatDate(deliveryDate)}`,
+    href: `/orders/${order.id}`,
+    to: { permission: "delivery.manage" },
+    actor: user,
+  });
 }
 
 /* ---------------- Pickers ---------------- */
@@ -296,6 +310,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
         },
         tx,
       );
+      if (nextStatus === "confirmed" && previous !== "confirmed") await notifyNewOrder(tx, user, order, header.customerId, total, header.deliveryDate);
       return order;
     }));
   } catch (error) {
@@ -337,6 +352,7 @@ export async function confirmOrder(id: string): Promise<FormState> {
         { actor: actorOf(user), action: "order.confirm", entityType: "order", entityId: id, summary: `Confirmed order ${order.number} (${formatMoney(order.total)})` },
         tx,
       );
+      await notifyNewOrder(tx, user, order, order.customerId, order.total, order.deliveryDate);
     });
   } catch (error) {
     if (error instanceof StockError) return { status: "error", message: error.message };

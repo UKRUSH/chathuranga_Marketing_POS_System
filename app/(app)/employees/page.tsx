@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { ChevronRight, Lock, Plus, RotateCcw, Search, UserRound } from "lucide-react";
+import { ChevronRight, FileUp, Lock, Plus, RotateCcw, Search, UserRound } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -47,9 +47,14 @@ async function NewEmployeeButton() {
   const { allowed } = await authorize("employees.manage");
   if (!allowed) return null;
   return (
-    <Link href="/employees/new" className={buttonVariants()}>
-      <Plus /> New employee
-    </Link>
+    <>
+      <Link href="/employees/import" className={buttonVariants({ variant: "outline" })}>
+        <FileUp /> Import
+      </Link>
+      <Link href="/employees/new" className={buttonVariants()}>
+        <Plus /> New employee
+      </Link>
+    </>
   );
 }
 

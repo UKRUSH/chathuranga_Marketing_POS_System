@@ -13,9 +13,9 @@ export function proxy(request: NextRequest) {
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 
   let response: NextResponse;
-  if (!token && pathname.startsWith("/api/")) {
+  if (!token && pathname.startsWith("/api/") && pathname !== "/api/health") {
     response = NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  } else if (!token && !isPublic) {
+  } else if (!token && !isPublic && pathname !== "/api/health") {
     const loginUrl = new URL("/login", request.url);
     if (pathname !== "/" && pathname !== "/dashboard") {
       loginUrl.searchParams.set("from", `${pathname}${search}`);

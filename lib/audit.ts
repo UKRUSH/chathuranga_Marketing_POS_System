@@ -69,6 +69,7 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
     label: "Employees",
     actions: {
       "employee.create": "Employee created",
+      "employee.import": "Employees imported",
       "employee.update": "Employee updated",
       "employee.status": "Employee status changed",
     },
@@ -122,6 +123,7 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
     label: "Customers",
     actions: {
       "customer.create": "Customer added",
+      "customer.import": "Customers imported",
       "customer.update": "Customer updated",
       "customer.status": "Customer activated / deactivated",
     },

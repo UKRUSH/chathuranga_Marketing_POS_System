@@ -10,6 +10,7 @@ import type { OrderStatus } from "@/lib/db/schema";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { changeReservations, nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { notify } from "@/lib/notifications";
 import { assertCreditLimit, createPayment, PaymentError } from "@/lib/payments";
 import { postVehicleMovement } from "@/lib/vehicle-stock";
 import { ASSIGNABLE_STATUSES, ORDER_STATUS } from "@/lib/order-labels";
@@ -115,6 +116,7 @@ export async function assignOrders(orderIds: string[], teamId: string, date: str
       if (problems.length) throw new DeliveryError(problems.join(" "));
 
       const items = await tx.select().from(schema.orderItems).where(inArray(schema.orderItems.orderId, ids));
+      const newNumbers: string[] = [];
       for (const o of orders) {
         const current = activeByOrder.get(o.id);
         if (current && current.teamId === teamId && current.deliveryDate === date) {
@@ -174,7 +176,18 @@ export async function assignOrders(orderIds: string[], teamId: string, date: str
           },
           tx,
         );
+        newNumbers.push(o.number);
         assigned++;
+      }
+      if (newNumbers.length) {
+        await notify(tx, {
+          type: "delivery.assigned",
+          title: newNumbers.length === 1 ? `Order ${newNumbers[0]} assigned to ${teamName}` : `${newNumbers.length} orders assigned to ${teamName}`,
+          body: `Deliver on ${formatDate(date)}${newNumbers.length > 1 ? ` · ${newNumbers.slice(0, 6).join(", ")}${newNumbers.length > 6 ? "…" : ""}` : ""}`,
+          href: date === todayIso() ? "/deliveries/today" : `/deliveries?team=${teamId}`,
+          to: { teamId },
+          actor: user,
+        });
       }
     });
   } catch (error) {
@@ -532,6 +545,14 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         },
         tx,
       );
+      await notify(tx, {
+        type: "delivery.completed",
+        title: `${order.number} ${full ? "delivered" : "partly delivered"} — ${formatMoney(deliveredValue)}`,
+        body: `${customer.businessName ?? customer.name} · ${delivery.number}, received by ${receiverName}${collected > 0 ? ` · ${formatMoney(collected)} collected` : ""}`,
+        href: `/deliveries/${deliveryId}`,
+        to: { permission: "delivery.manage" },
+        actor: user,
+      });
       const paidNote = collected > 0 ? ` Collected ${formatMoney(collected)}${onAccount > 0.005 ? `, ${formatMoney(onAccount)} on account` : ""}.` : onAccount > 0.005 ? ` ${formatMoney(onAccount)} on account.` : "";
       message = full
         ? `${order.number} delivered — ${formatMoney(deliveredValue)}.${paidNote}`
@@ -579,6 +600,14 @@ export async function failDelivery(deliveryId: string, reason: string, noteInput
         },
         tx,
       );
+      await notify(tx, {
+        type: "delivery.failed",
+        title: `${order.number} could not be delivered`,
+        body: `${FAILURE_REASONS[reason]}${note ? ` — ${note}` : ""} (${delivery.number}). Re-schedule or cancel the order.`,
+        href: `/orders/${order.id}`,
+        to: { permission: "delivery.manage" },
+        actor: user,
+      });
       message = delivery.onVehicle
         ? `${order.number} marked not delivered. Bring the goods back with the end-of-day return.`
         : `${order.number} marked not delivered. The office will re-schedule it.`;

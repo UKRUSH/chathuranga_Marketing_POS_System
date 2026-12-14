@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { MapPin, Plus, RotateCcw, Search, Store } from "lucide-react";
+import { FileUp, MapPin, Plus, RotateCcw, Search, Store } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -56,6 +56,11 @@ async function HeaderActions() {
       <Link href="/customers/areas" className={buttonVariants({ variant: "outline" })}>
         <MapPin /> Areas
       </Link>
+      {manage && (
+        <Link href="/customers/import" className={buttonVariants({ variant: "outline" })}>
+          <FileUp /> Import
+        </Link>
+      )}
       {manage && (
         <Link href="/customers/new" className={buttonVariants()}>
           <Plus /> New customer

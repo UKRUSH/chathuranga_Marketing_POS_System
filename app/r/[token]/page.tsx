@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { io } from "next/cache";
 import { notFound } from "next/navigation";
 import { PrintButton, PrintPortal } from "@/components/print-portal";
 import { Receipt } from "@/components/receipt";
@@ -22,6 +23,8 @@ export default function PublicReceiptPage({ params }: PageProps<"/r/[token]">) {
 
 async function PublicReceipt({ params }: Pick<PageProps<"/r/[token]">, "params">) {
   const { token } = await params;
+  // A shared link is always read at request time (the database reads the clock).
+  await io();
   const data = await getSaleByToken(token);
   if (!data) notFound();
   return (

@@ -12,6 +12,7 @@ import type { DiscrepancyResolution } from "@/lib/db/schema";
 import { DISCREPANCY_RESOLUTIONS } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { notify } from "@/lib/notifications";
 import { formatQty, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
 import { postVehicleMovement } from "@/lib/vehicle-stock";
@@ -115,6 +116,14 @@ export async function declareReturn(vehicleId: string, lines: DeclaredLine[], no
         },
         tx,
       );
+      await notify(tx, {
+        type: "return.declared",
+        title: `${team.name} returned its vehicle stock — count and check`,
+        body: `${number}: ${items.length} product${items.length === 1 ? "" : "s"} declared`,
+        href: `/returns/${created.id}`,
+        to: { permission: "returns.manage" },
+        actor: user,
+      });
       return created.id;
     });
   } catch (error) {
@@ -200,6 +209,8 @@ export async function postReturn(id: string, counted: CountedLine[], responsible
 
       const ref = { type: "return", id, number: ret.number };
       const sorted = [...lines].sort((a, b) => a.item.productId.localeCompare(b.item.productId));
+      let shortValue = 0;
+      let overValue = 0;
       for (const l of sorted) {
         const s = stockBy.get(l.item.productId);
         const diff = roundQty(l.good + l.damaged - l.expected);
@@ -235,6 +246,8 @@ export async function postReturn(id: string, counted: CountedLine[], responsible
             reason: `Expected ${formatQty(l.expected, l.unit)}, counted ${formatQty(roundQty(l.good + l.damaged), l.unit)}${l.damaged ? ` (${formatQty(l.damaged)} damaged)` : ""}`,
             responsibleEmployeeId: responsible,
           });
+          if (diff < 0) shortValue += round2(-diff * unitCost);
+          else overValue += round2(diff * unitCost);
         }
       }
 
@@ -277,6 +290,16 @@ export async function postReturn(id: string, counted: CountedLine[], responsible
         },
         tx,
       );
+      if (differences.length) {
+        await notify(tx, {
+          type: "discrepancy.recorded",
+          title: `${differences.length} stock discrepanc${differences.length === 1 ? "y" : "ies"} on ${vehicle.registrationNo}`,
+          body: `Return ${ret.number}: ${[shortValue ? `${formatMoney(round2(shortValue))} missing` : "", overValue ? `${formatMoney(round2(overValue))} extra` : ""].filter(Boolean).join(", ") || "count differs"} — needs a decision`,
+          href: "/returns/discrepancies",
+          to: { permission: "reports.financial", teamId: ret.teamId },
+          actor: user,
+        });
+      }
       message = `${ret.number} checked — ${vehicle.registrationNo} is empty.${differences.length ? ` ${differences.length} discrepanc${differences.length === 1 ? "y" : "ies"} recorded.` : " Everything matched."}`;
     });
   } catch (error) {

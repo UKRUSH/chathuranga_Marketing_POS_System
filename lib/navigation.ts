@@ -1,4 +1,5 @@
 import {
+  Bell,
   Boxes,
   ClipboardList,
   CreditCard,
@@ -34,12 +35,15 @@ export type NavItem = {
 export type NavSection = { title: string; items: NavItem[] };
 
 /** Highest part that is built and live. Bump when a part is delivered. */
-export const LIVE_PART = 9;
+export const LIVE_PART = 10;
 
 export const NAV_SECTIONS: NavSection[] = [
   {
     title: "Overview",
-    items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, permissions: ["dashboard.view"], part: 1 }],
+    items: [
+      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, permissions: ["dashboard.view"], part: 1 },
+      { label: "Notifications", href: "/notifications", icon: Bell, permissions: ["dashboard.view"], part: 10 },
+    ],
   },
   {
     title: "Operations",

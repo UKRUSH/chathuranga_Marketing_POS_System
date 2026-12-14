@@ -1321,6 +1321,47 @@ export const refundItems = pgTable(
   (t) => [index("refund_items_refund_idx").on(t.refundId), index("refund_items_product_idx").on(t.productId)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Notifications (Part 10)                                             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One row per event. Who sees it is decided when it is read: everyone whose role is in
+ * `roles`, the users in `user_ids`, and the members of `team_id` — never the person who caused
+ * it (`actor_id`), and never people whose account was created later. Kept for 90 days.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body"),
+    href: text("href"),
+    roles: userRole("roles").array().notNull().default(sql`'{}'::user_role[]`),
+    userIds: uuid("user_ids").array().notNull().default(sql`'{}'::uuid[]`),
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id"),
+    actorName: text("actor_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_created_idx").on(t.createdAt), index("notifications_team_idx").on(t.teamId)],
+);
+
+export const notificationReads = pgTable(
+  "notification_reads",
+  {
+    notificationId: uuid("notification_id")
+      .notNull()
+      .references(() => notifications.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.notificationId, t.userId] }), index("notification_reads_user_idx").on(t.userId)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -1351,3 +1392,4 @@ export type Payment = typeof payments.$inferSelect;
 export type PaymentMethod = (typeof paymentMethod.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatus.enumValues)[number];
 export type PaymentSource = (typeof paymentSource.enumValues)[number];
+export type Notification = typeof notifications.$inferSelect;

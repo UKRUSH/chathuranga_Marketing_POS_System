@@ -10,6 +10,7 @@ import { getDb, schema } from "@/lib/db";
 import { nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
 import { ADJUSTMENT_REASON_KEYS, ADJUSTMENT_REASONS } from "@/lib/inventory-labels";
 import { loadLineProducts, parseLines, readLines } from "@/lib/inventory-lines";
+import { notify } from "@/lib/notifications";
 import { parseQuantity, roundQty } from "@/lib/products";
 import { formValues, type FormState } from "@/lib/validation";
 
@@ -62,6 +63,14 @@ async function createAdjustment(
       },
       tx,
     );
+    await notify(tx, {
+      type: "adjustment.pending",
+      title: `Stock adjustment ${number} waiting for approval`,
+      body: `${ADJUSTMENT_REASONS[reason].label} · ${lines.length} product${lines.length === 1 ? "" : "s"} · requested by ${user.fullName}`,
+      href: `/inventory/adjustments/${created.id}`,
+      to: { permission: "inventory.approve" },
+      actor: user,
+    });
     return created.id;
   });
 }

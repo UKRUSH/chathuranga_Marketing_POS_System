@@ -37,6 +37,8 @@ async function main() {
   const { changeReservations, nextDocumentNumber, postMovement } = await import("@/lib/inventory");
   const { postVehicleMovement } = await import("@/lib/vehicle-stock");
   const { createPayment } = await import("@/lib/payments");
+  const { notify } = await import("@/lib/notifications");
+  const { formatDate, formatMoney } = await import("@/lib/format");
   const { inStoreEan13, roundQty } = await import("@/lib/products");
   type Tx = Parameters<Parameters<Awaited<ReturnType<typeof getDb>>["transaction"]>[0]>[0];
 
@@ -189,6 +191,14 @@ async function main() {
         .values({ number, reason: "expired", notes: "Found 3 tins past expiry at the back of rack B", status: "pending", createdById: people.indika.userId, createdByName: people.indika.fullName, createdAt: at(0, 9, 15) })
         .returning({ id: schema.stockAdjustments.id });
       await tx.insert(schema.stockAdjustmentItems).values({ adjustmentId: adj.id, productId: products["ANC-400"].id, quantityChange: -3, systemQuantity: 60 });
+      await notify(tx, {
+        type: "adjustment.pending",
+        title: `Stock adjustment ${number} waiting for approval`,
+        body: `Expired · 1 product · requested by ${people.indika.fullName}`,
+        href: `/inventory/adjustments/${adj.id}`,
+        to: { permission: "inventory.approve" },
+        actor: actor("indika"),
+      });
       const damage = await nextDocumentNumber(tx, "damage");
       const [dmg] = await tx
         .insert(schema.damagedStock)
@@ -407,8 +417,20 @@ async function main() {
     await assign(o6, teamA.id, lorry.id, at(1, 16, 10));
 
     // Waiting for a team (one today, one tomorrow), a draft, and a cancelled order.
-    await order("sameera", [{ sku: "NES-050", qty: 12 }, { sku: "ANC-400", qty: 6 }, { sku: "SUN-110", qty: 72 }], { daysAgo: 0, deliveryIn: 0, status: "confirmed" });
-    await order("kumar", [{ sku: "RICE-SMB", qty: 100, price: 255 }, { sku: "RICE-RED", qty: 100, price: 225 }, { sku: "DHAL-MYS", qty: 25 }], { daysAgo: 0, deliveryIn: 1, status: "confirmed", notes: "Wholesale — call before arriving" });
+    const waiting = [
+      await order("sameera", [{ sku: "NES-050", qty: 12 }, { sku: "ANC-400", qty: 6 }, { sku: "SUN-110", qty: 72 }], { daysAgo: 0, deliveryIn: 0, status: "confirmed" }),
+      await order("kumar", [{ sku: "RICE-SMB", qty: 100, price: 255 }, { sku: "RICE-RED", qty: 100, price: 225 }, { sku: "DHAL-MYS", qty: 25 }], { daysAgo: 0, deliveryIn: 1, status: "confirmed", notes: "Wholesale — call before arriving" }),
+    ];
+    for (const o of waiting) {
+      await notify(tx, {
+        type: "order.new",
+        title: `New order ${o.number} — assign a team`,
+        body: `${o.customer.label} · ${formatMoney(o.total)} · deliver ${formatDate(o.deliveryDate)}`,
+        href: `/orders/${o.id}`,
+        to: { permission: "delivery.manage" },
+        actor: actor("sunil"),
+      });
+    }
     await order("priyanka", [{ sku: "MILO-400", qty: 1 }, { sku: "HLY-080", qty: 6 }], { daysAgo: 0, deliveryIn: 2, status: "draft", notes: "Customer will call back to confirm" });
     await order("rizwan", [{ sku: "COKE-1500", qty: 6 }], { daysAgo: 2, deliveryIn: 1, status: "cancelled" });
 
