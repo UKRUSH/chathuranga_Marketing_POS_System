@@ -2,6 +2,7 @@
 
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -24,6 +25,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 class ReturnError extends Error {}
 
 function refresh(id?: string, vehicleId?: string) {
+  invalidate("deliveries", "stock", "orders", "money", "notifications");
   revalidatePath("/returns", "layout");
   revalidatePath("/transfers", "layout");
   revalidatePath("/inventory", "layout");
@@ -405,6 +407,7 @@ export async function resolveDiscrepancy(id: string, resolution: string, noteInp
     return fail(error);
   }
   refresh();
+  invalidate("deliveries", "stock", "orders", "money", "notifications");
   revalidatePath("/returns/discrepancies");
   return { status: "success", message };
 }

@@ -2,6 +2,7 @@
 
 import { sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
 import { CUSTOMER_IMPORT_COLUMNS, MAX_IMPORT_ROWS, type CustomerImportRow } from "@/lib/csv";
@@ -141,6 +142,7 @@ export async function commitCustomerImport(rows: CustomerImportRow[]): Promise<I
     console.error("[customer import] failed", error);
     return { ok: false, error: "The import failed and nothing was saved. Someone may have added one of these phone numbers meanwhile — check again." };
   }
+  invalidate("customers");
   revalidatePath("/customers", "layout");
   const skipped = c.rows.length - c.valid.length;
   return {

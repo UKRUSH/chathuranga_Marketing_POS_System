@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, inArray, lt, lte, or, sql, type SQL } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth/dal";
+import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import { col } from "@/lib/db/sql";
@@ -32,11 +32,11 @@ const {
  * Inventory and Admin see every vehicle's loadings and returns. A Team Leader sees only their
  * own team's.
  */
-export function isStockTeamScoped(user: CurrentUser): boolean {
+export function isStockTeamScoped(user: UserScope): boolean {
   return !can(user.role, "transfers.approve") && !can(user.role, "returns.manage");
 }
 
-function teamScope(user: CurrentUser, column: typeof st.teamId | typeof vr.teamId | typeof sd.teamId): SQL | undefined {
+function teamScope(user: UserScope, column: typeof st.teamId | typeof vr.teamId | typeof sd.teamId): SQL | undefined {
   return isStockTeamScoped(user) ? sql`${column} = ${myTeamIdSql(user)}` : undefined;
 }
 
@@ -588,7 +588,7 @@ export async function dailyVehicleReport(vehicleId: string, date: string) {
 /* Dashboard                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function vehicleStockSummary(user: CurrentUser) {
+export async function vehicleStockSummary(user: UserScope) {
   const db = await getDb();
   const [[loadings], [returns], [discrepancies]] = await Promise.all([
     db.select({ n: count() }).from(st).where(and(eq(st.status, "pending"), teamScope(user, st.teamId))),

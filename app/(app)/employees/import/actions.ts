@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
 import { EMPLOYEE_IMPORT_COLUMNS, MAX_IMPORT_ROWS, normaliseDate, type EmployeeImportRow } from "@/lib/csv";
@@ -97,6 +98,7 @@ export async function commitEmployeeImport(rows: EmployeeImportRow[]): Promise<I
     console.error("[employee import] failed", error);
     return { ok: false, error: "The import failed and nothing was saved. Someone may have added one of these NICs meanwhile — check again." };
   }
+  invalidate("people");
   revalidatePath("/employees");
   const skipped = c.rows.length - c.valid.length;
   return { ok: true, imported: c.valid.length, skipped, message: `Imported ${c.valid.length} employee${c.valid.length === 1 ? "" : "s"}${skipped ? `. ${skipped} row${skipped === 1 ? " was" : "s were"} skipped.` : "."}` };

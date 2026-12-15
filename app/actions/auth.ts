@@ -3,6 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
@@ -79,6 +80,7 @@ export async function changePassword(_prev: FormState, formData: FormData): Prom
   await deleteUserSessions(user.id, user.sessionId);
 
   if (wasForced) redirect("/dashboard");
+  invalidate("people");
   revalidatePath("/profile");
   return { status: "success", message: "Password changed. Your other devices have been signed out." };
 }
@@ -105,6 +107,7 @@ export async function revokeMySession(sessionId: string): Promise<FormState> {
     summary: `${user.fullName} signed out a device`,
     metadata: { device: deleted[0].userAgent },
   });
+  invalidate("people");
   revalidatePath("/profile");
   return { status: "success", message: "Device signed out." };
 }
@@ -121,6 +124,7 @@ export async function revokeMyOtherSessions(): Promise<FormState> {
     entityId: user.id,
     summary: `${user.fullName} signed out ${count} other device${count === 1 ? "" : "s"}`,
   });
+  invalidate("people");
   revalidatePath("/profile");
   return {
     status: "success",

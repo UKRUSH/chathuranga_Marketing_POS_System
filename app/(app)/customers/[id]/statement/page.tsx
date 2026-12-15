@@ -19,6 +19,7 @@ import { firstParam } from "@/lib/data/search";
 import { addDaysIso, formatDate, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { TableLabels } from "@/components/ui/table-labels";
 
 export const metadata: Metadata = { title: "Customer statement" };
 
@@ -134,7 +135,10 @@ async function Statement({ params, searchParams }: Props) {
         }
       />
       <Card className="animate-in overflow-hidden">
-        <div className="overflow-x-auto">{table(false)}</div>
+        <div className="rt overflow-x-auto" data-mobile="cards">
+          {table(false)}
+          <TableLabels />
+        </div>
       </Card>
       {st.pending.length > 0 && (
         <Card className="animate-in">

@@ -2,6 +2,7 @@
 
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -14,6 +15,7 @@ import { formValues, teamSchema, validationError, type FormState, type TeamInput
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
 
 function refresh(id?: string) {
+  invalidate("fleet", "deliveries");
   revalidatePath("/teams", "layout");
   revalidatePath("/vehicles", "layout");
   revalidatePath("/deliveries", "layout");

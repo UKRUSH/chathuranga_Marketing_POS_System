@@ -1,5 +1,4 @@
 import "server-only";
-import { EventEmitter } from "node:events";
 import { sql, type SQL } from "drizzle-orm";
 import { after } from "next/server";
 import { can, ROLES, type Permission, type Role } from "@/lib/auth/permissions";
@@ -13,8 +12,8 @@ import type { NotificationItem, NotificationType } from "@/lib/notification-labe
  * if the change it describes was saved. Recipients are stored as roles / users / a team and
  * resolved when read, so one row serves everyone it is meant for. Open browser tabs receive new
  * notifications over Server-Sent Events (app/api/notifications/stream): this process wakes the
- * streams straight after the change commits, and every stream also re-checks the database every
- * 30 seconds, which covers changes made by another server instance.
+ * streams the change is meant for straight after it commits, and one shared check per process
+ * picks up notifications created by another server instance (see the live hub below).
  */
 
 export type Audience = {
@@ -60,23 +59,89 @@ export async function notify(tx: Database | Transaction, input: NotifyInput) {
   });
   // Keep the table small: notifications older than 90 days are removed now and then.
   if (Math.random() < 0.02) await tx.delete(schema.notifications).where(sql`${schema.notifications.createdAt} < now() - interval '90 days'`);
-  signalAfterCommit();
+  signalAfterCommit({ roles, userIds, teamId });
 }
 
-/* ---------------- live signal (this server process) ---------------- */
+/* ---------------- live hub (one per server process) ---------------- */
 
-const globalForBus = globalThis as unknown as { __cmsNotifyBus?: EventEmitter };
-export const notificationBus = (globalForBus.__cmsNotifyBus ??= new EventEmitter().setMaxListeners(0));
+/**
+ * Open notification streams subscribe here instead of each polling the database:
+ * - a change made in this process wakes only the streams it is meant for (role, user or team);
+ * - one shared check per process (every 30 s, only while a stream is open) reads the newest
+ *   notification time — an index lookup — and wakes streams that are behind it, which covers
+ *   notifications created by another server instance.
+ */
 
-function signalAfterCommit() {
-  const emit = () => notificationBus.emit("changed");
+type Signal = { roles: Role[]; userIds: string[]; teamId: string | null };
+
+export type LiveSubscriber = {
+  userId: string;
+  role: Role;
+  /** Newest notification time this stream has seen (ms). */
+  since: () => number;
+  wake: () => void;
+};
+
+const WATERMARK_MS = 30_000;
+
+type Hub = { subs: Set<LiveSubscriber>; timer: ReturnType<typeof setInterval> | null; newest: number; checking: boolean };
+const globalForHub = globalThis as unknown as { __cmsNotifyHub?: Hub };
+const hub: Hub = (globalForHub.__cmsNotifyHub ??= { subs: new Set(), timer: null, newest: 0, checking: false });
+
+function matches(sub: LiveSubscriber, signal: Signal) {
+  // Team membership is resolved when the stream reads, so any team notification wakes everyone.
+  return !!signal.teamId || signal.userIds.includes(sub.userId) || signal.roles.includes(sub.role);
+}
+
+function dispatch(signal: Signal) {
+  for (const sub of hub.subs) if (matches(sub, signal)) sub.wake();
+}
+
+async function checkWatermark() {
+  if (hub.checking || !hub.subs.size) return;
+  hub.checking = true;
+  try {
+    const db = await getDb();
+    const result = await db.execute<{ newest: string | Date | null }>(sql`select max(created_at) as newest from notifications`);
+    const newest = result.rows[0]?.newest ? new Date(result.rows[0].newest).getTime() : 0;
+    if (newest > hub.newest) {
+      hub.newest = newest;
+      for (const sub of hub.subs) if (sub.since() < newest) sub.wake();
+    }
+  } catch {
+    // Database busy: the next round tries again.
+  } finally {
+    hub.checking = false;
+  }
+}
+
+/** Register an open stream; returns the unsubscribe function. */
+export function subscribeLive(sub: LiveSubscriber): () => void {
+  hub.subs.add(sub);
+  hub.timer ??= setInterval(() => void checkWatermark(), WATERMARK_MS);
+  return () => {
+    hub.subs.delete(sub);
+    if (!hub.subs.size && hub.timer) {
+      clearInterval(hub.timer);
+      hub.timer = null;
+    }
+  };
+}
+
+function signalAfterCommit(signal: Signal) {
+  const emit = () => dispatch(signal);
   try {
     // Runs once the request has finished — the transaction has committed by then.
     after(emit);
   } catch {
-    // Outside a request (scripts): emit shortly; streams also re-check a moment later.
+    // Outside a request (scripts): emit shortly.
     setTimeout(emit, 300);
   }
+}
+
+/** A user read notifications: update the unread count in their other open tabs. */
+export function signalRead(userId: string) {
+  dispatch({ roles: [], userIds: [userId], teamId: null });
 }
 
 /* ---------------- reading ---------------- */

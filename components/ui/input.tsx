@@ -1,8 +1,9 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
+/** 16 px text on phones: iOS zooms into any field smaller than that. */
 export const fieldControlClass =
-  "w-full min-w-0 rounded-lg border border-[color-mix(in_oklch,var(--border)_80%,var(--foreground))] bg-surface px-3.5 text-sm text-foreground shadow-xs transition-[border-color,box-shadow] outline-none placeholder:text-subtle/65 hover:border-[color-mix(in_oklch,var(--border)_55%,var(--foreground))] focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:opacity-70 aria-invalid:border-destructive aria-invalid:ring-destructive/15 dark:bg-input/40";
+  "w-full min-w-0 rounded-lg border border-[color-mix(in_oklch,var(--border)_80%,var(--foreground))] bg-surface px-3.5 text-base text-foreground sm:text-sm shadow-xs transition-[border-color,box-shadow] outline-none placeholder:text-subtle/65 hover:border-[color-mix(in_oklch,var(--border)_55%,var(--foreground))] focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-canvas disabled:opacity-70 aria-invalid:border-destructive aria-invalid:ring-destructive/15 dark:bg-input/40";
 
 export function Input({ className, ...props }: ComponentProps<"input">) {
   return <input className={cn(fieldControlClass, "h-10", className)} {...props} />;

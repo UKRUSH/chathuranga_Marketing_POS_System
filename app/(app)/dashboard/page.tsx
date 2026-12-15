@@ -47,15 +47,12 @@ import { CardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
 import { recentAuditLogs, failedLoginsSince } from "@/lib/data/audit";
-import { coreStats } from "@/lib/data/dashboard";
-import { inventorySummary, lowStockProducts } from "@/lib/data/inventory";
+import { viewerOf } from "@/lib/cache";
+import * as cached from "@/lib/data/cached";
 import { deliveryDashboardStats, getMyTeam, isTeamScoped } from "@/lib/data/delivery";
-import { orderDashboardStats } from "@/lib/data/orders";
 import { salesSummary } from "@/lib/data/pos";
-import { paymentDashboard, receivablesTotal } from "@/lib/data/payments";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
-import { productStats } from "@/lib/data/products";
 import { formatQty, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { requestTime } from "@/lib/now";
@@ -369,7 +366,7 @@ async function Stats() {
 
   const showSecurity = can(user.role, "audit.view");
   const [stats, failed] = await Promise.all([
-    coreStats(),
+    cached.coreStats(),
     showSecurity ? failedLoginsSince(new Date(requestTime() - 24 * 60 * 60 * 1000)) : Promise.resolve(0),
   ]);
 
@@ -487,7 +484,7 @@ async function MyAccess() {
 async function ProductsSummary() {
   const user = await requireUser();
   if (!can(user.role, "products.view")) return null;
-  const stats = await productStats();
+  const stats = await cached.productStats();
   const manage = can(user.role, "products.manage");
 
   const items = [
@@ -548,7 +545,7 @@ async function ProductsSummary() {
 async function InventoryAlerts() {
   const user = await requireUser();
   if (!can(user.role, "inventory.view")) return null;
-  const [summary, low] = await Promise.all([inventorySummary(), lowStockProducts(6)]);
+  const [summary, low] = await Promise.all([cached.inventorySummary(), cached.lowStockProducts(6)]);
 
   return (
     <Card className="animate-in">
@@ -597,7 +594,7 @@ async function InventoryAlerts() {
 async function OrdersSummary() {
   const user = await requireUser();
   if (!can(user.role, "orders.create")) return null;
-  const s = await orderDashboardStats(todayIso());
+  const s = await cached.orderDashboardStats(todayIso());
   const items = [
     {
       label: "Taken today",
@@ -778,7 +775,7 @@ async function MoneyCard() {
   const user = await requireUser();
   const office = can(user.role, "payments.view");
   if (!office && !can(user.role, "payments.collect")) return null;
-  const [m, owed] = await Promise.all([paymentDashboard(todayIso(), user), office ? receivablesTotal() : Promise.resolve(null)]);
+  const [m, owed] = await Promise.all([cached.paymentDashboard(todayIso(), viewerOf(user)), office ? cached.receivablesTotal() : Promise.resolve(null)]);
   return (
     <Card className="animate-in">
       <CardHeader className="flex-row items-start justify-between gap-3 pb-5 sm:pb-6">

@@ -2,6 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
@@ -27,6 +28,7 @@ export type RefundInput = {
 
 function refresh() {
   for (const path of ["/refunds", "/payments", "/customers", "/sales", "/orders", "/inventory"]) revalidatePath(path, "layout");
+  invalidate("money", "stock", "orders", "customers", "notifications");
   revalidatePath("/dashboard");
 }
 

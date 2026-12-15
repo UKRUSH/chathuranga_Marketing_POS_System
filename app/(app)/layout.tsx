@@ -8,14 +8,13 @@ import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can, permissionsFor, ROLE_INFO, type Role } from "@/lib/auth/permissions";
-import { lowStockCount } from "@/lib/data/inventory";
-import { listNotifications, unreadCount } from "@/lib/notifications";
-import { requestTime } from "@/lib/now";
+import { viewerOf } from "@/lib/cache";
+import * as cached from "@/lib/data/cached";
 
 /** Menu counters, computed once per request for both the sidebar and the phone menu. */
 const navBadges = cache(async (role: Role): Promise<Record<string, number>> => {
   if (!can(role, "inventory.view")) return {};
-  const low = await lowStockCount();
+  const low = await cached.lowStockCount();
   return low ? { "/inventory": low } : {};
 });
 
@@ -77,8 +76,9 @@ async function MobileNavForUser() {
 
 async function HeaderBell() {
   const user = await requireUser();
-  const [list, unread] = await Promise.all([listNotifications(user, { limit: 15 }), unreadCount(user)]);
-  return <NotificationBell initialItems={list.items} initialUnread={unread} since={new Date(requestTime()).toISOString()} />;
+  // Cached snapshot; the live stream picks up from the moment it was read.
+  const bell = await cached.notificationBell(viewerOf(user));
+  return <NotificationBell initialItems={bell.items} initialUnread={bell.unread} since={bell.asOf} />;
 }
 
 async function HeaderUser() {

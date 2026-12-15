@@ -2,6 +2,7 @@
 
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -22,6 +23,7 @@ const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.r
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function refresh(paymentId?: string, customerId?: string | null) {
+  invalidate("money", "customers", "orders", "notifications");
   revalidatePath("/payments", "layout");
   revalidatePath("/cash-handovers", "layout");
   revalidatePath("/customers", "layout");

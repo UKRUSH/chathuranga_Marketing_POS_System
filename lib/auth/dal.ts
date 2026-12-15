@@ -19,6 +19,9 @@ import { validateSessionToken, type SessionUser } from "./session";
 
 export type CurrentUser = SessionUser;
 
+/** What scoped queries need to know about a user (a cache `Viewer` satisfies it too). */
+export type UserScope = Pick<CurrentUser, "id" | "role" | "employeeId">;
+
 /** Deduplicated per request with React `cache`. Returns null when signed out. */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;

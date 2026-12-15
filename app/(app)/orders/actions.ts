@@ -2,6 +2,7 @@
 
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -19,6 +20,7 @@ const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.r
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function refresh(id?: string, customerId?: string) {
+  invalidate("orders", "stock", "customers", "deliveries", "notifications");
   revalidatePath("/orders", "layout");
   revalidatePath("/inventory", "layout");
   revalidatePath("/dashboard");

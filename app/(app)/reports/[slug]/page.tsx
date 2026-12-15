@@ -210,7 +210,7 @@ function Filters({ slug, filters, params: p, snapshot }: { slug: string; filters
                   href={`/reports/${slug}?${queryString({ ...p, from: pr.from, to: pr.to })}`}
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "rounded-md px-3 py-1.5 text-xs font-semibold",
+                    "rep-preset inline-flex items-center rounded-md px-3 py-1.5 text-xs font-semibold",
                     active ? "bg-secondary text-secondary-foreground" : "border border-border bg-surface text-subtle hover:text-foreground",
                   )}
                 >

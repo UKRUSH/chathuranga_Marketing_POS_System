@@ -1,19 +1,20 @@
 import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth/dal";
-import { notificationBus, notificationsSince, unreadCount } from "@/lib/notifications";
+import { notificationsSince, subscribeLive, unreadCount } from "@/lib/notifications";
 
 /**
  * Server-Sent Events: pushes this user's new notifications and unread count as they happen.
  *
- * - Woken instantly by changes made in this server process, and re-checks the database every
- *   30 seconds (changes made by another server instance).
+ * - Reads the database only when there is something to read: once on connect, then when the
+ *   process-wide live hub (lib/notifications.ts) wakes it — straight after a change meant for
+ *   this user commits here, or when the hub sees a newer notification from another instance.
+ *   No per-tab polling.
  * - Sends a heartbeat every 20 seconds so proxies keep the connection open.
  * - Closes itself after 5 minutes with a "bye" event; the browser reconnects at once with a
  *   fresh `since`, so a long-lived tab never relies on one connection.
  */
 
 const LIFETIME_MS = 5 * 60 * 1000;
-const POLL_MS = 30 * 1000;
 const HEARTBEAT_MS = 20 * 1000;
 /** Re-read a little before `since`: a transaction may commit just after a newer one was seen. */
 const OVERLAP_MS = 10 * 1000;
@@ -76,16 +77,23 @@ export async function GET(request: NextRequest) {
         }
       };
 
+      // A burst of changes (e.g. one action notifying several roles) becomes one read, plus a
+      // follow-up for a transaction that commits a moment later.
+      let pending: ReturnType<typeof setTimeout> | undefined;
       const onChange = () => {
-        void check();
-        timers.push(setTimeout(() => void check(), 1500));
+        if (pending) return;
+        pending = setTimeout(() => {
+          pending = undefined;
+          void check();
+          timers.push(setTimeout(() => void check(), 1500));
+        }, 150);
       };
 
       stop = () => {
         if (closed) return;
         closed = true;
-        notificationBus.off("changed", onChange);
-        clearInterval(poll);
+        unsubscribe();
+        clearTimeout(pending);
         clearInterval(heartbeat);
         clearTimeout(end);
         timers.forEach(clearTimeout);
@@ -95,8 +103,7 @@ export async function GET(request: NextRequest) {
       };
 
       controller.enqueue(encoder.encode("retry: 5000\n\n"));
-      notificationBus.on("changed", onChange);
-      const poll = setInterval(() => void check(), POLL_MS);
+      const unsubscribe = subscribeLive({ userId: user.id, role: user.role, since: () => since.getTime(), wake: onChange });
       const heartbeat = setInterval(() => {
         if (!closed) {
           try {

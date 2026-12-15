@@ -2,6 +2,7 @@
 
 import { and, asc, count, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -121,6 +122,7 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
     return created.id;
   });
 
+  invalidate("catalog", "stock");
   revalidatePath("/products");
   redirect(`/products/${id}?created=1`);
 }
@@ -200,6 +202,7 @@ export async function updateProduct(id: string, _prev: FormState, formData: Form
     });
   }
 
+  invalidate("catalog", "stock");
   revalidatePath("/products");
   revalidatePath(`/products/${id}`);
   redirect(`/products/${id}?updated=1`);
@@ -237,6 +240,7 @@ export async function setProductActive(id: string, active: boolean): Promise<For
     );
   });
 
+  invalidate("catalog", "stock");
   revalidatePath("/products");
   revalidatePath(`/products/${id}`);
   return {
@@ -296,6 +300,7 @@ export async function uploadProductImage(productId: string, formData: FormData):
     );
   });
 
+  invalidate("catalog", "stock");
   revalidatePath(`/products/${productId}`);
   revalidatePath("/products");
   return { status: "success", message: "Photo added." };
@@ -332,6 +337,7 @@ export async function setCoverImage(imageId: string): Promise<FormState> {
 
   const db = await getDb();
   await db.transaction((tx) => renumber(tx, row.image.productId, imageId));
+  invalidate("catalog", "stock");
   revalidatePath(`/products/${row.image.productId}`);
   revalidatePath("/products");
   return { status: "success", message: "Cover photo updated." };
@@ -359,6 +365,7 @@ export async function deleteProductImage(imageId: string): Promise<FormState> {
       tx,
     );
   });
+  invalidate("catalog", "stock");
   revalidatePath(`/products/${row.image.productId}`);
   revalidatePath("/products");
   return { status: "success", message: "Photo removed." };

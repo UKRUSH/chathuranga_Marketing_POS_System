@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth/dal";
+import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import { col } from "@/lib/db/sql";
@@ -38,7 +38,7 @@ const colomboDay = (column: SQL | typeof p.receivedAt) => sql`(${column} at time
  * Office and Admin see every payment. Collectors see what they collected; a team leader also
  * sees their team's collections.
  */
-export function paymentScope(user: CurrentUser): SQL | undefined {
+export function paymentScope(user: UserScope): SQL | undefined {
   if (can(user.role, "payments.view")) return undefined;
   if (can(user.role, "discounts.authorize")) return or(eq(p.collectedById, user.id), sql`${p.teamId} = ${myTeamIdSql(user)}`)!;
   return eq(p.collectedById, user.id);
@@ -575,7 +575,7 @@ export async function customerStatement(customerId: string, from: string, to: st
 /* Summaries                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function paymentDashboard(today: string, user: CurrentUser) {
+export async function paymentDashboard(today: string, user: UserScope) {
   const db = await getDb();
   const scope = paymentScope(user);
   const [[row], [handovers]] = await Promise.all([

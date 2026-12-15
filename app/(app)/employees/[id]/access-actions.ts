@@ -2,6 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { generateTemporaryPassword, hashPassword } from "@/lib/auth/password";
@@ -38,6 +39,7 @@ async function loadAccount(userId: string) {
 }
 
 function refresh(employeeId: string) {
+  invalidate("people");
   revalidatePath(`/employees/${employeeId}`);
   revalidatePath("/employees");
   revalidatePath("/roles");

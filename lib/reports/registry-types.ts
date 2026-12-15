@@ -6,8 +6,9 @@ import type { FilterSpec, ParamName, ReportParams, ReportResult, ReportSection }
 export type Option = { value: string; label: string };
 export type FilterOptions = { teams: Option[]; categories: Option[]; areas: Option[]; vehicles: Option[] };
 
+/** What a report run may depend on besides its params. Results are cached by these values, so
+ * nothing user-specific belongs here — scope goes into the params (`scopedTeam`). */
 export type RunContext = {
-  user: CurrentUser;
   /** " · Malabe Route · Malabe" — the chosen filters, appended to the date range. */
   subtitle: string;
   /** Cost prices and margins are only for people allowed to see them. */

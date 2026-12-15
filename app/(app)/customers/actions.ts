@@ -2,6 +2,7 @@
 
 import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -78,6 +79,7 @@ export async function createCustomer(_prev: FormState, formData: FormData): Prom
   if (problems) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors: problems, values };
 
   const id = await insertCustomer(auth.user, parsed.data);
+  invalidate("customers");
   revalidatePath("/customers");
   redirect(`/customers/${id}?created=1`);
 }
@@ -112,6 +114,7 @@ export async function updateCustomer(id: string, _prev: FormState, formData: For
       );
     });
   }
+  invalidate("customers");
   revalidatePath("/customers");
   revalidatePath(`/customers/${id}`);
   redirect(`/customers/${id}?updated=1`);
@@ -139,6 +142,7 @@ export async function setCustomerActive(id: string, active: boolean): Promise<Fo
       tx,
     );
   });
+  invalidate("customers");
   revalidatePath("/customers");
   revalidatePath(`/customers/${id}`);
   return {
@@ -167,6 +171,7 @@ export async function quickCreateCustomer(
   const problems = await checkCustomer(parsed.data);
   if (problems) return { ok: false, fieldErrors: problems };
   const id = await insertCustomer(auth.user, parsed.data);
+  invalidate("customers");
   revalidatePath("/customers");
   const customer = await customerPick(id);
   return customer ? { ok: true, customer } : { ok: false, message: "Saved, but couldn't load the customer. Search for them." };

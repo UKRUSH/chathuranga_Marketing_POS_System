@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
@@ -25,6 +26,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 class SaleError extends Error {}
 
 function refresh(vehicleId: string, saleId?: string) {
+  invalidate("money", "stock", "customers", "notifications");
   revalidatePath("/pos", "layout");
   revalidatePath("/sales", "layout");
   revalidatePath("/vehicles", "layout");
@@ -481,6 +483,7 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
     throw error;
   }
   refresh(sale.vehicleId, id);
+  invalidate("money", "stock", "customers", "notifications");
   revalidatePath("/payments", "layout");
   return { status: "success", message: `${sale.number} voided — the goods are back on the vehicle.` };
 }

@@ -2,6 +2,7 @@
 
 import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { getDb, schema } from "@/lib/db";
@@ -14,6 +15,7 @@ import { formValues, type FormState } from "@/lib/validation";
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
 
 function refresh() {
+  invalidate("stock", "notifications");
   revalidatePath("/inventory", "layout");
   revalidatePath("/products", "layout");
   revalidatePath("/dashboard");

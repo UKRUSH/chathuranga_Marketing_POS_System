@@ -30,23 +30,13 @@ import { ReportChart } from "@/components/report-chart";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { TableLabels } from "@/components/ui/table-labels";
 import type { CurrentUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
-import {
-  collectionsOverview,
-  ordersByStatus,
-  pendingDeliveries,
-  salesOverview,
-  salesScopeOf,
-  teamPerformance,
-  topProducts,
-  vehiclePerformance,
-} from "@/lib/data/dashboard";
-import { isTeamScoped, unassignedOrderCount } from "@/lib/data/delivery";
-import { inventorySummary } from "@/lib/data/inventory";
-import { orderDashboardStats } from "@/lib/data/orders";
-import { paymentDashboard, receivablesTotal } from "@/lib/data/payments";
-import { vehicleStockSummary } from "@/lib/data/vehicle-stock";
+import { viewerOf } from "@/lib/cache";
+import * as cached from "@/lib/data/cached";
+import { salesScopeOf } from "@/lib/data/dashboard";
+import { isTeamScoped } from "@/lib/data/delivery";
 import { DELIVERY_STATUS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney } from "@/lib/format";
 import { round2 } from "@/lib/reports/core";
@@ -55,9 +45,11 @@ import { cn } from "@/lib/utils";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 
 /** Shared per request: the KPI row and the trend chart read the same numbers. */
-const overview = cache((user: CurrentUser, today: string) => salesOverview(user, today));
-const payments = cache((user: CurrentUser, today: string) => paymentDashboard(today, user));
-const stockSummary = cache(() => inventorySummary());
+/** Figures come from the shared cache (lib/data/cached.ts); React cache dedupes within a request. */
+const viewer = cache((user: CurrentUser) => viewerOf(user));
+const overview = cache((user: CurrentUser, today: string) => cached.salesOverview(viewer(user), today));
+const payments = cache((user: CurrentUser, today: string) => cached.paymentDashboard(today, viewer(user)));
+const stockSummary = cache(() => cached.inventorySummary());
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -184,7 +176,7 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
     );
   }
   if (can(user.role, "payments.view")) {
-    const [c, owed] = await Promise.all([collectionsOverview(user, today), receivablesTotal()]);
+    const [c, owed] = await Promise.all([cached.collectionsOverview(viewer(user), today), cached.receivablesTotal()]);
     tiles.push(
       {
         label: "Collected today",
@@ -205,7 +197,7 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
       },
     );
   } else if (isTeamScoped(user)) {
-    const [d, m] = await Promise.all([pendingDeliveries(user, today, 1), payments(user, today)]);
+    const [d, m] = await Promise.all([cached.pendingDeliveries(viewer(user), today, 1), payments(user, today)]);
     tiles.push(
       {
         label: "Deliveries left today",
@@ -226,7 +218,7 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
     );
   }
   if (tiles.length < 4 && can(user.role, "inventory.approve") && !can(user.role, "sales.view")) {
-    const [inv, v] = await Promise.all([stockSummary(), vehicleStockSummary(user)]);
+    const [inv, v] = await Promise.all([stockSummary(), cached.vehicleStockSummary(viewer(user))]);
     const waiting = inv.pendingAdjustments + v.pendingLoadings + v.pendingReturns;
     tiles.push({
       label: "Waiting for you",
@@ -328,7 +320,7 @@ export async function SalesTrendCard({ user, today }: { user: CurrentUser; today
 
 export async function OrdersStatusCard({ user, today }: { user: CurrentUser; today: string }) {
   if (!can(user.role, "orders.view") || isTeamScoped(user)) return null;
-  const data = await ordersByStatus(today);
+  const data = await cached.ordersByStatus(today);
   const open = data.filter((d) => d.open);
   const openCount = open.reduce((s, d) => s + d.count, 0);
   const rows = data.filter((d) => d.count > 0).map((d) => ({ label: d.label, count: d.count }));
@@ -365,7 +357,7 @@ export async function OrdersStatusCard({ user, today }: { user: CurrentUser; tod
 
 export async function TopProductsCard({ user, today }: { user: CurrentUser; today: string }) {
   if (!can(user.role, "sales.view")) return null;
-  const data = await topProducts(user, today);
+  const data = await cached.topProducts(viewer(user), today);
   return (
     <Card className="animate-in min-w-0">
       <CardHeader className="flex-row items-start justify-between gap-3">
@@ -400,7 +392,7 @@ export async function TopProductsCard({ user, today }: { user: CurrentUser; toda
 
 export async function TeamPerformanceCard({ user, today }: { user: CurrentUser; today: string }) {
   if (!can(user.role, "sales.view") || isTeamScoped(user)) return null;
-  const data = await teamPerformance(today);
+  const data = await cached.teamPerformance(today);
   return (
     <Card className="animate-in min-w-0">
       <CardHeader className="flex-row items-start justify-between gap-3">
@@ -442,7 +434,7 @@ export async function TeamPerformanceCard({ user, today }: { user: CurrentUser; 
 
 export async function VehiclePerformanceCard({ user, today }: { user: CurrentUser; today: string }) {
   if (!can(user.role, "sales.view") || isTeamScoped(user)) return null;
-  const data = await vehiclePerformance(today);
+  const data = await cached.vehiclePerformance(today);
   if (!data.length) return null;
   return (
     <Card className="animate-in min-w-0">
@@ -472,7 +464,7 @@ export async function VehiclePerformanceCard({ user, today }: { user: CurrentUse
           }}
           rows={data}
         />
-        <div className="overflow-x-auto">
+        <div className="rt overflow-x-auto" data-mobile="cards">
           <table className="w-full min-w-[32rem] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs font-bold tracking-wide text-subtle uppercase">
@@ -502,6 +494,7 @@ export async function VehiclePerformanceCard({ user, today }: { user: CurrentUse
               ))}
             </tbody>
           </table>
+          <TableLabels />
         </div>
       </CardContent>
     </Card>
@@ -531,10 +524,10 @@ export async function WaitingForYouCard({ user, today }: { user: CurrentUser; to
 
   const [inv, v, m, unassigned, orders] = await Promise.all([
     approvesStock ? stockSummary() : null,
-    vehicle ? vehicleStockSummary(user) : null,
+    vehicle ? cached.vehicleStockSummary(viewer(user)) : null,
     money ? payments(user, today) : null,
-    assigns ? unassignedOrderCount(today) : 0,
-    ordersManager ? orderDashboardStats(today) : null,
+    assigns ? cached.unassignedOrderCount(today) : 0,
+    ordersManager ? cached.orderDashboardStats(today) : null,
   ]);
   const items: Waiting[] = [];
   if (inv && inv.pendingAdjustments > 0)
@@ -642,7 +635,7 @@ export async function WaitingForYouCard({ user, today }: { user: CurrentUser; to
 
 export async function PendingDeliveriesCard({ user, today }: { user: CurrentUser; today: string }) {
   if (!can(user.role, "delivery.view") && !can(user.role, "delivery.update")) return null;
-  const { items, total } = await pendingDeliveries(user, today);
+  const { items, total } = await cached.pendingDeliveries(viewer(user), today);
   const scoped = isTeamScoped(user);
   return (
     <Card className="animate-in min-w-0">

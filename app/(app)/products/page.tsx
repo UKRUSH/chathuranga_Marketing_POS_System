@@ -186,7 +186,7 @@ function ScanBox() {
         autoCapitalize="characters"
         spellCheck={false}
         placeholder="Scan a barcode or type an exact SKU…"
-        className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-subtle/70"
+        className="h-10 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-subtle/70 sm:text-sm"
       />
       <kbd className="hidden shrink-0 rounded-md border border-border bg-canvas px-2 py-1 font-sans text-[11px] font-semibold text-subtle sm:inline-block">Enter ↵</kbd>
       <Button type="submit" size="md">

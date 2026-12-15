@@ -2,6 +2,7 @@
 
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { canWorkOnTeam } from "@/lib/data/delivery";
@@ -26,6 +27,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 class DeliveryError extends Error {}
 
 function refresh(paths: { orderIds?: string[]; deliveryId?: string; teamId?: string } = {}) {
+  invalidate("deliveries", "orders", "stock", "fleet", "customers", "money", "notifications");
   revalidatePath("/deliveries", "layout");
   revalidatePath("/orders", "layout");
   revalidatePath("/teams", "layout");

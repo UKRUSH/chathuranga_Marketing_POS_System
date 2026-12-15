@@ -1,10 +1,17 @@
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
+import { TableLabels } from "./table-labels";
 
-export function Table({ className, ...props }: ComponentProps<"table">) {
+/**
+ * On phones (under 640 px) each row becomes a card: the first cell is the title and every other
+ * cell shows its column heading beside the value. Pass `mobile="scroll"` for grids that only make
+ * sense as a grid (e.g. a permission matrix) — they keep sideways scrolling instead.
+ */
+export function Table({ className, mobile = "cards", ...props }: ComponentProps<"table"> & { mobile?: "cards" | "scroll" }) {
   return (
-    <div className="relative w-full overflow-x-auto">
+    <div className="rt relative w-full overflow-x-auto" data-mobile={mobile}>
       <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
+      {mobile === "cards" && <TableLabels />}
     </div>
   );
 }

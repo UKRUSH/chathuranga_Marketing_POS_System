@@ -2,6 +2,7 @@ import "server-only";
 import { asc, eq } from "drizzle-orm";
 import type { CurrentUser } from "@/lib/auth/dal";
 import { canSeeCost } from "@/lib/auth/permissions";
+import * as cached from "@/lib/data/cached";
 import { getDb, schema } from "@/lib/db";
 import { readParams } from "./core";
 import { DELIVERY_REPORTS } from "./delivery";
@@ -48,7 +49,9 @@ export async function filterOptions(): Promise<FilterOptions> {
 /** Reads the URL, checks access, runs the report. Returns null when the user may not see it. */
 export async function runReport(def: ReportDef, search: Record<string, string | string[] | undefined>, user: CurrentUser) {
   if (!def.allowed(user)) return null;
-  const [params, options] = await Promise.all([readParams(search, user, def.defaults), filterOptions()]);
-  const result = await def.run(params, { user, subtitle: filterSubtitle(params, options), canSeeCost: canSeeCost(user.role) });
+  // Cache-first: the filter choices and the result are shared by everyone with the same scope.
+  const [params, options] = await Promise.all([readParams(search, user, def.defaults), cached.reportFilterOptions()]);
+  const result = await cached.reportResult(def.slug, params, filterSubtitle(params, options), canSeeCost(user.role));
+  if (!result) return null;
   return { params, options, filters: def.filters(options, user), result };
 }

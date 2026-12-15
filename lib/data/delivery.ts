@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth/dal";
+import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { DeliveryStatus, VehicleStatus } from "@/lib/db/schema";
@@ -35,12 +35,12 @@ const {
  * Team Leaders and Sales Reps (they can update deliveries but not manage them) only see their
  * own team's deliveries and orders. Office, Admin and Inventory see every team.
  */
-export function isTeamScoped(user: CurrentUser): boolean {
+export function isTeamScoped(user: UserScope): boolean {
   return can(user.role, "delivery.update") && !can(user.role, "delivery.manage");
 }
 
 /** The id of the user's team as a sub-select (null when they are in no team). */
-export function myTeamIdSql(user: CurrentUser): SQL {
+export function myTeamIdSql(user: UserScope): SQL {
   return sql`(select ${tm.teamId} from ${tm} where ${tm.employeeId} = ${user.employeeId})`;
 }
 

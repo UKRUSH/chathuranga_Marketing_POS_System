@@ -2,6 +2,7 @@
 
 import { inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
 import { MAX_IMPORT_ROWS, PRODUCT_IMPORT_COLUMNS, type ProductImportRow } from "@/lib/csv";
@@ -270,6 +271,7 @@ export async function commitImport(
     return { ok: false, error: "The import failed and nothing was saved. Another user may have added the same SKU or barcode — preview again." };
   }
 
+  invalidate("catalog", "stock");
   revalidatePath("/products");
   revalidatePath("/categories");
   return { ok: true, imported: valid.length, skipped: checked.length - valid.length, categoriesCreated: newCategories.length };

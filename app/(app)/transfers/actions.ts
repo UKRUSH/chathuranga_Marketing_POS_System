@@ -2,6 +2,7 @@
 
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
@@ -24,6 +25,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 class LoadingError extends Error {}
 
 function refresh(id?: string, vehicleId?: string) {
+  invalidate("deliveries", "stock", "orders", "notifications");
   revalidatePath("/transfers", "layout");
   revalidatePath("/deliveries", "layout");
   revalidatePath("/inventory", "layout");

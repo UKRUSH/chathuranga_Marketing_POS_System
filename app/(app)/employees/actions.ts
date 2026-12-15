@@ -2,6 +2,7 @@
 
 import { and, eq, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit, diff } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
@@ -71,6 +72,7 @@ export async function createEmployee(_prev: FormState, formData: FormData): Prom
     return created.id;
   });
 
+  invalidate("people", "fleet");
   revalidatePath("/employees");
   redirect(`/employees/${id}?created=1`);
 }
@@ -112,6 +114,7 @@ export async function updateEmployee(id: string, _prev: FormState, formData: For
     });
   }
 
+  invalidate("people", "fleet");
   revalidatePath("/employees");
   revalidatePath(`/employees/${id}`);
   redirect(`/employees/${id}?updated=1`);
@@ -158,6 +161,7 @@ export async function setEmployeeStatus(id: string, status: "active" | "inactive
   });
   if (status === "inactive" && row.userId) await deleteUserSessions(row.userId);
 
+  invalidate("people", "fleet");
   revalidatePath("/employees");
   revalidatePath(`/employees/${id}`);
   return {

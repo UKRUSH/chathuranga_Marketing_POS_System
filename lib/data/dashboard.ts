@@ -1,6 +1,6 @@
 import "server-only";
 import { and, count, countDistinct, eq, gt, sql, type SQL } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth/dal";
+import type { UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { isTeamScoped, myTeamIdSql } from "@/lib/data/delivery";
 import { getDb, schema } from "@/lib/db";
@@ -41,12 +41,12 @@ export async function coreStats() {
 export type SalesScope = "all" | "team" | "mine";
 
 /** Whose sales a user sees: everyone's, their team's (team leader) or their own (sales rep). */
-export function salesScopeOf(user: CurrentUser): SalesScope {
+export function salesScopeOf(user: UserScope): SalesScope {
   if (!isTeamScoped(user)) return "all";
   return can(user.role, "discounts.authorize") ? "team" : "mine";
 }
 
-function factScope(user: CurrentUser): SQL {
+function factScope(user: UserScope): SQL {
   const scope = salesScopeOf(user);
   if (scope === "team") return sql`and f.team_id = ${myTeamIdSql(user)}`;
   if (scope === "mine") return sql`and f.rep_id = ${user.id}`;
@@ -56,7 +56,7 @@ function factScope(user: CurrentUser): SQL {
 const fday = sql`(f.at at time zone 'Asia/Colombo')::date`;
 
 /** Sales (POS invoices + delivered orders) per day for the last 30 days, plus today / month totals. */
-export async function salesOverview(user: CurrentUser, today: string) {
+export async function salesOverview(user: UserScope, today: string) {
   const from = addDaysIso(today, -29);
   const monthStart = `${today.slice(0, 7)}-01`;
   const start = from < monthStart ? from : monthStart;
@@ -86,7 +86,7 @@ export async function salesOverview(user: CurrentUser, today: string) {
 }
 
 /** Best-selling products this month by sales value. */
-export async function topProducts(user: CurrentUser, today: string, limit = 8) {
+export async function topProducts(user: UserScope, today: string, limit = 8) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const data = await rows<{ name: string; revenue: string; qty: string; unit: string }>(sql`
     select p.name, p.unit, sum(f.revenue) as revenue, sum(f.qty) as qty
@@ -161,7 +161,7 @@ export async function ordersByStatus(today: string) {
 }
 
 /** Deliveries still to do today (and overdue ones), the user's team only for team members. */
-export async function pendingDeliveries(user: CurrentUser, today: string, limit = 8) {
+export async function pendingDeliveries(user: UserScope, today: string, limit = 8) {
   const scope = isTeamScoped(user) ? sql`and d.team_id = ${myTeamIdSql(user)}` : sql``;
   const [list, total] = await Promise.all([
     rows<{ id: string; number: string; order_number: string; customer: string; area: string | null; team: string; status: string; delivery_date: string; total: string }>(sql`
@@ -184,7 +184,7 @@ export async function pendingDeliveries(user: CurrentUser, today: string, limit 
 }
 
 /** Confirmed payments today, this month and per day for the last 14 days (whole business, or what a collector took). */
-export async function collectionsOverview(user: CurrentUser, today: string) {
+export async function collectionsOverview(user: UserScope, today: string) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const from = addDaysIso(today, -13);
   const start = from < monthStart ? from : monthStart;
