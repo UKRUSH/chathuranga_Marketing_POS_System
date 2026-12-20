@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CircleCheck, Clock3, MapPin, Pencil, Phone, StickyNote, Store, Truck, Undo2 } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +22,7 @@ import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { ASSIGNABLE_STATUSES, CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
-import { formatQty } from "@/lib/products";
+import { formatQty, qtyTotal } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../../deliveries/actions";
 import { AssignDialogButton } from "../../deliveries/assign-dialog";
@@ -352,72 +353,65 @@ async function OrderDetail({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Order confirmation</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{o.number}</p>
-              <p>{status.label}</p>
-              <p>{formatDateTime(o.createdAt)}</p>
-            </div>
-          </div>
-          <div className="mb-5 grid grid-cols-2 gap-6">
-            <div>
-              <p className="font-bold">Customer</p>
-              <p>{customerLabel}</p>
-              {c.businessName && <p>{c.name}</p>}
-              <p>{formatPhone(o.contactPhone)}</p>
-            </div>
-            <div>
-              <p className="font-bold">Delivery — {formatDate(o.deliveryDate)}</p>
-              <p className="whitespace-pre-line">{o.deliveryAddress}</p>
-              {areaName && <p>Area: {areaName}</p>}
-            </div>
-          </div>
-          <table className="w-full border-collapse">
+          {o.status === "cancelled" && <DocStamp label="Cancelled" />}
+          {o.status === "draft" && <DocStamp label="Draft" tone="grey" />}
+          <DocHeader title="Order confirmation" number={o.number} status={status.label} lines={[`Ordered ${formatDateTime(o.createdAt)}`]} />
+          <DocPanels
+            panels={[
+              { title: "Customer", lines: [customerLabel, c.businessName ? c.name : null, `Customer ${c.code}`, formatPhone(o.contactPhone)] },
+              { title: "Deliver to", lines: [<span key="d">Delivery on {formatDate(o.deliveryDate)}</span>, <span key="a" className="whitespace-pre-line">{o.deliveryAddress}</span>, areaName ? `Area: ${areaName}` : null] },
+            ]}
+          />
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                <th className="text-right">Qty</th>
-                <th className="text-right">Price</th>
-                <th className="text-right">Discount</th>
-                <th className="text-right">Total</th>
+                <th className="num">Qty</th>
+                <th className="num">Unit price</th>
+                <th className="num">Discount</th>
+                <th className="num">Amount</th>
               </tr>
             </thead>
             <tbody>
               {items.map(({ item }, i) => (
-                <tr key={item.id} className="border-b border-black/20">
-                  <td className="py-1">{i + 1}</td>
-                  <td>{item.productName}</td>
-                  <td className="text-right">{formatQty(item.quantity, item.unit)}</td>
-                  <td className="text-right">{formatMoney(item.unitPrice)}</td>
-                  <td className="text-right">{item.discount ? formatMoney(item.discount) : "—"}</td>
-                  <td className="text-right">{formatMoney(item.lineTotal)}</td>
+                <tr key={item.id}>
+                  <td className="idx">{i + 1}</td>
+                  <td>
+                    <span className="font-semibold">{item.productName}</span>
+                    <span className="sub font-mono">{item.sku}</span>
+                  </td>
+                  <td className="num">{formatQty(item.quantity, item.unit)}</td>
+                  <td className="num">{formatMoney(item.unitPrice)}</td>
+                  <td className="num">{item.discount ? `−${formatMoney(item.discount)}` : "—"}</td>
+                  <td className="num font-semibold">{formatMoney(item.lineTotal)}</td>
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td>
+                  {items.length} product{items.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.quantity, ({ item }) => item.unit)}</td>
+                <td colSpan={3} />
+              </tr>
+            </tfoot>
           </table>
-          <div className="mt-3 ml-auto grid w-64 gap-1">
-            <p className="flex justify-between">
-              <span>Subtotal</span>
-              <span>{formatMoney(o.subtotal)}</span>
-            </p>
-            {o.lineDiscountTotal + o.orderDiscount > 0 && (
-              <p className="flex justify-between">
-                <span>Discounts</span>
-                <span>−{formatMoney(o.lineDiscountTotal + o.orderDiscount)}</span>
-              </p>
-            )}
-            <p className="flex justify-between border-t border-black pt-1 text-[12pt] font-bold">
-              <span>Total</span>
-              <span>{formatMoney(o.total)}</span>
-            </p>
-          </div>
-          {o.notes && <p className="mt-4">Notes: {o.notes}</p>}
-          <p className="mt-10 text-center text-[9pt]">Thank you for your order.</p>
+          <DocTotals
+            rows={[
+              { label: "Subtotal", value: formatMoney(o.subtotal) },
+              ...(o.lineDiscountTotal > 0 ? [{ label: "Item discounts", value: `−${formatMoney(o.lineDiscountTotal)}` }] : []),
+              ...(o.orderDiscount > 0 ? [{ label: "Order discount", value: `−${formatMoney(o.orderDiscount)}` }] : []),
+              { label: "Order total", value: formatMoney(o.total), tone: "grand" as const },
+            ]}
+          >
+            <DocAmountWords amount={o.total} />
+          </DocTotals>
+          {o.notes && <DocNote label="Order notes">{o.notes}</DocNote>}
+          <DocSignatures items={[{ label: "Order taken by", name: o.createdByName }, { label: "Customer", name: customerLabel }]} />
+          <DocFooter message="Thank you for your order." />
         </PrintPage>
       </PrintPortal>
     </>

@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { ClipboardList, Search, Send } from "lucide-react";
 import { toast } from "sonner";
+import { DocFacts, DocFooter, DocHeader, DocSignatures } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -137,39 +138,45 @@ export function StockTakeForm({ rows, scope, printedAt }: { rows: SheetRow[]; sc
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-4 flex items-end justify-between border-b-2 border-black pb-2">
-            <div>
-              <p className="text-[14pt] font-bold">Stock count sheet</p>
-              <p>{scope}</p>
-            </div>
-            <p className="text-right">Printed {printedAt}</p>
-          </div>
-          <table className="w-full border-collapse">
+          <DocHeader title="Stock count sheet" lines={[scope, `Prepared ${printedAt}`]} />
+          <DocFacts
+            columns={4}
+            facts={[
+              ["Products to count", `${rows.length}`],
+              ["Count date", "____ / ____ / ________"],
+              ["Counted by", " "],
+              ["Checked by", " "],
+            ]}
+          />
+          <table className="doc-table tall">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                <th>SKU</th>
+                <th>Category</th>
                 <th>Unit</th>
-                <th className="w-32 text-center">Counted</th>
+                <th className="w-32 text-center">Counted qty</th>
+                <th className="w-40">Remarks</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
-                <tr key={r.id} className="border-b border-black/30">
-                  <td className="py-2">{i + 1}</td>
-                  <td>{r.name}</td>
-                  <td className="font-mono">{r.sku}</td>
+                <tr key={r.id}>
+                  <td className="idx">{i + 1}</td>
+                  <td>
+                    <span className="font-semibold">{r.name}</span>
+                    <span className="sub font-mono">{r.sku}</span>
+                  </td>
+                  <td>{r.categoryName}</td>
                   <td>{r.unit}</td>
-                  <td className="border-x border-black/30" />
+                  <td className="box" />
+                  <td />
                 </tr>
               ))}
             </tbody>
           </table>
-          <div className="mt-12 grid grid-cols-2 gap-16">
-            <p className="border-t border-black pt-1">Counted by (name &amp; signature)</p>
-            <p className="border-t border-black pt-1">Date</p>
-          </div>
+          <DocSignatures items={["Counted by (name & signature)", "Checked by (name & signature)"]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </form>

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CircleCheck, Pencil, XCircle } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +19,7 @@ import { getReceipt } from "@/lib/data/inventory";
 import { firstParam } from "@/lib/data/search";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { DOCUMENT_STATUS } from "@/lib/inventory-labels";
-import { formatQty } from "@/lib/products";
+import { formatQty, qtyTotal } from "@/lib/products";
 import { cancelReceipt, postReceipt } from "../actions";
 
 export const metadata: Metadata = { title: "Goods received note" };
@@ -147,56 +148,65 @@ async function Receipt({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-6 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Goods Received Note</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{receipt.number}</p>
-              <p>{status.label}</p>
-            </div>
-          </div>
-          <table className="mb-6 w-full">
-            <tbody>
-              {meta.map(([label, value]) => (
-                <tr key={label}>
-                  <td className="w-44 py-0.5 font-semibold">{label}</td>
-                  <td>{value}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <table className="w-full border-collapse">
+          {receipt.status === "cancelled" && <DocStamp label="Cancelled" tone="grey" />}
+          {receipt.status === "draft" && <DocStamp label="Draft" tone="grey" />}
+          <DocHeader title="Goods received note" number={receipt.number} status={status.label} lines={[`Received ${formatDate(receipt.receivedOn)}`]} />
+          <DocPanels
+            panels={[
+              { title: "Supplier", lines: [receipt.supplierName, receipt.supplierReference ? `Supplier ref. ${receipt.supplierReference}` : "No supplier reference"] },
+              {
+                title: "Record",
+                plain: true,
+                lines: [
+                  `Entered by ${receipt.createdByName ?? "—"} · ${formatDateTime(receipt.createdAt)}`,
+                  receipt.postedAt ? `Posted by ${receipt.postedByName} · ${formatDateTime(receipt.postedAt)}` : "Not posted — stock not yet added",
+                ],
+              },
+            ]}
+          />
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
                 <th>SKU</th>
-                <th className="text-right">Qty</th>
-                {showCost && <th className="text-right">Unit cost</th>}
-                {showCost && <th className="text-right">Total</th>}
+                <th className="num">Qty received</th>
+                {showCost && <th className="num">Unit cost</th>}
+                {showCost && <th className="num">Amount</th>}
               </tr>
             </thead>
             <tbody>
               {items.map((i, n) => (
-                <tr key={i.id} className="border-b border-black/20">
-                  <td className="py-1">{n + 1}</td>
-                  <td>{i.name}</td>
+                <tr key={i.id}>
+                  <td className="idx">{n + 1}</td>
+                  <td className="font-semibold">{i.name}</td>
                   <td className="font-mono">{i.sku}</td>
-                  <td className="text-right">{formatQty(i.quantity, i.unit)}</td>
-                  {showCost && <td className="text-right">{formatMoney(i.unitCost)}</td>}
-                  {showCost && <td className="text-right">{formatMoney(i.lineTotal)}</td>}
+                  <td className="num font-semibold">{formatQty(i.quantity, i.unit)}</td>
+                  {showCost && <td className="num">{formatMoney(i.unitCost)}</td>}
+                  {showCost && <td className="num">{formatMoney(i.lineTotal)}</td>}
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td colSpan={2}>
+                  {items.length} product{items.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{qtyTotal(items, (i) => i.quantity, (i) => i.unit)}</td>
+                {showCost && <td />}
+                {showCost && <td className="num">{formatMoney(receipt.totalCost)}</td>}
+              </tr>
+            </tfoot>
           </table>
-          {showCost && <p className="mt-3 text-right text-[12pt] font-bold">Total {formatMoney(receipt.totalCost)}</p>}
-          {receipt.notes && <p className="mt-4">Notes: {receipt.notes}</p>}
-          <div className="mt-16 grid grid-cols-2 gap-16">
-            <p className="border-t border-black pt-1">Received by (name &amp; signature)</p>
-            <p className="border-t border-black pt-1">Checked by (name &amp; signature)</p>
-          </div>
+          {showCost && (
+            <DocTotals rows={[{ label: "Total cost", value: formatMoney(receipt.totalCost), tone: "grand" }]}>
+              <DocAmountWords amount={receipt.totalCost} />
+            </DocTotals>
+          )}
+          {receipt.notes && <DocNote label="Notes">{receipt.notes}</DocNote>}
+          <DocSignatures items={[{ label: "Received by (name & signature)", name: receipt.createdByName }, { label: "Checked / posted by", name: receipt.postedByName }]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </>

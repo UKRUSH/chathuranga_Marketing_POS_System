@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
+import { DocFacts, DocFooter, DocHeader, DocSignatures } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,7 +22,7 @@ import { vehicleDaySales } from "@/lib/data/pos";
 import { canSeeVehicle, dailyVehicleReport } from "@/lib/data/vehicle-stock";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
-import { formatQty } from "@/lib/products";
+import { formatQty, qtyTotal } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { DISCREPANCY_RESOLUTIONS } from "@/lib/vehicle-stock-labels";
 import { FileText } from "lucide-react";
@@ -48,6 +49,18 @@ function Q({ value, unit, sign = false }: { value: number; unit?: string; sign?:
       {sign && value > 0 ? "+" : ""}
       {value < 0 ? "−" : ""}
       {formatQty(Math.abs(value), unit)}
+    </>
+  );
+}
+
+/** Print version of Q: plain black, dash for zero. */
+function PrintQ({ value, sign = false }: { value: number; sign?: boolean }) {
+  if (!value) return <>—</>;
+  return (
+    <>
+      {sign && value > 0 ? "+" : ""}
+      {value < 0 ? "−" : ""}
+      {formatQty(Math.abs(value))}
     </>
   );
 }
@@ -208,44 +221,87 @@ async function DailyReport({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-4 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Daily vehicle report</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{v.registrationNo}</p>
-              <p>{teamName ?? ""}</p>
-              <p>{formatDate(date)}</p>
-            </div>
-          </div>
-          <div className="mb-4 grid grid-cols-3 gap-x-6 gap-y-1">
-            {summary.map((s) => (
-              <p key={s.label}>
-                {s.label}: <strong>{s.value}</strong>
-              </p>
-            ))}
-            {returns.length > 0 && (
-              <p>
-                Returns: <strong>{returns.map((r) => r.number).join(", ")}</strong>
-              </p>
-            )}
-          </div>
-          {table(true)}
+          <DocHeader title="Daily vehicle report" number={v.registrationNo} lines={[teamName ?? "No team", formatDate(date)]} />
+          <DocFacts columns={3} facts={[...summary.map((x): [string, string] => [x.label, x.value]), ...(returns.length > 0 ? [["Returns", returns.map((r) => r.number).join(", ")] as [string, string]] : [])]} />
+          <p className="mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Stock movement · opening + loaded − delivered − sold − returned ± differences = closing</p>
+          <table className="doc-table text-[9pt]">
+            <thead>
+              <tr>
+                <th>Product</th>
+                {["Opening", "Loaded", "Delivered", "Sold", "Returned", "Damaged", "Difference", "Closing"].map((h) => (
+                  <th key={h} className="num">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {products.map((r) => (
+                <tr key={r.productId}>
+                  <td>
+                    <span className="font-semibold">{r.name}</span>
+                    <span className="sub font-mono">{r.sku}</span>
+                  </td>
+                  <td className="num"><PrintQ value={r.opening} /></td>
+                  <td className="num"><PrintQ value={r.loaded} sign /></td>
+                  <td className="num"><PrintQ value={r.delivered} /></td>
+                  <td className="num"><PrintQ value={r.sold} /></td>
+                  <td className="num"><PrintQ value={r.returned} /></td>
+                  <td className="num"><PrintQ value={r.damaged} /></td>
+                  <td className="num font-bold"><PrintQ value={r.discrepancy} sign /></td>
+                  <td className="num font-bold">{formatQty(r.closing, r.unit)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td>{products.length} product{products.length === 1 ? "" : "s"}</td>
+                {(["opening", "loaded", "delivered", "sold", "returned", "damaged", "discrepancy", "closing"] as const).map((k) => (
+                  <td key={k} className="num">
+                    {qtyTotal(products, (r) => r[k], (r) => r.unit)}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
+          </table>
           {deliveries.length > 0 && (
             <>
-              <p className="mt-5 mb-1 font-bold">Deliveries</p>
-              {deliveries.map((d) => (
-                <p key={d.id}>
-                  {d.number} · {d.orderNumber} · {d.businessName ?? d.customerName} · {DELIVERY_STATUS[d.status].label} · {formatMoney(d.deliveredValue)}
-                </p>
-              ))}
+              <p className="mt-5 mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Deliveries ({deliveries.length})</p>
+              <table className="doc-table">
+                <thead>
+                  <tr>
+                    <th className="idx">#</th>
+                    <th>Delivery</th>
+                    <th>Order</th>
+                    <th>Customer</th>
+                    <th>Status</th>
+                    <th className="num">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {deliveries.map((d, i) => (
+                    <tr key={d.id}>
+                      <td className="idx">{i + 1}</td>
+                      <td className="font-mono">{d.number}</td>
+                      <td className="font-mono">{d.orderNumber}</td>
+                      <td>{d.businessName ?? d.customerName}</td>
+                      <td>{DELIVERY_STATUS[d.status].label}</td>
+                      <td className="num">{formatMoney(d.deliveredValue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <td />
+                    <td colSpan={4}>Delivered value</td>
+                    <td className="num">{formatMoney(deliveredValue)}</td>
+                  </tr>
+                </tfoot>
+              </table>
             </>
           )}
-          <div className="mt-14 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">Team leader</div>
-            <div className="border-t border-black pt-1">Inventory manager</div>
-          </div>
+          <DocSignatures items={["Team leader", "Inventory manager"]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </>

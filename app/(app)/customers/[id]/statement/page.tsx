@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
+import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocTotals } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -38,6 +39,15 @@ export default function StatementPage({ params, searchParams }: Props) {
 const money = (n: number) => (n ? formatMoney(n) : "");
 const balanceText = (n: number) => (n < 0 ? `${formatMoney(-n)} CR` : formatMoney(n));
 
+function SummaryLine({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <span className={cn("flex justify-between gap-4 tabular-nums", strong && "border-t border-black pt-0.5 font-bold")}>
+      <span>{label}</span>
+      <span>{value}</span>
+    </span>
+  );
+}
+
 async function Statement({ params, searchParams }: Props) {
   const user = await requireUser();
   if (!can(user.role, "payments.view") && !can(user.role, "payments.collect")) return <AccessDenied />;
@@ -52,6 +62,8 @@ async function Statement({ params, searchParams }: Props) {
   const from = dateOk(firstParam(sp.from)) && firstParam(sp.from) <= to ? firstParam(sp.from) : addDaysIso(to, -89);
   const st = await customerStatement(c.id, from, to);
   const name = c.businessName ?? c.name;
+  const charged = Math.round(st.lines.reduce((sum, l) => sum + l.debit, 0) * 100) / 100;
+  const credited = Math.round(st.lines.reduce((sum, l) => sum + l.credit, 0) * 100) / 100;
 
   const table = (print: boolean) => (
     <table className={cn("w-full border-collapse", print ? "text-[9pt]" : "text-sm")}>
@@ -158,24 +170,72 @@ async function Statement({ params, searchParams }: Props) {
       )}
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Statement of account</p>
-            </div>
-            <div className="text-right">
-              <p className="font-bold">{name}</p>
-              <p>
-                {c.code} · {formatPhone(c.phone)}
-              </p>
-              <p>
-                {formatDate(from)} – {formatDate(to)}
-              </p>
-            </div>
-          </div>
-          {table(true)}
-          {st.pending.length > 0 && <p className="mt-3 text-[9pt]">Awaiting verification (not included): {st.pending.map((p) => `${p.number} ${formatMoney(p.amount)}`).join(", ")}</p>}
-          <p className="mt-8 text-center text-[9pt]">Please contact us if anything on this statement is not as you expect.</p>
+          <DocHeader title="Statement of account" lines={[`${formatDate(from)} – ${formatDate(to)}`]} />
+          <DocPanels
+            panels={[
+              { title: "Customer", lines: [name, c.businessName ? c.name : null, `Customer ${c.code}`, `Tel ${formatPhone(c.phone)}`] },
+              {
+                title: "Account summary",
+                plain: true,
+                lines: [
+                  <SummaryLine key="o" label="Opening balance" value={balanceText(st.opening)} />,
+                  <SummaryLine key="d" label="Charged in period" value={formatMoney(charged)} />,
+                  <SummaryLine key="c" label="Paid / credited in period" value={formatMoney(credited)} />,
+                  <SummaryLine key="b" label={st.closing < 0 ? "Balance in your favour" : "Balance due"} value={balanceText(st.closing)} strong />,
+                ],
+              },
+            ]}
+          />
+          <table className="doc-table">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Reference</th>
+                <th>Details</th>
+                <th className="num">Charged</th>
+                <th className="num">Paid / credited</th>
+                <th className="num">Balance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="whitespace-nowrap">{formatDate(from)}</td>
+                <td />
+                <td className="font-semibold">Opening balance</td>
+                <td />
+                <td />
+                <td className="num font-semibold">{balanceText(st.opening)}</td>
+              </tr>
+              {st.lines.map((l, i) => (
+                <tr key={`${l.reference}-${l.kind}-${i}`}>
+                  <td className="whitespace-nowrap">{formatDate(l.date)}</td>
+                  <td className="font-mono">{l.reference}</td>
+                  <td>{l.description}</td>
+                  <td className="num">{money(l.debit)}</td>
+                  <td className="num">{money(l.credit)}</td>
+                  <td className="num">{balanceText(l.balance)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={3}>
+                  Totals · {st.lines.length} transaction{st.lines.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{formatMoney(charged)}</td>
+                <td className="num">{formatMoney(credited)}</td>
+                <td className="num">{balanceText(st.closing)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          <DocTotals rows={[{ label: st.closing < 0 ? "In credit" : "Balance due", value: balanceText(st.closing), tone: "grand" }]}>
+            {st.closing > 0.005 && <DocAmountWords amount={st.closing} />}
+            <p className="mt-1 text-[8.5pt] text-neutral-600">CR = in credit (we owe the customer).</p>
+          </DocTotals>
+          {st.pending.length > 0 && (
+            <DocNote label="Awaiting verification — not included above">{st.pending.map((p) => `${p.number} · ${p.method.replace("_", " ")} · ${formatMoney(p.amount)}`).join("\n")}</DocNote>
+          )}
+          <DocFooter message="Please contact us if anything on this statement is not as you expect." />
         </PrintPage>
       </PrintPortal>
     </>

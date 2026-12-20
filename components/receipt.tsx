@@ -1,15 +1,35 @@
+import { DocAmountWords, DocFooter, DocHeader, DocPanels, DocStamp, DocTotals, type DocTotalRow } from "@/components/print-document";
+import { BUSINESS, businessContactLine } from "@/lib/business";
 import type { ReceiptData } from "@/lib/data/pos";
 import { formatDateTime, formatMoney } from "@/lib/format";
-import { formatQty } from "@/lib/products";
+import { formatQty, qtyTotal } from "@/lib/products";
 import { cn } from "@/lib/utils";
 
 export type ReceiptWidth = "58" | "80" | "a4";
 
-const BUSINESS = { name: "Chathuranga Marketing Service", line: "Marketing & Distribution" };
-
 /** @page rule for the chosen paper — rendered inside the print portal only while printing a receipt. */
 export function receiptPageCss(width: ReceiptWidth) {
   return width === "a4" ? "@media print { @page { size: A4; margin: 0 } }" : `@media print { @page { size: ${width}mm auto; margin: 0 } }`;
+}
+
+const plain = (n: number) => formatMoney(n).replace("Rs ", "");
+
+/** Everything the receipt prints about how the sale was paid, worked out once for both layouts. */
+function settle(data: ReceiptData) {
+  const discounts = Math.round((data.lineDiscountTotal + data.saleDiscount) * 100) / 100;
+  const onAccount = Math.round((data.total - data.paidAtSale) * 100) / 100;
+  const due = onAccount > 0.005;
+  const cash = data.cashReceived != null;
+  const state = data.status === "voided" ? "Voided" : !due ? "Paid in full" : data.paidAtSale > 0.005 ? "Part paid" : "On account";
+  const method = due && data.paidAtSale <= 0.005 ? "Credit (on account)" : cash ? "Cash" : "Card";
+  const rows: DocTotalRow[] = [];
+  if (cash) rows.push({ label: "Cash received", value: formatMoney(data.cashReceived) });
+  else if (data.paidAtSale > 0.005) rows.push({ label: "Paid by card", value: formatMoney(data.paidAtSale) });
+  if (data.changeGiven != null && data.changeGiven > 0) rows.push({ label: "Change given", value: formatMoney(data.changeGiven) });
+  if (due && cash && data.paidAtSale > 0.005) rows.push({ label: "Paid now", value: formatMoney(data.paidAtSale) });
+  if (due) rows.push({ label: "Balance on account", value: formatMoney(onAccount), tone: "strong" });
+  const totalQty = qtyTotal(data.items, (i) => i.quantity, (i) => i.unit);
+  return { discounts, onAccount, due, state, method, paymentRows: rows, totalQty };
 }
 
 /**
@@ -18,127 +38,134 @@ export function receiptPageCss(width: ReceiptWidth) {
  */
 export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidth }) {
   const voided = data.status === "voided";
-  const discounts = data.lineDiscountTotal + data.saleDiscount;
-  const onAccount = Math.round((data.total - data.paidAtSale) * 100) / 100;
-  const payment = (
-    <>
-      {data.cashReceived != null && <Row label="Cash received" value={formatMoney(data.cashReceived)} />}
-      {data.cashReceived == null && data.paidAtSale > 0 && <Row label="Paid by card" value={formatMoney(data.paidAtSale)} />}
-      {data.changeGiven != null && data.changeGiven > 0 && <Row label="Change" value={formatMoney(data.changeGiven)} />}
-      {onAccount > 0.005 && (
-        <>
-          {data.paidAtSale > 0 && data.cashReceived != null && <Row label="Paid now" value={formatMoney(data.paidAtSale)} />}
-          <Row label="On your account" value={formatMoney(onAccount)} strong />
-        </>
-      )}
-    </>
-  );
-
+  const s = settle(data);
 
   if (width === "a4") {
     return (
-      <div className="relative bg-white p-[14mm] font-sans text-[10pt] text-black">
-        {voided && <VoidStamp />}
-        <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-          <div>
-            <p className="text-[14pt] font-bold">{BUSINESS.name}</p>
-            <p>{BUSINESS.line}</p>
-          </div>
-          <div className="text-right">
-            <p className="text-[9pt] tracking-wider uppercase">Invoice</p>
-            <p className="font-mono text-[14pt] font-bold">{data.number}</p>
-            <p>{formatDateTime(data.createdAt)}</p>
-          </div>
-        </div>
-        <div className="mb-5 grid grid-cols-2 gap-6">
-          <div>
-            <p className="font-bold">Bill to</p>
-            <p>{data.customerName}</p>
-          </div>
-          <div className="text-right">
-            <p>Sold by {data.sellerName}</p>
-            <p>Vehicle {data.registrationNo}</p>
-            <p>{onAccount > 0.005 ? (data.paidAtSale > 0 ? "Part paid, rest on account" : "On account") : data.cashReceived != null ? "Paid in cash" : "Paid by card"}</p>
-          </div>
-        </div>
-        <table className="w-full border-collapse">
+      <div className="doc relative bg-white p-[14mm] font-sans text-[10pt] leading-snug text-black">
+        {voided && <DocStamp label="Void" />}
+        <DocHeader title="Invoice / Receipt" number={data.number} status={s.state} lines={[formatDateTime(data.createdAt)]} />
+        <DocPanels
+          panels={[
+            { title: "Bill to", lines: [data.customerName] },
+            { title: "Sale details", lines: [`Sold by ${data.sellerName}`, `Vehicle ${data.registrationNo}`, `Payment: ${s.method}`] },
+          ]}
+        />
+        <table className="doc-table">
           <thead>
-            <tr className="border-y border-black text-left">
-              <th className="py-1.5">#</th>
+            <tr>
+              <th className="idx">#</th>
               <th>Product</th>
-              <th className="text-right">Qty</th>
-              <th className="text-right">Price</th>
-              <th className="text-right">Discount</th>
-              <th className="text-right">Total</th>
+              <th className="num">Qty</th>
+              <th className="num">Unit price</th>
+              <th className="num">Discount</th>
+              <th className="num">Amount</th>
             </tr>
           </thead>
           <tbody>
             {data.items.map((item, i) => (
-              <tr key={item.id} className="border-b border-black/20">
-                <td className="py-1">{i + 1}</td>
-                <td>{item.productName}</td>
-                <td className="text-right">{formatQty(item.quantity, item.unit)}</td>
-                <td className="text-right">{formatMoney(item.unitPrice)}</td>
-                <td className="text-right">{item.discount ? formatMoney(item.discount) : "—"}</td>
-                <td className="text-right">{formatMoney(item.lineTotal)}</td>
+              <tr key={item.id}>
+                <td className="idx">{i + 1}</td>
+                <td className="font-semibold">{item.productName}</td>
+                <td className="num">{formatQty(item.quantity, item.unit)}</td>
+                <td className="num">{formatMoney(item.unitPrice)}</td>
+                <td className="num">{item.discount ? `−${formatMoney(item.discount)}` : "—"}</td>
+                <td className="num font-semibold">{formatMoney(item.lineTotal)}</td>
               </tr>
             ))}
           </tbody>
+          <tfoot>
+            <tr>
+              <td />
+              <td>
+                {data.items.length} item{data.items.length === 1 ? "" : "s"}
+              </td>
+              <td className="num">{s.totalQty}</td>
+              <td colSpan={3} />
+            </tr>
+          </tfoot>
         </table>
-        <div className="mt-3 ml-auto grid w-72 gap-1">
-          <Row label="Subtotal" value={formatMoney(data.subtotal)} />
-          {discounts > 0 && <Row label="Discounts" value={`−${formatMoney(discounts)}`} />}
-          <Row label="Total" value={formatMoney(data.total)} strong />
-          {payment}
-        </div>
-        <p className="mt-12 text-center text-[9pt]">Thank you for your business.</p>
+        <DocTotals
+          rows={[
+            { label: "Subtotal", value: formatMoney(data.subtotal) },
+            ...(data.lineDiscountTotal > 0 ? [{ label: "Item discounts", value: `−${formatMoney(data.lineDiscountTotal)}` }] : []),
+            ...(data.saleDiscount > 0 ? [{ label: "Bill discount", value: `−${formatMoney(data.saleDiscount)}` }] : []),
+            { label: "Total", value: formatMoney(data.total), tone: "grand" as const },
+            ...s.paymentRows,
+          ]}
+        >
+          <DocAmountWords amount={data.total} />
+          {s.discounts > 0 && <p className="mt-2 text-[9pt] font-semibold">You saved {formatMoney(s.discounts)} on this bill.</p>}
+          {s.due && <p className="mt-2 text-[9pt]">{formatMoney(s.onAccount)} has been added to your account balance.</p>}
+        </DocTotals>
+        <DocFooter message="Thank you for your business!" printed={false} />
       </div>
     );
   }
 
+  const contact = businessContactLine();
   return (
-    <div className={cn("relative bg-white font-mono text-black", width === "58" ? "w-[58mm] px-[2mm] py-[3mm] text-[7.5pt]" : "w-[80mm] px-[4mm] py-[4mm] text-[9pt]")}>
+    <div className={cn("relative bg-white font-mono leading-snug text-black", width === "58" ? "w-[58mm] px-[2mm] py-[3mm] text-[7.5pt]" : "w-[80mm] px-[4mm] py-[4mm] text-[9pt]")}>
       {voided && <VoidStamp />}
       <div className="text-center">
-        <p className="font-sans text-[1.25em] font-bold">{BUSINESS.name}</p>
-        <p>{BUSINESS.line}</p>
+        <p className="font-sans text-[1.3em] leading-tight font-extrabold">{BUSINESS.name}</p>
+        <p>{BUSINESS.tagline}</p>
+        {contact && <p className="text-[0.9em]">{contact}</p>}
+        <p className="mt-1.5 border-y border-black py-0.5 font-sans font-bold tracking-widest uppercase">Invoice</p>
+      </div>
+      <div className="mt-1.5 grid gap-px">
+        <Row label="No." value={data.number} bold />
+        <Row label="Date" value={formatDateTime(data.createdAt)} />
+        <Row label="Customer" value={data.customerName} />
+        <Row label="Sold by" value={data.sellerName} />
+        <Row label="Vehicle" value={data.registrationNo} />
       </div>
       <Dash />
-      <p className="font-bold">{data.number}</p>
-      <p>{formatDateTime(data.createdAt)}</p>
-      <p>Customer: {data.customerName}</p>
-      <p>
-        Sold by: {data.sellerName} · {data.registrationNo}
+      <p className="flex justify-between font-bold">
+        <span>Item</span>
+        <span>Amount</span>
       </p>
       <Dash />
-      {data.items.map((item) => (
-        <div key={item.id} className="mb-1">
-          <p className="font-sans font-semibold">{item.productName}</p>
-          <p className="flex justify-between">
-            <span>
-              {formatQty(item.quantity)} × {formatMoney(item.unitPrice).replace("Rs ", "")}
-            </span>
-            <span>{formatMoney(item.lineTotal).replace("Rs ", "")}</span>
+      {data.items.map((item, i) => (
+        <div key={item.id} className="mb-1.5">
+          <p className="font-sans font-semibold">
+            {i + 1}. {item.productName}
           </p>
-          {item.discount > 0 && <p className="text-right">disc −{formatMoney(item.discount).replace("Rs ", "")}</p>}
+          <p className="flex justify-between gap-2 pl-[1.2em]">
+            <span>
+              {formatQty(item.quantity, item.unit)} × {plain(item.unitPrice)}
+            </span>
+            <span className="font-semibold">{plain(item.lineTotal)}</span>
+          </p>
+          {item.discount > 0 && <p className="pl-[1.2em]">less discount −{plain(item.discount)}</p>}
         </div>
       ))}
       <Dash />
+      <Row label="Items" value={s.totalQty ? `${data.items.length} · ${s.totalQty}` : `${data.items.length}`} />
       <Row label="Subtotal" value={formatMoney(data.subtotal)} />
-      {discounts > 0 && <Row label="Discounts" value={`−${formatMoney(discounts)}`} />}
-      <Row label="TOTAL" value={formatMoney(data.total)} strong />
-      {payment}
+      {data.lineDiscountTotal > 0 && <Row label="Item discounts" value={`−${formatMoney(data.lineDiscountTotal)}`} />}
+      {data.saleDiscount > 0 && <Row label="Bill discount" value={`−${formatMoney(data.saleDiscount)}`} />}
+      <p className="my-1 flex justify-between gap-2 border-y-2 border-black py-1 font-sans text-[1.35em] font-extrabold">
+        <span>TOTAL</span>
+        <span>{formatMoney(data.total)}</span>
+      </p>
+      {s.paymentRows.map((r) => (
+        <Row key={r.label} label={r.label} value={r.value} bold={r.tone === "strong"} />
+      ))}
+      <p className="mt-1.5 text-center font-sans font-bold tracking-wide uppercase">** {s.state} **</p>
+      {s.discounts > 0 && <p className="text-center">You saved {formatMoney(s.discounts)}</p>}
       <Dash />
-      <p className="text-center">Thank you! Please come again.</p>
+      <p className="text-center font-sans font-semibold">Thank you! Please come again.</p>
+      <p className="text-center text-[0.85em]">Keep this receipt for your records.</p>
     </div>
   );
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value, bold }: { label: string; value: string; bold?: boolean }) {
   return (
-    <p className={cn("flex justify-between gap-3", strong && "border-t border-black pt-0.5 text-[1.15em] font-bold")}>
-      <span>{label}</span>
-      <span>{value}</span>
+    <p className={cn("flex justify-between gap-3", bold && "font-bold")}>
+      <span className="shrink-0">{label}</span>
+      <span className="text-right">{value}</span>
     </p>
   );
 }

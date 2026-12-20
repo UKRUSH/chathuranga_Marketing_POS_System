@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Undo2 } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
+import { DocAmount, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import { getPayment } from "@/lib/data/payments";
 import { firstParam } from "@/lib/data/search";
 import { fileUrl } from "@/lib/files-url";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { formatPhone } from "@/lib/phone";
 import { HANDOVER_STATUS, PAYMENT_METHODS, PAYMENT_SOURCE, PAYMENT_STATUS } from "@/lib/payment-labels";
 import { AllocateButton, VerifyPanel, VoidPaymentButton } from "./payment-actions";
 
@@ -187,26 +189,85 @@ async function Payment({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-6 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Payment receipt</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{p.number}</p>
-              <p>{formatDateTime(p.receivedAt)}</p>
-            </div>
-          </div>
-          <p className="mb-2">
-            Received from <strong>{customerName}</strong> the sum of <strong>{formatMoney(p.amount)}</strong> by {PAYMENT_METHODS[p.method].label.toLowerCase()}
-            {p.chequeNo ? ` (cheque ${p.chequeNo}, ${p.bankName})` : p.referenceNo ? ` (ref. ${p.referenceNo})` : ""}.
-          </p>
-          {allocations.length > 0 && <p className="mb-2">For: {allocations.map((a) => `${a.saleNumber ?? a.orderNumber} (${formatMoney(a.amount)})`).join(", ")}.</p>}
-          {p.status === "pending" && <p className="mb-2 italic">Subject to the {p.method === "cheque" ? "cheque clearing" : "transfer being confirmed by the bank"}.</p>}
-          <div className="mt-16 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">Received by: {p.collectedByName}</div>
-            <div className="border-t border-black pt-1">Customer</div>
-          </div>
+          {(p.status === "voided" || p.status === "rejected") && <DocStamp label={status.label} />}
+          <DocHeader title="Payment receipt" number={p.number} status={status.label} lines={[formatDateTime(p.receivedAt)]} />
+          <DocPanels
+            panels={[
+              { title: "Received from", lines: [customerName, customer?.businessName ? customer.name : null, customer ? `Customer ${customer.code}` : null, customer ? formatPhone(customer.phone) : null] },
+              {
+                title: "Payment details",
+                lines: [
+                  PAYMENT_METHODS[p.method].label,
+                  p.chequeNo ? `Cheque no. ${p.chequeNo} · dated ${formatDate(p.chequeDate)}` : null,
+                  p.bankName ? `Bank: ${p.bankName}` : null,
+                  p.referenceNo ? `${p.method === "card" ? "Approval code" : "Reference"}: ${p.referenceNo}` : null,
+                  `Collected by ${p.collectedByName} · ${PAYMENT_SOURCE[p.source].toLowerCase()}`,
+                ],
+              },
+            ]}
+          />
+          <DocAmount
+            label="Amount received"
+            amount={p.amount}
+            note={p.status === "pending" ? `Subject to the ${p.method === "cheque" ? "cheque clearing" : "transfer being confirmed by the bank"}.` : undefined}
+          />
+          <table className="doc-table">
+            <thead>
+              <tr>
+                <th className="idx">#</th>
+                <th>Applied to</th>
+                <th className="num">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {allocations.map((a, i) => (
+                <tr key={a.id}>
+                  <td className="idx">{i + 1}</td>
+                  <td className="font-mono font-semibold">
+                    {a.saleNumber ?? a.orderNumber}
+                    <span className="sub font-sans font-normal">{a.saleNumber ? "Invoice" : "Order"}</span>
+                  </td>
+                  <td className="num">{formatMoney(a.amount)}</td>
+                </tr>
+              ))}
+              {unallocated > 0.005 && (
+                <tr>
+                  <td className="idx">{allocations.length + 1}</td>
+                  <td>Advance — kept on the customer&apos;s account</td>
+                  <td className="num">{formatMoney(unallocated)}</td>
+                </tr>
+              )}
+              {refunds
+                .filter((r) => !r.saleId && !r.orderId)
+                .map((r, i) => (
+                  <tr key={r.id}>
+                    <td className="idx">{allocations.length + (unallocated > 0.005 ? 1 : 0) + i + 1}</td>
+                    <td>
+                      Advance refunded to the customer <span className="font-mono">({r.number})</span>
+                    </td>
+                    <td className="num">{formatMoney(r.refundAmount)}</td>
+                  </tr>
+                ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td>Total received</td>
+                <td className="num">{formatMoney(p.amount)}</td>
+              </tr>
+            </tfoot>
+          </table>
+          {refunds.some((r) => r.saleId || r.orderId) && (
+            <DocNote label="Refunds">
+              {refunds
+                .filter((r) => r.saleId || r.orderId)
+                .map((r) => `${r.number} — ${formatMoney(r.refundAmount)}`)
+                .join(", ")}
+            </DocNote>
+          )}
+          {p.notes && <DocNote label="Notes">{p.notes}</DocNote>}
+          <DocSignatures items={[{ label: "Received by", name: p.collectedByName }, { label: "Customer", name: customer ? customerName : null }]} />
+          <DocFooter message="Thank you for your payment." />
         </PrintPage>
       </PrintPortal>
     </>

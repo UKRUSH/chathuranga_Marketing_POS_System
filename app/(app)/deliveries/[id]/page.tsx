@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CalendarDays, ClipboardList, ExternalLink, MapPin, Phone, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +20,7 @@ import { availableCredit } from "@/lib/payments";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { formatQty } from "@/lib/products";
+import { formatQty, qtyTotal, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../actions";
 import { AssignDialogButton } from "../assign-dialog";
@@ -66,6 +67,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
   const customerLabel = c.businessName ?? c.name;
   const today = todayIso();
   const teams = manage && d.status === "assigned" ? await teamOptions() : [];
+  const shortTotal = roundQty(items.reduce((sum, { item }) => sum + Math.max(0, item.quantity - item.deliveredQuantity), 0));
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.deliveryAddress)}`;
 
   return (
@@ -284,58 +286,68 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Delivery note</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{d.number}</p>
-              <p>Order {o.number}</p>
-              <p>{formatDate(d.deliveryDate)}</p>
-            </div>
-          </div>
-          <div className="mb-5 grid grid-cols-2 gap-6">
-            <div>
-              <p className="font-bold">Deliver to</p>
-              <p>{customerLabel}</p>
-              {c.businessName && <p>{c.name}</p>}
-              <p className="whitespace-pre-line">{o.deliveryAddress}</p>
-              <p>{formatPhone(o.contactPhone)}</p>
-            </div>
-            <div>
-              <p className="font-bold">Delivered by</p>
-              <p>{team.name}</p>
-              {vehicle && <p>Vehicle {vehicle.registrationNo}</p>}
-            </div>
-          </div>
-          <table className="w-full border-collapse">
+          {d.status === "cancelled" && <DocStamp label="Cancelled" tone="grey" />}
+          {d.status === "failed" && <DocStamp label="Not delivered" />}
+          <DocHeader title="Delivery note" number={d.number} status={status.label} lines={[`Order ${o.number}`, `Delivery date ${formatDate(d.deliveryDate)}`]} />
+          <DocPanels
+            panels={[
+              {
+                title: "Deliver to",
+                lines: [customerLabel, c.businessName ? c.name : null, <span key="a" className="whitespace-pre-line">{o.deliveryAddress}</span>, areaName ? `Area: ${areaName}` : null, `Tel ${formatPhone(o.contactPhone)}`],
+              },
+              { title: "Delivered by", lines: [team.name, vehicle ? `Vehicle ${vehicle.registrationNo}` : null, completed && d.completedAt ? `Delivered ${formatDateTime(d.completedAt)}` : null] },
+            ]}
+          />
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                <th className="text-right">Sent</th>
-                <th className="w-32 text-right">Received</th>
+                <th className="num">Sent</th>
+                <th className="num w-28">Received</th>
+                {completed && <th className="num">Short</th>}
               </tr>
             </thead>
             <tbody>
-              {items.map(({ item }, i) => (
-                <tr key={item.id} className="border-b border-black/20">
-                  <td className="py-1.5">{i + 1}</td>
-                  <td>{item.productName}</td>
-                  <td className="text-right">{formatQty(item.quantity, item.unit)}</td>
-                  <td className="text-right">{completed ? formatQty(item.deliveredQuantity, item.unit) : ""}</td>
-                </tr>
-              ))}
+              {items.map(({ item, sku }, i) => {
+                const short = roundQty(item.quantity - item.deliveredQuantity);
+                return (
+                  <tr key={item.id}>
+                    <td className="idx">{i + 1}</td>
+                    <td>
+                      <span className="font-semibold">{item.productName}</span>
+                      <span className="sub font-mono">{sku}</span>
+                    </td>
+                    <td className="num">{formatQty(item.quantity, item.unit)}</td>
+                    <td className={completed ? "num font-semibold" : "num box"}>{completed ? formatQty(item.deliveredQuantity, item.unit) : ""}</td>
+                    {completed && <td className="num">{short > 0 ? formatQty(short, item.unit) : "—"}</td>}
+                  </tr>
+                );
+              })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td>
+                  {items.length} product{items.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.quantity, ({ item }) => item.unit)}</td>
+                <td className="num">{completed ? qtyTotal(items, ({ item }) => item.deliveredQuantity, ({ item }) => item.unit) : ""}</td>
+                {completed && <td className="num">{shortTotal > 0 ? qtyTotal(items, ({ item }) => Math.max(0, item.quantity - item.deliveredQuantity), ({ item }) => item.unit) : "—"}</td>}
+              </tr>
+            </tfoot>
           </table>
-          <p className="mt-3 text-right">Order value: {formatMoney(o.total)}</p>
-          <div className="mt-14 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">
-              Received by (name & signature){completed && d.receiverName ? `: ${d.receiverName}` : ""}
-            </div>
-            <div className="border-t border-black pt-1">Delivered by (signature)</div>
-          </div>
+          <DocTotals
+            rows={[
+              { label: "Order value", value: formatMoney(o.total), tone: completed ? undefined : ("grand" as const) },
+              ...(completed ? [{ label: "Delivered value", value: formatMoney(d.deliveredValue), tone: "grand" as const }] : []),
+            ]}
+          >
+            {!completed && <p className="text-[9pt] text-neutral-700">Please check every item and write the quantity received. Note any damaged or missing items before signing.</p>}
+          </DocTotals>
+          {(o.notes || d.note) && <DocNote label="Notes">{[o.notes, d.note].filter(Boolean).join("\n")}</DocNote>}
+          <DocSignatures items={[{ label: "Received by (name & signature)", name: completed ? d.receiverName : null }, { label: "Delivered by", name: team.name }]} />
+          <DocFooter message="Thank you for your business." />
         </PrintPage>
       </PrintPortal>
     </>

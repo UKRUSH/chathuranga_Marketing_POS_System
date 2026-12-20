@@ -100,6 +100,46 @@ export function formatMoney(value: number | null | undefined): string {
   return `Rs ${moneyFmt.format(value)}`;
 }
 
+const ONES = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+function wordsBelowThousand(n: number): string {
+  const hundreds = Math.floor(n / 100);
+  const rest = n % 100;
+  const parts: string[] = [];
+  if (hundreds) parts.push(`${ONES[hundreds]} Hundred`);
+  if (rest >= 20) parts.push(TENS[Math.floor(rest / 10)] + (rest % 10 ? ` ${ONES[rest % 10]}` : ""));
+  else if (rest) parts.push(ONES[rest]);
+  return parts.join(" ");
+}
+
+function wholeNumberWords(n: number): string {
+  if (n === 0) return "Zero";
+  const scales: [number, string][] = [
+    [1_000_000_000, "Billion"],
+    [1_000_000, "Million"],
+    [1_000, "Thousand"],
+  ];
+  const parts: string[] = [];
+  let rest = n;
+  for (const [size, name] of scales) {
+    if (rest >= size) {
+      parts.push(`${wholeNumberWords(Math.floor(rest / size))} ${name}`);
+      rest %= size;
+    }
+  }
+  if (rest) parts.push(wordsBelowThousand(rest));
+  return parts.join(" ");
+}
+
+/** Amount in words for receipts, e.g. 1250.5 → "Rupees One Thousand Two Hundred Fifty and Cents Fifty Only". */
+export function amountInWords(value: number): string {
+  let cents = Math.round(Math.abs(value) * 100);
+  const rupees = Math.floor(cents / 100);
+  cents %= 100;
+  return `Rupees ${wholeNumberWords(rupees)}${cents ? ` and Cents ${wordsBelowThousand(cents)}` : ""} Only`;
+}
+
 /** Plain amount for inputs, e.g. "1250.00". */
 export function moneyInput(value: number | null | undefined): string {
   return value == null ? "" : value.toFixed(2);

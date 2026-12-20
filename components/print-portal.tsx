@@ -39,5 +39,19 @@ export function PrintButton({ label = "Print", variant = "outline" }: { label?: 
 
 /** A4 portrait document page with comfortable margins (for GRNs, count sheets, invoices). */
 export function PrintPage({ children }: { children: ReactNode }) {
-  return <div className="bg-white p-[14mm] font-sans text-[10pt] text-black">{children}</div>;
+  return <div className="doc relative bg-white p-[14mm] font-sans text-[10pt] leading-snug text-black">{children}</div>;
+}
+
+const printedFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });
+
+/** The moment the document is printed (refreshed just before the print dialog opens). */
+export function PrintedAt() {
+  const [now, setNow] = useState("");
+  useEffect(() => {
+    const update = () => setNow(printedFmt.format(new Date()));
+    update();
+    window.addEventListener("beforeprint", update);
+    return () => window.removeEventListener("beforeprint", update);
+  }, []);
+  return <>{now}</>;
 }

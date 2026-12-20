@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Ban } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocFacts, DocFooter, FactWithNote, DocHeader, DocNote, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +19,7 @@ import { getMyTeam } from "@/lib/data/delivery";
 import { firstParam } from "@/lib/data/search";
 import { getReturn, teamPeople } from "@/lib/data/vehicle-stock";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
-import { formatQty, roundQty } from "@/lib/products";
+import { formatQty, qtyTotal, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { canUseVehicleStock, DISCREPANCY_RESOLUTIONS, RETURN_STATUS } from "@/lib/vehicle-stock-labels";
 import { cancelReturn } from "../actions";
@@ -206,48 +207,103 @@ async function Return({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>End-of-day vehicle return</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{ret.number}</p>
-              <p>{status.label}</p>
-              <p>{formatDate(ret.returnDate)}</p>
-            </div>
-          </div>
-          <p className="mb-4">
-            Team: <strong>{team.name}</strong> · Vehicle: <strong>{vehicle.registrationNo}</strong>
-          </p>
-          <table className="w-full border-collapse">
+          {ret.status === "cancelled" && <DocStamp label="Cancelled" tone="grey" />}
+          {ret.status === "rejected" && <DocStamp label="Rejected" />}
+          <DocHeader title="End-of-day vehicle return" number={ret.number} status={status.label} lines={[`Return date ${formatDate(ret.returnDate)}`]} />
+          <DocFacts
+            columns={4}
+            facts={[
+              ["Team", team.name],
+              ["Vehicle", vehicle.registrationNo],
+              ["Declared by", <FactWithNote key="d" main={ret.declaredByName ?? "—"} note={formatDateTime(ret.createdAt)} />],
+              ["Checked by", ret.checkedByName ? <FactWithNote key="c" main={ret.checkedByName} note={formatDateTime(ret.checkedAt)} /> : "Not checked yet"],
+            ]}
+          />
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                <th className="text-right">Expected</th>
-                <th className="text-right">Declared</th>
-                <th className="text-right">Counted good</th>
-                <th className="text-right">Damaged</th>
+                <th className="num wrap">Expected</th>
+                <th className="num wrap">Declared good</th>
+                <th className="num wrap">Declared damaged</th>
+                <th className="num wrap">Counted good</th>
+                <th className="num wrap">Counted damaged</th>
+                {posted && <th className="num wrap">Difference</th>}
               </tr>
             </thead>
             <tbody>
-              {items.map(({ item, name, unit, onVehicle }, i) => (
-                <tr key={item.id} className="border-b border-black/20">
-                  <td className="py-1.5">{i + 1}</td>
-                  <td>{name}</td>
-                  <td className="text-right">{formatQty(posted ? item.expectedQuantity : onVehicle, unit)}</td>
-                  <td className="text-right">{formatQty(item.declaredQuantity)}</td>
-                  <td className="text-right">{posted ? formatQty(item.countedQuantity) : ""}</td>
-                  <td className="text-right">{posted ? formatQty(item.countedDamaged) : ""}</td>
-                </tr>
-              ))}
+              {items.map(({ item, name, sku, unit, onVehicle }, i) => {
+                const expected = posted ? item.expectedQuantity : onVehicle;
+                const diff = roundQty((item.countedQuantity ?? 0) + (item.countedDamaged ?? 0) - expected);
+                return (
+                  <tr key={item.id}>
+                    <td className="idx">{i + 1}</td>
+                    <td>
+                      <span className="font-semibold">{name}</span>
+                      <span className="sub font-mono">{sku}</span>
+                    </td>
+                    <td className="num">{formatQty(expected, unit)}</td>
+                    <td className="num">{formatQty(item.declaredQuantity)}</td>
+                    <td className="num">{item.declaredDamaged ? formatQty(item.declaredDamaged) : "—"}</td>
+                    <td className={posted ? "num font-semibold" : "num box"}>{posted ? formatQty(item.countedQuantity) : ""}</td>
+                    <td className={posted ? "num" : "num box"}>{posted ? (item.countedDamaged ? formatQty(item.countedDamaged) : "—") : ""}</td>
+                    {posted && <td className="num font-bold">{diff ? `${diff > 0 ? "+" : "−"}${formatQty(Math.abs(diff))}` : "OK"}</td>}
+                  </tr>
+                );
+              })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td>
+                  {items.length} product{items.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{qtyTotal(items, ({ item, onVehicle }) => (posted ? item.expectedQuantity : onVehicle), ({ unit }) => unit)}</td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.declaredQuantity, ({ unit }) => unit)}</td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.declaredDamaged ?? 0, ({ unit }) => unit)}</td>
+                <td className="num">{posted ? qtyTotal(items, ({ item }) => item.countedQuantity ?? 0, ({ unit }) => unit) : ""}</td>
+                <td className="num">{posted ? qtyTotal(items, ({ item }) => item.countedDamaged ?? 0, ({ unit }) => unit) : ""}</td>
+                {posted && <td />}
+              </tr>
+            </tfoot>
           </table>
-          <div className="mt-14 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">Returned by (Team leader)</div>
-            <div className="border-t border-black pt-1">Counted by (Inventory)</div>
-          </div>
+          {discrepancies.length > 0 && (
+            <>
+              <p className="mt-5 mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Differences recorded</p>
+              <table className="doc-table">
+                <thead>
+                  <tr>
+                    <th>Number</th>
+                    <th>Product</th>
+                    <th className="num">Quantity</th>
+                    <th className="num">Value</th>
+                    <th>Responsible</th>
+                    <th>Resolution</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {discrepancies.map(({ discrepancy: x, name, unit, responsibleName }) => (
+                    <tr key={x.id}>
+                      <td className="font-mono font-semibold">{x.number}</td>
+                      <td>{name}</td>
+                      <td className="num font-semibold">
+                        {x.quantity > 0 ? "+" : "−"}
+                        {formatQty(Math.abs(x.quantity), unit)} {x.quantity < 0 ? "short" : "over"}
+                      </td>
+                      <td className="num">{formatMoney(x.value)}</td>
+                      <td>{responsibleName ?? "—"}</td>
+                      <td>{x.resolution ? DISCREPANCY_RESOLUTIONS[x.resolution].label : "Open"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          {ret.notes && <DocNote label="Team's note">{ret.notes}</DocNote>}
+          {ret.checkNote && <DocNote label="Inventory note">{ret.checkNote}</DocNote>}
+          <DocSignatures items={[{ label: "Returned / declared by", name: ret.declaredByName }, { label: "Counted by (inventory)", name: ret.checkedByName }]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </>

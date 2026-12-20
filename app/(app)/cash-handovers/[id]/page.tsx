@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Ban } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocAmount, DocFacts, DocFooter, DocHeader, DocNote, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -131,42 +132,59 @@ async function Handover({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Cash hand-over</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{x.number}</p>
-              <p>{formatDateTime(x.createdAt)}</p>
-            </div>
-          </div>
-          <p className="mb-3">
-            Collector: <strong>{x.collectorName}</strong> · Expected {formatMoney(x.expectedAmount)} · Handed over {formatMoney(x.declaredAmount)}
-            {x.countedAmount != null && ` · Counted ${formatMoney(x.countedAmount)}`}
-          </p>
-          <table className="w-full border-collapse">
+          {x.status === "cancelled" && <DocStamp label="Cancelled" tone="grey" />}
+          <DocHeader title="Cash hand-over" number={x.number} status={status.label} lines={[formatDateTime(x.createdAt)]} />
+          <DocFacts
+            columns={4}
+            facts={[
+              ["Collector", x.collectorName],
+              ["Payments", `${payments.length}`],
+              ["Expected cash", formatMoney(x.expectedAmount)],
+              ["Handed over", formatMoney(x.declaredAmount)],
+              ["Counted by office", x.countedAmount != null ? formatMoney(x.countedAmount) : "Not counted yet"],
+              ["Difference", x.countedAmount != null ? (x.difference ? `${x.difference > 0 ? "+" : "−"}${formatMoney(Math.abs(x.difference))} ${x.difference > 0 ? "over" : "short"}` : "None") : "—"],
+              ["Received by", x.confirmedByName ? `${x.confirmedByName}` : "—"],
+              ["Received on", x.confirmedAt ? formatDateTime(x.confirmedAt) : "—"],
+            ]}
+          />
+          <DocAmount label="Cash handed over" amount={x.declaredAmount} />
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">Payment</th>
+              <tr>
+                <th className="idx">#</th>
+                <th>Payment</th>
+                <th>Received</th>
                 <th>Customer</th>
-                <th className="text-right">Cash</th>
+                <th>Where</th>
+                <th className="num">Cash</th>
               </tr>
             </thead>
             <tbody>
-              {payments.map((p) => (
-                <tr key={p.id} className="border-b border-black/20">
-                  <td className="py-1">{p.number}</td>
+              {payments.map((p, i) => (
+                <tr key={p.id}>
+                  <td className="idx">{i + 1}</td>
+                  <td className="font-mono font-semibold">{p.number}</td>
+                  <td className="whitespace-nowrap">{formatDateTime(p.receivedAt)}</td>
                   <td>{p.customerName ?? "Walk-in"}</td>
-                  <td className="text-right">{formatMoney(p.amount)}</td>
+                  <td>{PAYMENT_SOURCE[p.source]}</td>
+                  <td className="num">{formatMoney(p.amount)}</td>
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td colSpan={4}>
+                  Total expected ({payments.length} payment{payments.length === 1 ? "" : "s"})
+                </td>
+                <td className="num">{formatMoney(x.expectedAmount)}</td>
+              </tr>
+            </tfoot>
           </table>
-          <div className="mt-14 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">Handed over by</div>
-            <div className="border-t border-black pt-1">Received by (office)</div>
-          </div>
+          {x.note && <DocNote label="Collector's note">{x.note}</DocNote>}
+          {x.confirmNote && <DocNote label="Office note">{x.confirmNote}</DocNote>}
+          <DocSignatures items={[{ label: "Handed over by", name: x.collectorName }, { label: "Received & counted by (office)", name: x.confirmedByName }]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </>

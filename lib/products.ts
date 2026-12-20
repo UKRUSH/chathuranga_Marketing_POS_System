@@ -81,6 +81,12 @@ export function allowsFraction(unit: string): boolean {
 }
 
 /** Rounds to the 3 decimals stored in the database (avoids 0.1 + 0.2 style drift). */
+/** Column total for a printed table — summed only when every row has the same unit (kg + pcs means nothing), otherwise "". */
+export function qtyTotal<T>(rows: T[], qty: (row: T) => number, unit: (row: T) => string): string {
+  if (rows.length === 0 || new Set(rows.map(unit)).size > 1) return "";
+  return formatQty(roundQty(rows.reduce((sum, row) => sum + qty(row), 0)), unit(rows[0]));
+}
+
 export function roundQty(value: number): number {
   return Math.round(value * 1000) / 1000;
 }

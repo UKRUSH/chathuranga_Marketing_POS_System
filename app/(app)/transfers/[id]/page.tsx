@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Ban } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
+import { DocFacts, DocFooter, FactWithNote, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +20,7 @@ import { firstParam } from "@/lib/data/search";
 import { getTransfer } from "@/lib/data/vehicle-stock";
 import { DELIVERY_STATUS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { formatQty, roundQty } from "@/lib/products";
+import { formatQty, qtyTotal, roundQty } from "@/lib/products";
 import { canUseVehicleStock, LOADING_STATUS } from "@/lib/vehicle-stock-labels";
 import { cancelLoading } from "../actions";
 import { ApprovalPanel } from "./approval-panel";
@@ -205,52 +206,74 @@ async function Transfer({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <div className="mb-5 flex items-start justify-between border-b-2 border-black pb-3">
-            <div>
-              <p className="text-[14pt] font-bold">Chathuranga Marketing Service</p>
-              <p>Vehicle loading sheet</p>
-            </div>
-            <div className="text-right">
-              <p className="font-mono text-[14pt] font-bold">{tr.number}</p>
-              <p>{status.label}</p>
-              <p>For {formatDate(tr.loadDate)}</p>
-            </div>
-          </div>
-          <p className="mb-4">
-            Team: <strong>{team.name}</strong> · Vehicle: <strong>{vehicle.registrationNo}</strong>
-            {deliveries.length > 0 && ` · Orders: ${deliveries.map((d) => d.orderNumber).join(", ")}`}
-          </p>
-          <table className="w-full border-collapse">
+          {tr.status === "cancelled" && <DocStamp label="Cancelled" tone="grey" />}
+          {tr.status === "rejected" && <DocStamp label="Rejected" />}
+          <DocHeader title="Vehicle loading sheet" number={tr.number} status={status.label} lines={[`Load date ${formatDate(tr.loadDate)}`]} />
+          <DocFacts
+            columns={4}
+            facts={[
+              ["Team", team.name],
+              ["Vehicle", vehicle.registrationNo],
+              ["Requested by", <FactWithNote key="r" main={tr.requestedByName ?? "—"} note={formatDateTime(tr.createdAt)} />],
+              [posted ? "Loaded by" : "Decided by", tr.decidedByName ? <FactWithNote key="d" main={tr.decidedByName} note={formatDateTime(tr.decidedAt)} /> : "Not yet"],
+            ]}
+          />
+          {deliveries.length > 0 && (
+            <DocPanels
+              panels={[
+                {
+                  title: `Orders on this load (${deliveries.length})`,
+                  lines: [deliveries.map((d) => d.orderNumber).join(", ")],
+                },
+              ]}
+            />
+          )}
+          <table className="doc-table">
             <thead>
-              <tr className="border-y border-black text-left">
-                <th className="py-1.5">#</th>
+              <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                <th className="text-right">For orders</th>
-                <th className="text-right">Extra</th>
-                <th className="text-right">Total</th>
-                <th className="w-24 text-right">Checked</th>
+                <th className="num">For orders</th>
+                <th className="num">{posted ? "Extra (approved)" : "Extra (requested)"}</th>
+                <th className="num">Total to load</th>
+                <th className="num w-24">Checked ✓</th>
               </tr>
             </thead>
             <tbody>
-              {items.map(({ item, name, unit }, i) => {
+              {items.map(({ item, name, sku, unit }, i) => {
                 const extra = posted ? (item.approvedExtra ?? 0) : item.requestedExtra;
                 return (
-                  <tr key={item.id} className="border-b border-black/20">
-                    <td className="py-1.5">{i + 1}</td>
-                    <td>{name}</td>
-                    <td className="text-right">{formatQty(item.orderQuantity)}</td>
-                    <td className="text-right">{formatQty(extra)}</td>
-                    <td className="text-right font-bold">{formatQty(roundQty(item.orderQuantity + extra), unit)}</td>
-                    <td />
+                  <tr key={item.id}>
+                    <td className="idx">{i + 1}</td>
+                    <td>
+                      <span className="font-semibold">{name}</span>
+                      <span className="sub font-mono">{sku}</span>
+                    </td>
+                    <td className="num">{item.orderQuantity ? formatQty(item.orderQuantity) : "—"}</td>
+                    <td className="num">{extra ? formatQty(extra) : "—"}</td>
+                    <td className="num font-bold">{formatQty(roundQty(item.orderQuantity + extra), unit)}</td>
+                    <td className="box" />
                   </tr>
                 );
               })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                <td>
+                  {items.length} product{items.length === 1 ? "" : "s"}
+                </td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.orderQuantity, ({ unit }) => unit)}</td>
+                <td className="num">{qtyTotal(items, ({ item }) => (posted ? (item.approvedExtra ?? 0) : item.requestedExtra), ({ unit }) => unit)}</td>
+                <td className="num">{qtyTotal(items, ({ item }) => item.orderQuantity + (posted ? (item.approvedExtra ?? 0) : item.requestedExtra), ({ unit }) => unit)}</td>
+                <td />
+              </tr>
+            </tfoot>
           </table>
-          <div className="mt-14 grid grid-cols-2 gap-10">
-            <div className="border-t border-black pt-1">Issued by (Inventory)</div>
-            <div className="border-t border-black pt-1">Received by (Team leader)</div>
-          </div>
+          {tr.notes && <DocNote label="Team's note">{tr.notes}</DocNote>}
+          {tr.decisionNote && <DocNote label="Inventory note">{tr.decisionNote}</DocNote>}
+          <DocSignatures items={[{ label: "Issued by (inventory)", name: tr.decidedByName }, "Received by (team leader)"]} />
+          <DocFooter />
         </PrintPage>
       </PrintPortal>
     </>
