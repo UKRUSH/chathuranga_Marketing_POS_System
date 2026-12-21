@@ -1,10 +1,10 @@
+import Image from "next/image";
 import Link from "next/link";
-import { Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * Logo mark + name. `tone="nav"` is for the navy sidebar (light text); `"default"` for light
- * surfaces. Replace the icon with the client's logo when it is supplied.
+ * surfaces. The mark is the company logo (public/brand/cms-logo.png).
  */
 export function Brand({
   className,
@@ -25,9 +25,7 @@ export function Brand({
       aria-label={compact ? "Chathuranga — go to dashboard" : undefined}
       className={cn("flex items-center gap-3 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none", className)}
     >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-sm">
-        <Truck className="size-[18px]" aria-hidden />
-      </span>
+      <Image src="/brand/cms-logo.png" alt="" width={40} height={40} loading="eager" className="size-10 shrink-0 rounded-full" />
       {!compact && (
         <span className="grid leading-tight">
           <span className={cn("text-[15px] font-bold tracking-tight", tone === "nav" ? "text-nav-strong" : "text-foreground")}>{name}</span>

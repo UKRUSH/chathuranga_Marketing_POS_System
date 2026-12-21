@@ -108,6 +108,8 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
     <div className={cn("relative bg-white font-mono leading-snug text-black", width === "58" ? "w-[58mm] px-[2mm] py-[3mm] text-[7.5pt]" : "w-[80mm] px-[4mm] py-[4mm] text-[9pt]")}>
       {voided && <VoidStamp />}
       <div className="text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
+        <img src={BUSINESS.logo} alt="" width={64} height={64} className={cn("mx-auto mb-1", width === "58" ? "size-[12mm]" : "size-[16mm]")} />
         <p className="font-sans text-[1.3em] leading-tight font-extrabold">{BUSINESS.name}</p>
         <p>{BUSINESS.tagline}</p>
         {contact && <p className="text-[0.9em]">{contact}</p>}

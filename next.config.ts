@@ -25,6 +25,10 @@ const nextConfig: NextConfig = {
   // PGlite ships WebAssembly + data files, pg uses native bindings and pdfkit reads its font
   // files from disk: load them from node_modules.
   serverExternalPackages: ["@electric-sql/pglite", "pg", "pdfkit"],
+  // The PDF report export reads the company logo from public/ at runtime.
+  outputFileTracingIncludes: {
+    "/api/reports/*": ["./public/brand/cms-logo.png"],
+  },
   poweredByHeader: false,
   turbopack: {
     rules: {

@@ -9,6 +9,8 @@ export const BUSINESS = {
   address: process.env.NEXT_PUBLIC_BUSINESS_ADDRESS?.trim() ?? "",
   phone: process.env.NEXT_PUBLIC_BUSINESS_PHONE?.trim() ?? "",
   email: process.env.NEXT_PUBLIC_BUSINESS_EMAIL?.trim() ?? "",
+  /** Company logo (round badge, transparent corners) — app header, letterheads and receipts. */
+  logo: "/brand/cms-logo.png",
 };
 
 /** "Address · Tel 077… · email" — the contact line under the business name, or "" when none are set. */

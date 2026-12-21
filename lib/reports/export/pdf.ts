@@ -1,5 +1,8 @@
 import "server-only";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import PDFDocument from "pdfkit";
+import { BUSINESS } from "@/lib/business";
 import { formatDateTime } from "@/lib/format";
 import { compact, formatCell, isNumeric } from "../format";
 import type { ReportResult, ReportTable } from "../types";
@@ -22,6 +25,19 @@ const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—�
 const clean = (s: string) =>
   s.replace(/−/g, "-").replace(/[ ]/g, " ").replace(/[^\u0000-ÿ]/g, (ch) => (WIN_ANSI_EXTRA.includes(ch) ? ch : "?"));
 
+/** The company logo for the letterhead, read once; null if the file is missing (the PDF prints without it). */
+let logoCache: Buffer | null | undefined;
+function logo(): Buffer | null {
+  if (logoCache === undefined) {
+    try {
+      logoCache = readFileSync(path.join(process.cwd(), "public", BUSINESS.logo));
+    } catch {
+      logoCache = null;
+    }
+  }
+  return logoCache;
+}
+
 export function toPdf(result: ReportResult): Promise<Buffer> {
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 36, bufferPages: true, info: { Title: result.title, Author: "Chathuranga Marketing Service" } });
   const chunks: Buffer[] = [];
@@ -35,10 +51,15 @@ export function toPdf(result: ReportResult): Promise<Buffer> {
   const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const bottom = () => doc.page.height - doc.page.margins.bottom - 14;
 
-  // ---- heading ----
-  doc.fillColor(MUTED).font("Helvetica").fontSize(8).text("CHATHURANGA MARKETING SERVICE", left, 36);
-  doc.fillColor(INK).font("Helvetica-Bold").fontSize(17).text(clean(result.title), left, 48);
+  // ---- heading: logo, then business name, report title and subtitle beside it ----
+  const mark = logo();
+  const textLeft = mark ? left + 54 : left;
+  if (mark) doc.image(mark, left, 34, { width: 46, height: 46 });
+  doc.fillColor(MUTED).font("Helvetica").fontSize(8).text(BUSINESS.name.toUpperCase(), textLeft, 36);
+  doc.fillColor(INK).font("Helvetica-Bold").fontSize(17).text(clean(result.title), textLeft, 48);
   doc.fillColor(MUTED).font("Helvetica").fontSize(9).text(clean(`${result.subtitle} · printed ${formatDateTime(new Date())}`));
+  doc.x = left;
+  doc.y = Math.max(doc.y, mark ? 84 : 0);
   doc.moveDown(0.8);
 
   // ---- headline figures ----

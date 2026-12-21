@@ -29,10 +29,14 @@ export function DocHeader({ title, number, status, lines = [] }: { title: string
   return (
     <header className="mb-5">
       <div className="flex items-start justify-between gap-6">
-        <div className="min-w-0">
-          <p className="text-[16pt] leading-tight font-extrabold tracking-tight">{BUSINESS.name}</p>
-          <p className="text-[9pt] text-neutral-600">{BUSINESS.tagline}</p>
-          {contact && <p className="mt-0.5 text-[8.5pt] text-neutral-600">{contact}</p>}
+        <div className="flex min-w-0 items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
+          <img src={BUSINESS.logo} alt="" width={64} height={64} className="size-[18mm] shrink-0" />
+          <div className="min-w-0">
+            <p className="text-[16pt] leading-tight font-extrabold tracking-tight">{BUSINESS.name}</p>
+            <p className="text-[9pt] text-neutral-600">{BUSINESS.tagline}</p>
+            {contact && <p className="mt-0.5 text-[8.5pt] text-neutral-600">{contact}</p>}
+          </div>
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[9pt] font-bold tracking-[0.14em] text-neutral-600 uppercase">{title}</p>
