@@ -1322,6 +1322,71 @@ export const refundItems = pgTable(
 );
 
 /* ------------------------------------------------------------------ */
+/* Installment plans                                                   */
+/* ------------------------------------------------------------------ */
+
+export const installmentFrequency = pgEnum("installment_frequency", ["weekly", "biweekly", "monthly"]);
+/** Completed is worked out from the document (nothing left to pay), never stored. */
+export const installmentPlanStatus = pgEnum("installment_plan_status", ["active", "cancelled"]);
+export const installmentPlanSeq = pgSequence("installment_plan_seq", { startWith: 1 });
+
+/**
+ * What is still due on one invoice / delivered order, split into dated installments. Payments
+ * are recorded as usual against the document; how far the plan is paid is worked out from what
+ * is still outstanding on the document, so the plan never holds money of its own.
+ */
+export const installmentPlans = pgTable(
+  "installment_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** INS-00001 */
+    number: text("number").notNull(),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "restrict" }),
+    saleId: uuid("sale_id").references(() => sales.id, { onDelete: "restrict" }),
+    orderId: uuid("order_id").references(() => orders.id, { onDelete: "restrict" }),
+    /** What was due on the document when the plan was set up (= the sum of the installments). */
+    planAmount: money("plan_amount").notNull(),
+    frequency: installmentFrequency("frequency").notNull(),
+    status: installmentPlanStatus("status").notNull().default("active"),
+    notes: text("notes"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    cancelledById: uuid("cancelled_by_id").references(() => users.id, { onDelete: "set null" }),
+    cancelledByName: text("cancelled_by_name"),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelReason: text("cancel_reason"),
+  },
+  (t) => [
+    uniqueIndex("installment_plans_number_key").on(t.number),
+    index("installment_plans_customer_idx").on(t.customerId, t.createdAt),
+    index("installment_plans_status_idx").on(t.status),
+    // One running plan per document.
+    uniqueIndex("installment_plans_active_sale_key").on(t.saleId).where(sql`${t.status} = 'active' and ${t.saleId} is not null`),
+    uniqueIndex("installment_plans_active_order_key").on(t.orderId).where(sql`${t.status} = 'active' and ${t.orderId} is not null`),
+    check("installment_plans_one_document", sql`(${t.saleId} is null) <> (${t.orderId} is null)`),
+    check("installment_plans_amount_positive", sql`${t.planAmount} > 0`),
+  ],
+);
+
+export const installmentPlanItems = pgTable(
+  "installment_plan_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => installmentPlans.id, { onDelete: "cascade" }),
+    /** 1, 2, 3… */
+    seq: integer("seq").notNull(),
+    dueDate: date("due_date").notNull(),
+    amount: money("amount").notNull(),
+  },
+  (t) => [uniqueIndex("installment_plan_items_plan_seq_key").on(t.planId, t.seq), index("installment_plan_items_due_idx").on(t.dueDate), check("installment_plan_items_amount_positive", sql`${t.amount} > 0`)],
+);
+
+/* ------------------------------------------------------------------ */
 /* Notifications (Part 10)                                             */
 /* ------------------------------------------------------------------ */
 
@@ -1392,4 +1457,6 @@ export type Payment = typeof payments.$inferSelect;
 export type PaymentMethod = (typeof paymentMethod.enumValues)[number];
 export type PaymentStatus = (typeof paymentStatus.enumValues)[number];
 export type PaymentSource = (typeof paymentSource.enumValues)[number];
+export type InstallmentPlan = typeof installmentPlans.$inferSelect;
+export type InstallmentFrequency = (typeof installmentFrequency.enumValues)[number];
 export type Notification = typeof notifications.$inferSelect;

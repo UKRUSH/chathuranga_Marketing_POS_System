@@ -775,7 +775,12 @@ async function MoneyCard() {
   const user = await requireUser();
   const office = can(user.role, "payments.view");
   if (!office && !can(user.role, "payments.collect")) return null;
-  const [m, owed] = await Promise.all([cached.paymentDashboard(todayIso(), viewerOf(user)), office ? cached.receivablesTotal() : Promise.resolve(null)]);
+  const today = todayIso();
+  const [m, owed, late] = await Promise.all([
+    cached.paymentDashboard(today, viewerOf(user)),
+    office ? cached.receivablesTotal() : Promise.resolve(null),
+    office ? cached.overdueInstallments(today) : Promise.resolve(null),
+  ]);
   return (
     <Card className="animate-in">
       <CardHeader className="flex-row items-start justify-between gap-3 pb-5 sm:pb-6">
@@ -784,6 +789,14 @@ async function MoneyCard() {
           <CardDescription>
             {formatMoney(m.todayValue)} received today ({formatMoney(m.todayCash)} cash)
             {owed != null ? ` · customers owe ${formatMoney(owed)}` : ""}
+            {late?.plans ? (
+              <>
+                {" · "}
+                <Link href="/payments/installments?tab=overdue" className="font-semibold text-destructive hover:underline">
+                  {late.plans} installment plan{late.plans === 1 ? "" : "s"} overdue ({formatMoney(late.value)})
+                </Link>
+              </>
+            ) : null}
           </CardDescription>
         </div>
         <Link href="/payments" className={buttonVariants({ variant: "ghost", size: "sm" })}>

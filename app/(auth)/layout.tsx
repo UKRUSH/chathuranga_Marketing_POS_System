@@ -4,6 +4,8 @@ import { DeliveryScene } from "@/components/auth/delivery-scene";
 import { Brand } from "@/components/layout/brand";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 
+const LOGIN_BRAND = { name: "Chathuranga Marketing Service", tagline: "CMS Group" };
+
 const HIGHLIGHTS = [
   { icon: ClipboardList, title: "Call-center orders", text: "Phone orders with live, reserved stock." },
   { icon: PackageCheck, title: "Warehouse & vehicle stock", text: "Every movement approved and traceable." },
@@ -23,14 +25,14 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           className="pointer-events-none absolute -top-32 -right-32 size-[30rem] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklch,var(--primary)_22%,transparent),transparent)]"
         />
 
-        <Brand tone="nav" className="relative" />
+        <Brand tone="nav" className="relative" name={LOGIN_BRAND.name} tagline={LOGIN_BRAND.tagline} />
 
-        <div className="relative grid gap-7">
-          <div className="animate-in max-w-[34rem] rounded-2xl border border-nav-border bg-nav-hover/60 p-4 xl:p-5 [@media(max-height:760px)]:max-w-[26rem]">
+        <div className="relative mx-auto grid w-full max-w-xl justify-items-center gap-7">
+          <div className="animate-in w-full max-w-[34rem] rounded-2xl border border-nav-border bg-nav-hover/60 p-4 xl:p-5 [@media(max-height:760px)]:max-w-[26rem]">
             <DeliveryScene />
           </div>
 
-          <div className="grid max-w-xl gap-3">
+          <div className="grid gap-3 text-center">
             <p className="text-xs font-semibold tracking-[0.14em] text-primary uppercase">Marketing &amp; Distribution System</p>
             <h2 className="text-[34px] leading-[1.15] font-bold tracking-tight text-balance xl:text-[40px]">
               From the call-center to the customer&apos;s door.
@@ -40,7 +42,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
             </p>
           </div>
 
-          <ul className="grid max-w-xl gap-x-6 gap-y-4 sm:grid-cols-2 [@media(max-height:860px)]:hidden">
+          <ul className="grid w-full gap-x-6 gap-y-4 sm:grid-cols-2 [@media(max-height:860px)]:hidden">
             {HIGHLIGHTS.map(({ icon: Icon, title, text }, i) => (
               <li key={title} className="animate-in flex gap-3" style={{ animationDelay: `${120 + i * 60}ms` }}>
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-nav-border bg-nav-hover text-primary">
@@ -63,7 +65,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
       <div className="login-canvas flex min-h-dvh flex-col">
         <header className="flex items-center justify-between p-5 sm:p-6">
           <div className="lg:invisible">
-            <Brand />
+            <Brand name={LOGIN_BRAND.name} tagline={LOGIN_BRAND.tagline} />
           </div>
           <ThemeToggle />
         </header>

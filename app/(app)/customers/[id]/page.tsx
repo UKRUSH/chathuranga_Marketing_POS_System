@@ -18,9 +18,11 @@ import { can } from "@/lib/auth/permissions";
 import { getCustomer } from "@/lib/data/customers";
 import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
 import { listSales } from "@/lib/data/pos";
+import { customerPlans } from "@/lib/data/installments";
 import { customerAccount } from "@/lib/data/payments";
 import { firstParam, parsePage } from "@/lib/data/search";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, todayIso } from "@/lib/format";
+import { PLAN_STATE } from "@/lib/installment-labels";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 import { setCustomerActive } from "../actions";
@@ -257,7 +259,7 @@ async function CustomerSales({ customerId }: { customerId: string }) {
 }
 
 async function AccountCard({ customerId, canRecord }: { customerId: string; canRecord: boolean }) {
-  const account = await customerAccount(customerId);
+  const [account, plans] = await Promise.all([customerAccount(customerId), customerPlans(customerId, todayIso())]);
   if (!account) return null;
   const owes = account.balance > 0.005;
   return (
@@ -316,6 +318,30 @@ async function AccountCard({ customerId, canRecord }: { customerId: string; canR
               </li>
             ))}
           </ul>
+        )}
+        {plans.length > 0 && (
+          <div className="grid gap-1.5 border-t border-border pt-3">
+            <span className="text-[11px] font-semibold tracking-[0.06em] text-subtle uppercase">Installment plans</span>
+            <ul className="grid gap-1.5 text-sm">
+              {plans.map(({ plan, progress: pr, documentNumber, documentHref }) => (
+                <li key={plan.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <Link href={`${documentHref}#installments`} className="font-mono text-primary hover:underline">
+                    {plan.number}
+                  </Link>
+                  <span className="text-xs text-subtle">
+                    {documentNumber} · {pr.paidCount} of {pr.count} paid
+                  </span>
+                  <Badge variant={PLAN_STATE[pr.state].variant}>{PLAN_STATE[pr.state].label}</Badge>
+                  <span className="ml-auto text-right text-xs leading-tight">
+                    <span className="block font-semibold tabular-nums">{formatMoney(pr.remaining)} left</span>
+                    <span className={pr.overdueCount ? "text-destructive" : "text-subtle"}>
+                      {pr.overdueCount ? `${formatMoney(pr.overdueAmount)} overdue` : pr.next ? `next ${formatMoney(pr.next.left)} on ${formatDate(pr.next.dueDate)}` : ""}
+                    </span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </CardContent>
     </Card>

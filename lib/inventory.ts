@@ -142,7 +142,7 @@ async function alertIfLow(
 /** GRN-00001, ADJ-00001, DMG-00001, DLV-00001, LOAD-00001, RET-00001, DSC-00001 from their sequences. */
 export async function nextDocumentNumber(
   tx: Transaction | Database,
-  kind: "grn" | "adjustment" | "damage" | "delivery" | "loading" | "return" | "discrepancy" | "payment" | "refund" | "handover",
+  kind: "grn" | "adjustment" | "damage" | "delivery" | "loading" | "return" | "discrepancy" | "payment" | "refund" | "handover" | "installment",
 ): Promise<string> {
   const seq = {
     grn: "grn_seq",
@@ -155,8 +155,9 @@ export async function nextDocumentNumber(
     payment: "payment_seq",
     refund: "refund_seq",
     handover: "handover_seq",
+    installment: "installment_plan_seq",
   }[kind];
-  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG", delivery: "DLV", loading: "LOAD", return: "RET", discrepancy: "DSC", payment: "PAY", refund: "RFD", handover: "HND" }[kind];
+  const prefix = { grn: "GRN", adjustment: "ADJ", damage: "DMG", delivery: "DLV", loading: "LOAD", return: "RET", discrepancy: "DSC", payment: "PAY", refund: "RFD", handover: "HND", installment: "INS" }[kind];
   // `seq` comes from the fixed map above, so inlining it is safe.
   const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('${seq}')::text as n`));
   return `${prefix}-${result.rows[0].n.padStart(5, "0")}`;

@@ -71,7 +71,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Field POS", href: "/pos", icon: ShoppingCart, permissions: ["pos.use"], part: 7 },
       { label: "Sales", href: "/sales", icon: Receipt, permissions: ["sales.view"], part: 7 },
       { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8, match: ["/cash-handovers", "/refunds"] },
-      { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view", "reports.financial"], part: 9 },
+      // The delivery team (delivery.update) sees the reports about their own vehicle.
+      { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view", "reports.financial", "delivery.update"], part: 9 },
     ],
   },
   {

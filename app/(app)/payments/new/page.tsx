@@ -39,5 +39,7 @@ async function NewPayment({ searchParams }: Pick<Props, "searchParams">) {
   const sale = firstParam(sp.sale);
   const order = firstParam(sp.order);
   const preselect = sale ? `sale:${sale}` : order ? `order:${order}` : null;
-  return <PaymentForm initialCustomer={customer} preselect={preselect} office={office} />;
+  // "Pay installment" passes what is due now on the plan.
+  const amount = firstParam(sp.amount);
+  return <PaymentForm initialCustomer={customer} preselect={preselect} office={office} initialAmount={/^\d{1,8}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0 ? amount : ""} />;
 }

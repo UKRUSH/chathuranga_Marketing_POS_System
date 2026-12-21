@@ -84,7 +84,7 @@ async function Sale({ params }: Pick<Props, "params">) {
         </CardContent>
       </Card>
 
-      {!voided && <DocumentPayments kind="sale" id={s.id} customerId={s.customerId} user={user} returnable={!voided} />}
+      {!voided && <DocumentPayments kind="sale" id={s.id} number={s.number} customerId={s.customerId} user={user} returnable={!voided} />}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="animate-in overflow-hidden lg:col-span-2">

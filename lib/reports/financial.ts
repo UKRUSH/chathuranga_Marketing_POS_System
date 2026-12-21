@@ -1,13 +1,14 @@
 import "server-only";
 import { sql } from "drizzle-orm";
+import { can } from "@/lib/auth/permissions";
 import { customerDocuments } from "@/lib/data/payments";
-import { formatMoney, todayIso } from "@/lib/format";
+import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { PAYMENT_METHODS } from "@/lib/payment-labels";
 import { customerBalance } from "@/lib/payments";
 import { formatPhone } from "@/lib/phone";
 import { access, FACTS, factsWhere, num, period, periodLabel, periodsInRange, rangeText, round2, rows } from "./core";
 import { scopeFilters, type ReportDef } from "./registry-types";
-import type { ReportColumn } from "./types";
+import type { ReportColumn, ReportResult } from "./types";
 
 const dateIn = (expr: string, p: { from: string; to: string }) => sql`(${sql.raw(expr)} at time zone 'Asia/Colombo')::date between ${p.from}::date and ${p.to}::date`;
 
@@ -545,6 +546,102 @@ const vehicleDaily: ReportDef = {
   },
 };
 
+/* ---------------- Vehicle loading summary ---------------- */
+
+/**
+ * What went onto the lorries: every product loaded (orders' goods + extra stock for van sales)
+ * on loadings Inventory approved, added up — no customer breakdown. The delivery team (team
+ * leaders and reps) sees their own team's loadings only.
+ */
+const vehicleLoading: ReportDef = {
+  slug: "vehicle-loading",
+  title: "Vehicle loading summary",
+  description: "Items loaded onto the vehicles: quantity and value per product for a day or a period — no customer breakdown.",
+  section: "Sales",
+  allowed: (u) => access.delivery(u) || can(u.role, "delivery.update"),
+  defaults: { days: 1 },
+  filters: (o, user) => [{ kind: "range" }, ...scopeFilters(o, user, ["vehicle", "category"])],
+  async run(p, ctx) {
+    const where = sql`st.status = 'posted' and st.load_date between ${p.from}::date and ${p.to}::date
+      ${p.team ? sql`and st.team_id = ${p.team}` : sql``}
+      ${p.vehicle ? sql`and st.vehicle_id = ${p.vehicle}` : sql``}
+      ${p.category ? sql`and (pr.category_id = ${p.category} or pr.category_id in (select id from categories where parent_id = ${p.category}))` : sql``}`;
+    // Selling price when the vehicle was loaded (price history), else today's price.
+    const lines = sql`
+      select st.id as transfer_id, st.number, st.load_date, v.registration_no, t.name as team, pr.id as product_id, pr.name, pr.sku, pr.unit,
+             (sti.order_quantity + coalesce(sti.approved_extra, 0)) as qty, sti.order_quantity as for_orders, coalesce(sti.approved_extra, 0) as extra,
+             coalesce((select ph.selling_price from product_price_history ph where ph.product_id = pr.id and ph.created_at <= coalesce(st.decided_at, now()) order by ph.created_at desc limit 1), pr.selling_price) as price
+        from stock_transfers st
+        join stock_transfer_items sti on sti.transfer_id = st.id
+        join products pr on pr.id = sti.product_id
+        join vehicles v on v.id = st.vehicle_id
+        join teams t on t.id = st.team_id
+       where ${where}`;
+    const [byProduct, byLoading] = await Promise.all([
+      rows<{ name: string; sku: string; unit: string; qty: string; for_orders: string; extra: string; value: string }>(sql`
+        select name, sku, unit, sum(qty) as qty, sum(for_orders) as for_orders, sum(extra) as extra, sum(qty * price) as value
+          from (${lines}) l where qty > 0 group by product_id, name, sku, unit order by name`),
+      rows<{ number: string; load_date: string; registration_no: string; team: string; products: string; qty: string; value: string }>(sql`
+        select number, to_char(load_date, 'YYYY-MM-DD') as load_date, registration_no, team, count(*) filter (where qty > 0) as products, sum(qty) as qty, sum(qty * price) as value
+          from (${lines}) l group by transfer_id, number, load_date, registration_no, team order by load_date desc, number desc`),
+    ]);
+    const table = byProduct.map((r) => {
+      const qty = num(r.qty);
+      const value = round2(num(r.value));
+      return { name: r.name, sku: r.sku, unit: r.unit, forOrders: num(r.for_orders), extra: num(r.extra), qty, price: qty ? round2(value / qty) : 0, value };
+    });
+    const loadings = byLoading.map((r) => ({ number: r.number, date: formatDate(r.load_date), vehicle: r.registration_no, team: r.team, products: num(r.products), qty: num(r.qty), value: round2(num(r.value)) }));
+    const totalValue = round2(table.reduce((s, r) => s + r.value, 0));
+    const result: ReportResult = {
+      title: "Vehicle loading summary",
+      subtitle: `${rangeText(p)}${ctx.subtitle}`,
+      figures: [
+        { label: "Total value loaded", value: formatMoney(totalValue) },
+        { label: "Products", value: String(table.length) },
+        { label: "Loadings", value: String(loadings.length) },
+      ],
+      tables: [
+        {
+          title: "Items loaded",
+          columns: [
+            { key: "name", label: "Item", width: 3 },
+            { key: "sku", label: "SKU", width: 1.3 },
+            { key: "unit", label: "Unit", width: 0.7 },
+            { key: "forOrders", label: "For orders", format: "qty" },
+            { key: "extra", label: "Extra stock", format: "qty" },
+            { key: "qty", label: "Quantity", format: "qty" },
+            { key: "price", label: "Unit price", format: "money" },
+            { key: "value", label: "Total price", format: "money" },
+          ],
+          rows: table,
+          totals: { name: "Total", value: totalValue },
+          empty: "Nothing was loaded onto the vehicles in this period.",
+        },
+        {
+          title: "Loadings included",
+          columns: [
+            { key: "number", label: "Loading", width: 1.3 },
+            { key: "date", label: "Load date", width: 1.2 },
+            { key: "vehicle", label: "Vehicle", width: 1.3 },
+            { key: "team", label: "Team", width: 1.8 },
+            { key: "products", label: "Products", format: "int" },
+            { key: "qty", label: "Units", format: "qty" },
+            { key: "value", label: "Value", format: "money" },
+          ],
+          rows: loadings,
+          totals: { number: "Total", products: table.length, value: totalValue },
+          empty: "No loadings.",
+        },
+      ],
+      notes: [
+        "Only loadings Inventory approved (loaded). Quantity = goods for the orders on the loading + extra stock for van sales.",
+        "Value at the selling price when the vehicle was loaded (before any discount given to customers).",
+      ],
+    };
+    return result;
+  },
+};
+
 export const FINANCIAL_REPORTS = [collections, receivablesAging, refundsReport, handovers, profit];
-export const VEHICLE_REPORTS = [vehicleDaily];
+export const VEHICLE_REPORTS = [vehicleLoading, vehicleDaily];
 

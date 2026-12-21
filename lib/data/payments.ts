@@ -5,7 +5,10 @@ import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import type { PaymentMethod } from "@/lib/db/schema";
+import { todayIso } from "@/lib/format";
+import { planProgress } from "@/lib/installment-labels";
 import { customerBalance, docMoney, orderMoneyColumns, saleMoneyColumns, unallocatedAmount } from "@/lib/payments";
+import { activePlanSchedules } from "./installments";
 import { myTeamIdSql } from "./delivery";
 import { likePattern } from "./search";
 
@@ -58,13 +61,15 @@ export type OpenDocument = {
   paid: number;
   pending: number;
   due: number;
+  /** Its running installment plan, if any. */
+  plan?: { id: string; number: string; count: number; paidCount: number; dueNow: number; overdueAmount: number; next: { seq: number; dueDate: string; left: number } | null } | null;
 };
 
 /** A customer's invoices and delivered orders, oldest first, with what is still due. */
-export async function customerDocuments(customerId: string, opts: { openOnly?: boolean } = {}): Promise<OpenDocument[]> {
+export async function customerDocuments(customerId: string, opts: { openOnly?: boolean; withPlans?: boolean } = {}): Promise<OpenDocument[]> {
   if (!UUID_RE.test(customerId)) return [];
   const db = await getDb();
-  const [sales, orders] = await Promise.all([
+  const [sales, orders, plans] = await Promise.all([
     db
       .select({ id: s.id, number: s.number, date: s.createdAt, ...saleMoneyColumns() })
       .from(s)
@@ -78,11 +83,30 @@ export async function customerDocuments(customerId: string, opts: { openOnly?: b
       })
       .from(o)
       .where(and(eq(o.customerId, customerId), sql`exists (select 1 from ${d} where ${col(d.orderId)} = ${col(o.id)} and ${col(d.status)} in ('delivered','partially_delivered'))`)),
+    opts.withPlans ? activePlanSchedules(customerId) : [],
   ]);
   const docs: OpenDocument[] = [
     ...sales.map((x) => ({ kind: "sale" as const, id: x.id, number: x.number, date: x.date, ...docMoney(x) })),
     ...orders.map((x) => ({ kind: "order" as const, id: x.id, number: x.number, date: x.date, ...docMoney(x) })),
   ].sort((a, b) => a.date.getTime() - b.date.getTime());
+  if (plans.length) {
+    const today = todayIso();
+    for (const doc of docs) {
+      const plan = plans.find((p) => (doc.kind === "sale" ? p.saleId : p.orderId) === doc.id);
+      if (!plan) continue;
+      const pr = planProgress(plan, doc, today);
+      if (pr.state === "completed") continue;
+      doc.plan = {
+        id: plan.id,
+        number: plan.number,
+        count: pr.count,
+        paidCount: pr.paidCount,
+        dueNow: pr.dueNow,
+        overdueAmount: pr.overdueAmount,
+        next: pr.next ? { seq: pr.next.seq, dueDate: pr.next.dueDate, left: pr.next.left } : null,
+      };
+    }
+  }
   return opts.openOnly ? docs.filter((x) => x.due > 0.005) : docs;
 }
 
@@ -118,7 +142,7 @@ export async function customerAccount(customerId: string) {
   if (!customer) return null;
   const [{ balance, pending }, docs, [lastPayment]] = await Promise.all([
     customerBalance(customerId),
-    customerDocuments(customerId, { openOnly: true }),
+    customerDocuments(customerId, { openOnly: true, withPlans: true }),
     db.select({ receivedAt: p.receivedAt, amount: p.amount }).from(p).where(and(eq(p.customerId, customerId), eq(p.status, "confirmed"))).orderBy(desc(p.receivedAt)).limit(1),
   ]);
   const oldest = docs[0]?.date ?? null;

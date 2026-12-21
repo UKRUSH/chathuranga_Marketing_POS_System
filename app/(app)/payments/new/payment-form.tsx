@@ -29,13 +29,13 @@ const keyOf = (d: { kind: string; id: string }) => `${d.kind}:${d.id}`;
 
 type Account = { balance: number; pending: number; creditLimit: number; documents: OpenDocument[] };
 
-export function PaymentForm({ initialCustomer, preselect, office }: { initialCustomer: CustomerPick | null; preselect: string | null; office: boolean }) {
+export function PaymentForm({ initialCustomer, preselect, office, initialAmount = "" }: { initialCustomer: CustomerPick | null; preselect: string | null; office: boolean; initialAmount?: string }) {
   const [state, formAction, pending, formKey] = useFormAction(recordPayment);
   const [customer, setCustomer] = useState<CustomerPick | null>(initialCustomer);
   const [account, setAccount] = useState<Account | null>(null);
   const [loading, startLoading] = useTransition();
   const [method, setMethod] = useState<PaymentMethod>((state.values?.method as PaymentMethod) || "cash");
-  const [amount, setAmount] = useState(state.values?.amount ?? "");
+  const [amount, setAmount] = useState(state.values?.amount ?? initialAmount);
   const [manual, setManual] = useState<Record<string, string> | null>(null);
   const [slip, setSlip] = useState<Blob | null>(null);
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
@@ -242,6 +242,18 @@ export function PaymentForm({ initialCustomer, preselect, office }: { initialCus
                             {d.kind === "sale" ? "POS invoice" : "Delivered order"} · {formatDate(d.date)}
                             {d.pending > 0 && <Badge variant="warning" className="ml-1">{formatMoney(d.pending)} awaiting</Badge>}
                           </span>
+                          {d.plan && (
+                            <span className="mt-1 flex flex-wrap items-center gap-1 text-xs">
+                              <Badge variant={d.plan.overdueAmount > 0 ? "destructive" : "default"}>
+                                {d.plan.overdueAmount > 0 ? `${formatMoney(d.plan.overdueAmount)} overdue` : `Installments ${d.plan.paidCount}/${d.plan.count} paid`}
+                              </Badge>
+                              {d.plan.next && (
+                                <span className="text-subtle">
+                                  Next: #{d.plan.next.seq} · {formatMoney(d.plan.next.left)} due {formatDate(d.plan.next.dueDate)}
+                                </span>
+                              )}
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums">{formatMoney(d.amount - d.returned)}</td>
                         <td className="px-4 py-2.5 text-right text-subtle tabular-nums">{formatMoney(d.paid)}</td>

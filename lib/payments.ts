@@ -122,7 +122,7 @@ export async function availableCredit(customerId: string, conn?: Conn) {
 }
 
 /** Locks a document and returns what can still be allocated to it. */
-async function lockedDue(tx: Transaction, doc: { saleId?: string | null; orderId?: string | null }) {
+export async function lockedDue(tx: Transaction, doc: { saleId?: string | null; orderId?: string | null }) {
   if (doc.saleId) {
     const [row] = await tx
       .select({ number: s.number, customerId: s.customerId, status: s.status, ...saleMoneyColumns() })

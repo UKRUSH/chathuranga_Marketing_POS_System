@@ -6,7 +6,19 @@ import { cn } from "@/lib/utils";
  * Logo mark + name. `tone="nav"` is for the navy sidebar (light text); `"default"` for light
  * surfaces. Replace the icon with the client's logo when it is supplied.
  */
-export function Brand({ className, compact, tone = "default" }: { className?: string; compact?: boolean; tone?: "default" | "nav" }) {
+export function Brand({
+  className,
+  compact,
+  tone = "default",
+  name = "Chathuranga",
+  tagline = "Marketing & Distribution",
+}: {
+  className?: string;
+  compact?: boolean;
+  tone?: "default" | "nav";
+  name?: string;
+  tagline?: string;
+}) {
   return (
     <Link
       href="/dashboard"
@@ -18,8 +30,8 @@ export function Brand({ className, compact, tone = "default" }: { className?: st
       </span>
       {!compact && (
         <span className="grid leading-tight">
-          <span className={cn("text-[15px] font-bold tracking-tight", tone === "nav" ? "text-nav-strong" : "text-foreground")}>Chathuranga</span>
-          <span className={cn("text-[11px] font-medium", tone === "nav" ? "text-nav-muted" : "text-subtle")}>Marketing &amp; Distribution</span>
+          <span className={cn("text-[15px] font-bold tracking-tight", tone === "nav" ? "text-nav-strong" : "text-foreground")}>{name}</span>
+          <span className={cn("text-[11px] font-medium", tone === "nav" ? "text-nav-muted" : "text-subtle")}>{tagline}</span>
         </span>
       )}
     </Link>

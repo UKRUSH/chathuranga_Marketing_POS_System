@@ -742,6 +742,63 @@ column inside a sub-select from now on.
 - Part 10 notifications: payment awaiting verification, cash hand-over waiting, credit limit
   refusals are natural alert sources.
 
+#### Change request — Installment plans ✅
+
+**Status:** Done (21 Dec 2026) — migration `0009_installments` must be applied to Neon with
+`npm run db:migrate`.
+
+**Delivers**
+- **Set up a plan** (Office / Admin, `payments.manage`) from the invoice or delivered-order page
+  ("Pay in installments"): number of installments (2–36), weekly / every 2 weeks / monthly, first
+  due date → an equal split (whole rupees, the last one takes the remainder) that can be edited
+  date by date and amount by amount. The installments must add up to exactly what is still due
+  (unverified bank transfers / cheques are left out). One running plan per document. `INS-00001`.
+- **Credit limit unchanged:** the debt already passed the credit-limit check when the goods went
+  out (POS on account / delivery), so a plan doesn't change the customer's balance or limit.
+- **Progress is worked out, never stored:** paid off = plan amount − (still due + awaiting
+  verification) on the document, so every confirmed payment (and goods returned) ticks the
+  installments off in order. Each installment shows Paid / Partly paid / Due today / Overdue /
+  Upcoming; the plan is On track / Overdue / Completed / Cancelled.
+- **Invoice / order page:** plan card with paid, still to pay, next installment or overdue amount,
+  progress bar and schedule; **Pay installment** opens Record payment with the amount due now
+  filled in; Cancel plan (reason required — payments made stay). The Payment card now numbers the
+  payments made and shows the balance left after each one.
+- **Record payment:** each document with a plan shows "Installments 1/4 paid · Next: #2 …" or
+  the overdue amount.
+- **`/payments/installments`** (new tab under Payments): running / overdue / completed / cancelled
+  / all, search, tiles (running plans, overdue value, still to collect, completed).
+- **Customer page:** the Account card lists running plans; **dashboard** Payments card links to
+  overdue plans.
+
+**Data:** `installment_plans`, `installment_plan_items`; enums `installment_frequency`,
+`installment_plan_status`; sequence `installment_plan_seq`. Audit actions `installment.create`,
+`installment.cancel`.
+
+**Verification (21 Dec 2026):** browser run on a throwaway seeded local database — 26 of 26
+checks passed, zero console errors: schedule generation and editing, wrong total refused, plan
+created, Pay installment pre-fills the amount, installment 1 marked paid after the payment,
+balance-left list, list page and tabs, customer page, cancel and set up again, phone layout.
+(The demo seed fails when run on a Monday — its story assumes Monday's delivery is in the past;
+seed with the clock on another weekday.)
+
+#### Change request — Vehicle loading summary report ✅
+
+**Status:** Done (21 Dec 2026) — no migration.
+
+- New report **Vehicle loading summary** (`/reports/vehicle-loading`, Sales section, next to the
+  daily vehicle summary): every product loaded onto the vehicles on approved loadings in the
+  chosen period (default today) — item, SKU, unit, for orders, extra stock, **quantity, unit price,
+  total price** — and the loadings it includes. **No customer breakdown.** Filters: date range,
+  vehicle, category. PDF / Excel / CSV export as every report.
+- Value = quantity × the selling price when the vehicle was loaded (price history), before any
+  customer discount.
+- **Who sees it:** Admin, Office (all vehicles), Inventory, Team Leaders and the delivery team
+  (sales reps) — the last two only their own team's loadings. Sales reps now get the Reports menu
+  item (`delivery.update`); this is the only report their role opens.
+- Verified in a browser on a seeded local database: 19 of 19 checks (office / team leader / sales
+  rep scope, totals, vehicle filter, CSV and PDF export, other reports still refused for reps,
+  phone width, no console errors).
+
 ---
 
 ### Part 9 — Reports & Export ✅

@@ -209,7 +209,7 @@ async function OrderDetail({ params, searchParams }: Props) {
             </dl>
           </Card>
 
-          <DocumentPayments kind="order" id={o.id} customerId={o.customerId} user={user} returnable={o.status === "delivered" || o.status === "partially_delivered" || o.status === "closed"} />
+          <DocumentPayments kind="order" id={o.id} number={o.number} customerId={o.customerId} user={user} returnable={o.status === "delivered" || o.status === "partially_delivered" || o.status === "closed"} />
 
           <Card className="animate-in">
             <CardHeader>

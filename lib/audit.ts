@@ -207,6 +207,10 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "payment.void": "Payment voided",
     },
   },
+  installment: {
+    label: "Installment plans",
+    actions: { "installment.create": "Installment plan set up", "installment.cancel": "Installment plan cancelled" },
+  },
   handover: {
     label: "Cash hand-overs",
     actions: { "handover.create": "Cash handed over", "handover.confirm": "Hand-over received", "handover.cancel": "Hand-over cancelled" },

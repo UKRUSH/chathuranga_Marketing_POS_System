@@ -3,6 +3,7 @@ import { SectionTabs, SectionTabsFallback, type SectionTab } from "@/components/
 
 const TABS: SectionTab[] = [
   { href: "/payments", label: "Payments" },
+  { href: "/payments/installments", label: "Installments" },
   { href: "/cash-handovers", label: "Cash hand-overs" },
   { href: "/refunds", label: "Returns & refunds" },
 ];

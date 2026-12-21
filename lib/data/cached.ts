@@ -3,6 +3,7 @@ import { cacheLife, cacheTag } from "next/cache";
 import { cacheTags, SALES_DOMAINS, tagsFor, type Viewer } from "@/lib/cache";
 import * as dashboard from "@/lib/data/dashboard";
 import * as delivery from "@/lib/data/delivery";
+import * as installments from "@/lib/data/installments";
 import * as inventory from "@/lib/data/inventory";
 import * as orders from "@/lib/data/orders";
 import * as payments from "@/lib/data/payments";
@@ -118,6 +119,13 @@ export async function receivablesTotal() {
   cacheLife("live");
   cacheTag(...tagsFor("money", "deliveries"));
   return payments.receivablesTotal();
+}
+
+export async function overdueInstallments(today: string) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("money", "deliveries", "customers"));
+  return installments.overdueInstallments(today);
 }
 
 export async function inventorySummary() {
