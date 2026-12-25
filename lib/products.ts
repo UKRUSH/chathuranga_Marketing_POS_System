@@ -53,6 +53,8 @@ export function barcodeError(value: string): string | null {
     const expected = gs1CheckDigit(value.slice(0, -1));
     if (Number(value.at(-1)) !== expected) return `Check digit is wrong (expected ${expected}) — please re-scan`;
   }
+  // 21 + 11 digits is the unit-barcode range (lib/unit-barcodes.ts): one of those is a single unit's label.
+  if (/^21\d{11}$/.test(value)) return "That is a unit barcode (starts with 21). Scan the product's pack barcode, or generate one";
   return null;
 }
 

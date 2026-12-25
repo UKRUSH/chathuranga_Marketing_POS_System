@@ -219,12 +219,12 @@ export type ProductInput = z.infer<typeof productSchema>;
 
 export const categorySchema = z.object({
   name: z.string().trim().min(2, "Enter a name").max(80, "80 characters or fewer"),
-  parentId: z
+  /** Main category name, typed or picked. Empty = top-level; an unknown name creates that main category. */
+  parent: z
     .string()
     .trim()
-    .transform((v) => (v === "" ? null : v))
-    .nullable()
-    .refine((v) => v === null || z.uuid().safeParse(v).success, "Choose a valid parent"),
+    .max(80, "80 characters or fewer")
+    .refine((v) => v === "" || v.length >= 2, "Enter at least 2 characters, or leave empty"),
   description: optionalText(300),
 });
 

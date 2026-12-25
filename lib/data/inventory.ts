@@ -4,6 +4,7 @@ import { getDb, schema } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import type { StockMovementType } from "@/lib/db/schema";
 import { likePattern } from "./search";
+import { productIdForUnitCode } from "./unit-barcodes";
 
 export const STOCK_PAGE_SIZE = 25;
 export const MOVEMENT_PAGE_SIZE = 30;
@@ -236,11 +237,17 @@ export async function searchPickerProducts(q: string): Promise<PickerProduct[]> 
 export async function pickerProductByCode(code: string): Promise<PickerProduct | null> {
   const db = await getDb();
   const trimmed = code.trim();
+  const unitProductId = await productIdForUnitCode(trimmed);
   const [row] = await db
     .select(pickerColumns)
     .from(p)
     .leftJoin(ws, eq(ws.productId, p.id))
-    .where(and(eq(p.isActive, true), or(eq(p.barcode, trimmed), sql`upper(${p.sku}) = upper(${trimmed})`)))
+    .where(
+      and(
+        eq(p.isActive, true),
+        or(eq(p.barcode, trimmed), sql`upper(${p.sku}) = upper(${trimmed})`, unitProductId ? eq(p.id, unitProductId) : undefined),
+      ),
+    )
     .limit(1);
   return row ?? null;
 }

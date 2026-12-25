@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
 import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Transaction } from "@/lib/db";
 import { categorySchema, formValues, validationError, type FormState } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
@@ -16,11 +16,16 @@ function refresh() {
   revalidatePath("/products");
 }
 
-/** Checks name uniqueness and the one-level nesting rule. Returns field errors or null. */
-async function checkCategory(
-  data: { name: string; parentId: string | null },
-  selfId?: string,
-): Promise<Record<string, string[]> | null> {
+type Resolved =
+  | { ok: false; fieldErrors: Record<string, string[]> }
+  /** `newParent` is set when the typed main category doesn't exist yet and must be created. */
+  | { ok: true; parentId: string | null; newParent: string | null };
+
+/**
+ * Checks name uniqueness and the one-level nesting rule, and turns the typed
+ * parent name into an existing main category id (or a main category to create).
+ */
+async function resolveCategory(data: { name: string; parent: string }, selfId?: string): Promise<Resolved> {
   const db = await getDb();
   const c = schema.categories;
 
@@ -28,20 +33,49 @@ async function checkCategory(
     .select({ id: c.id })
     .from(c)
     .where(and(sql`lower(${c.name}) = lower(${data.name})`, selfId ? ne(c.id, selfId) : undefined));
-  if (clash) return { name: ["A category with this name already exists"] };
+  if (clash) return { ok: false, fieldErrors: { name: ["A category with this name already exists"] } };
 
-  if (data.parentId) {
-    if (data.parentId === selfId) return { parentId: ["A category can't be inside itself"] };
-    const [parent] = await db.select().from(c).where(eq(c.id, data.parentId));
-    if (!parent) return { parentId: ["That parent category no longer exists"] };
-    if (parent.parentId) return { parentId: ["Choose a top-level category (only one level of sub-categories)"] };
-    if (!parent.isActive) return { parentId: ["That parent category is inactive"] };
-    if (selfId) {
-      const [{ n }] = await db.select({ n: count() }).from(c).where(eq(c.parentId, selfId));
-      if (n > 0) return { parentId: ["This category has its own sub-categories, so it must stay top-level"] };
-    }
+  if (!data.parent) return { ok: true, parentId: null, newParent: null };
+  if (data.parent.toLowerCase() === data.name.toLowerCase())
+    return { ok: false, fieldErrors: { parent: ["A category can't be inside itself"] } };
+
+  if (selfId) {
+    const [{ n }] = await db.select({ n: count() }).from(c).where(eq(c.parentId, selfId));
+    if (n > 0) return { ok: false, fieldErrors: { parent: ["This category has its own sub-categories, so it must stay top-level"] } };
   }
-  return null;
+
+  const [parent] = await db.select().from(c).where(sql`lower(${c.name}) = lower(${data.parent})`);
+  if (!parent) return { ok: true, parentId: null, newParent: data.parent };
+  if (parent.id === selfId) return { ok: false, fieldErrors: { parent: ["A category can't be inside itself"] } };
+  if (parent.parentId)
+    return { ok: false, fieldErrors: { parent: [`"${parent.name}" is a sub-category. Choose a main category (only one level of sub-categories)`] } };
+  if (!parent.isActive) return { ok: false, fieldErrors: { parent: [`"${parent.name}" is inactive. Activate it first or choose another`] } };
+  return { ok: true, parentId: parent.id, newParent: null };
+}
+
+function parseForm(formData: FormData) {
+  return categorySchema.safeParse({
+    name: formData.get("name") ?? "",
+    parent: formData.get("parent") ?? "",
+    description: formData.get("description") ?? "",
+  });
+}
+
+
+/** Creates the typed main category inside the transaction and returns its id. */
+async function createParent(tx: Transaction, name: string, user: CurrentUser) {
+  const [created] = await tx.insert(schema.categories).values({ name }).returning({ id: schema.categories.id });
+  await audit(
+    {
+      actor: actorOf(user),
+      action: "category.create",
+      entityType: "category",
+      entityId: created.id,
+      summary: `Created category "${name}"`,
+    },
+    tx,
+  );
+  return created.id;
 }
 
 export async function createCategory(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -49,32 +83,38 @@ export async function createCategory(_prev: FormState, formData: FormData): Prom
   if (!auth.ok) return { status: "error", message: auth.error };
   const values = formValues(formData);
 
-  const parsed = categorySchema.safeParse({
-    name: formData.get("name") ?? "",
-    parentId: formData.get("parentId") ?? "",
-    description: formData.get("description") ?? "",
-  });
+  const parsed = parseForm(formData);
   if (!parsed.success) return validationError(parsed.error, values);
-  const problems = await checkCategory(parsed.data);
-  if (problems) return { status: "error", fieldErrors: problems, values };
+  const resolved = await resolveCategory(parsed.data);
+  if (!resolved.ok) return { status: "error", fieldErrors: resolved.fieldErrors, values };
+  const { name, description } = parsed.data;
 
   const db = await getDb();
   await db.transaction(async (tx) => {
-    const [created] = await tx.insert(schema.categories).values(parsed.data).returning({ id: schema.categories.id });
+    const parentId = resolved.newParent ? await createParent(tx, resolved.newParent, auth.user) : resolved.parentId;
+    const [created] = await tx
+      .insert(schema.categories)
+      .values({ name, description, parentId })
+      .returning({ id: schema.categories.id });
     await audit(
       {
         actor: actorOf(auth.user),
         action: "category.create",
         entityType: "category",
         entityId: created.id,
-        summary: `Created category "${parsed.data.name}"`,
+        summary: `Created category "${name}"`,
       },
       tx,
     );
   });
 
   refresh();
-  return { status: "success", message: `Category "${parsed.data.name}" created.` };
+  return {
+    status: "success",
+    message: resolved.newParent
+      ? `Created "${resolved.newParent}" with "${name}" inside it.`
+      : `Category "${name}" created.`,
+  };
 }
 
 export async function updateCategory(id: string, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -82,25 +122,26 @@ export async function updateCategory(id: string, _prev: FormState, formData: For
   if (!auth.ok) return { status: "error", message: auth.error };
   const values = formValues(formData);
 
-  const parsed = categorySchema.safeParse({
-    name: formData.get("name") ?? "",
-    parentId: formData.get("parentId") ?? "",
-    description: formData.get("description") ?? "",
-  });
+  const parsed = parseForm(formData);
   if (!parsed.success) return validationError(parsed.error, values);
-  const problems = await checkCategory(parsed.data, id);
-  if (problems) return { status: "error", fieldErrors: problems, values };
 
   const db = await getDb();
   const [before] = await db.select().from(schema.categories).where(eq(schema.categories.id, id));
   if (!before) return { status: "error", message: "This category no longer exists." };
 
-  const changes = diff(before, parsed.data);
-  if (Object.keys(changes).length > 0) {
+  const resolved = await resolveCategory(parsed.data, id);
+  if (!resolved.ok) return { status: "error", fieldErrors: resolved.fieldErrors, values };
+  const { name, description } = parsed.data;
+
+  // A new main category always means a change; otherwise skip the write when nothing differs.
+  const changed = !!resolved.newParent || Object.keys(diff(before, { name, description, parentId: resolved.parentId })).length > 0;
+  if (changed) {
     await db.transaction(async (tx) => {
+      const parentId = resolved.newParent ? await createParent(tx, resolved.newParent, auth.user) : resolved.parentId;
+      const next = { name, description, parentId };
       await tx
         .update(schema.categories)
-        .set({ ...parsed.data, updatedAt: new Date() })
+        .set({ ...next, updatedAt: new Date() })
         .where(eq(schema.categories.id, id));
       await audit(
         {
@@ -108,8 +149,8 @@ export async function updateCategory(id: string, _prev: FormState, formData: For
           action: "category.update",
           entityType: "category",
           entityId: id,
-          summary: `Updated category "${parsed.data.name}"`,
-          metadata: { changes },
+          summary: `Updated category "${name}"`,
+          metadata: { changes: diff(before, next) },
         },
         tx,
       );
@@ -117,7 +158,10 @@ export async function updateCategory(id: string, _prev: FormState, formData: For
   }
 
   refresh();
-  return { status: "success", message: "Category saved." };
+  return {
+    status: "success",
+    message: resolved.newParent ? `Category saved inside new main category "${resolved.newParent}".` : "Category saved.",
+  };
 }
 
 export async function setCategoryActive(id: string, active: boolean): Promise<FormState> {

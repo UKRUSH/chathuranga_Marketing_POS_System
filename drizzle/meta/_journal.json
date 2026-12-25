@@ -71,6 +71,13 @@
       "when": 1797797107291,
       "tag": "0009_installments",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798178212456,
+      "tag": "0010_unit_barcodes",
+      "breakpoints": true
     }
   ]
 }

@@ -9,6 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
+import { can } from "@/lib/auth/permissions";
 import { categoryOptions } from "@/lib/data/products";
 import { firstParam } from "@/lib/data/search";
 import { createProduct } from "../actions";
@@ -23,7 +24,7 @@ export default function NewProductPage({ searchParams }: PageProps<"/products/ne
       <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
         <ArrowLeft /> Products
       </Link>
-      <PageHeader title="New product" description="You can add photos after saving." />
+      <PageHeader title="New product" description="You can add photos after saving. Opening stock gets its unit barcodes automatically." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewProduct searchParams={searchParams} />
       </Suspense>
@@ -32,7 +33,7 @@ export default function NewProductPage({ searchParams }: PageProps<"/products/ne
 }
 
 async function NewProduct({ searchParams }: Pick<PageProps<"/products/new">, "searchParams">) {
-  const { allowed } = await authorize("products.manage");
+  const { user, allowed } = await authorize("products.manage");
   if (!allowed) return <AccessDenied />;
 
   const [categories, sp] = await Promise.all([categoryOptions(), searchParams]);
@@ -59,6 +60,7 @@ async function NewProduct({ searchParams }: Pick<PageProps<"/products/new">, "se
       categories={categories}
       submitLabel="Save product"
       cancelHref="/products"
+      canReceiveStock={can(user.role, "inventory.manage")}
       defaults={{ ...EMPTY_PRODUCT, barcode: firstParam(sp.barcode) }}
     />
   );

@@ -6,6 +6,7 @@ import type { OrderStatus } from "@/lib/db/schema";
 import { normalizePhone } from "@/lib/phone";
 import { isTeamScoped, myTeamIdSql } from "./delivery";
 import { likePattern } from "./search";
+import { productIdForUnitCode } from "./unit-barcodes";
 
 export const ORDER_PAGE_SIZE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -192,11 +193,17 @@ export async function searchOrderProducts(q: string): Promise<OrderProduct[]> {
 export async function orderProductByCode(code: string): Promise<OrderProduct | null> {
   const db = await getDb();
   const trimmed = code.trim();
+  const unitProductId = await productIdForUnitCode(trimmed);
   const [row] = await db
     .select(orderProductColumns)
     .from(p)
     .leftJoin(ws, eq(ws.productId, p.id))
-    .where(and(eq(p.isActive, true), or(eq(p.barcode, trimmed), sql`upper(${p.sku}) = upper(${trimmed})`)))
+    .where(
+      and(
+        eq(p.isActive, true),
+        or(eq(p.barcode, trimmed), sql`upper(${p.sku}) = upper(${trimmed})`, unitProductId ? eq(p.id, unitProductId) : undefined),
+      ),
+    )
     .limit(1);
   return row ?? null;
 }

@@ -928,6 +928,51 @@ prerender" error on the local database; it now reads at request time.
 
 ---
 
+### Add-on — Unit barcodes & restocking ✅
+
+**Status:** Done (25 Dec 2026). Migration `0010_unit_barcodes`.
+
+**Delivers**
+- **One barcode per stock unit.** Whenever countable stock enters the warehouse, the next free
+  block of serial numbers is reserved for it (100 units → e.g. `000001 – 000100`). Serials come
+  from one counter for the whole business, so blocks never overlap between products. Each serial
+  prints as an EAN-13 in the GS1 in-store range: `21` + 10-digit serial + check digit
+  (product in-store barcodes use `200…`; product barcodes in the `21…` range are refused).
+  Measured units (kg, g, l, ml) get no unit barcodes.
+- **Opening stock on `/products/new`** (roles with `inventory.manage`): quantity + optional unit
+  cost. Saved as a posted GRN "Opening stock" in the same transaction, so it has a ledger row and
+  its block of unit barcodes like any delivery.
+- **Restocking = posting a goods receipt.** "Restock" on the product page opens
+  `/inventory/receipts/new?product=<id>` with the product on it. Posting adds the stock (on hand
+  and average cost update automatically) and gives each line a new block; earlier blocks are never
+  changed. Drafts make no barcodes. Posted receipts show each line's range and print buttons, and
+  the printed GRN lists the unit barcode numbers.
+- **Restock history** on the product page: every posted receipt (date, GRN, supplier, quantity,
+  unit cost for cost viewers) with its barcode range, newest first.
+- **Label stock on hand:** for stock that arrived before unit barcodes (or by an adjustment) —
+  capped at on hand and at stock that came in without codes, so codes never outnumber real units.
+- **Printing:** `/products/labels?batch=<id>[,<id>…]&from=&to=` prints one unique label per unit
+  (name, barcode, price, "No. 000042"); narrow the numbers to reprint some, or one. At most 1,000
+  unit labels per print run.
+- **Scanning:** a unit barcode finds its product in the scanner box, the product search, the
+  inventory and order line pickers, and the POS (the till receives each product's ranges).
+
+**Data:** `unit_barcode_batches` (product, first/last serial, quantity, source receipt / existing
+stock, receipt + receipt line, who/when). Never updated or deleted. Allocation takes a table lock
+(`lockUnitBarcodes`, always before stock-row locks) and the database refuses overlapping ranges
+(exclusion constraint) and a second block for the same receipt line.
+**Code:** `lib/unit-barcodes.ts` (format), `lib/receipts.ts` (posting), `allocateUnitBarcodes` in
+`lib/inventory.ts`, `lib/data/unit-barcodes.ts`.
+
+**Not tracked (by design, for now):** which individual unit was sold. Stock quantities stay on
+the ledger as before; a unit barcode identifies the product and the delivery it came in.
+
+**Verification (25 Dec 2026):** production build, headless browser on a throwaway local database:
+opening stock 100 → `000001–000100`; a kg product gets none; next product `000101–000120`; restock
+of 50 via GRN → `000121–000170` and on hand 150; lookups by unit code open the right product;
+labelling more than the uncoded stock is refused; 50 labels with 50 different codes; single-label
+reprint; audit entries; zero browser console errors.
+
 ## 5. Running the project
 
 ```bash

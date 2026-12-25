@@ -6,6 +6,7 @@ import { getDb, schema } from "@/lib/db";
 import { addDaysIso } from "@/lib/format";
 import { getMyTeam, isTeamScoped, myTeamIdSql } from "./delivery";
 import { likePattern } from "./search";
+import { unitRangesFor } from "./unit-barcodes";
 
 export const SALE_PAGE_SIZE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +43,7 @@ export async function posVehicle(user: CurrentUser, wantedVehicleId?: string) {
 /** The products on the vehicle that can be sold now (free = on board − held for orders). */
 export async function posProducts(vehicleId: string) {
   const db = await getDb();
-  return db
+  const rows = await db
     .select({
       id: p.id,
       name: p.name,
@@ -59,6 +60,9 @@ export async function posProducts(vehicleId: string) {
     .innerJoin(p, eq(p.id, vs.productId))
     .where(and(eq(vs.vehicleId, vehicleId), gt(sql`${vs.onHand} - ${vs.reserved}`, 0), eq(p.isActive, true)))
     .orderBy(asc(p.name));
+  // Unit barcode blocks travel with the till, so scanning a unit's own label finds its product.
+  const ranges = await unitRangesFor(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, unitRanges: ranges.get(r.id) ?? [] }));
 }
 
 export type PosProduct = Awaited<ReturnType<typeof posProducts>>[number];

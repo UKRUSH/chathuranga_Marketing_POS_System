@@ -8,8 +8,12 @@ import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import { MAX_IMAGE_BYTES, saveFile, sniffImageType } from "@/lib/files";
-import { formatMoney } from "@/lib/format";
-import { inStoreEan13, skuFromSequence } from "@/lib/products";
+import { can } from "@/lib/auth/permissions";
+import { formatMoney, todayIso } from "@/lib/format";
+import { StockError } from "@/lib/inventory";
+import { formatQty, inStoreEan13, parseMoney, parseQuantity, skuFromSequence } from "@/lib/products";
+import { receiveImmediately } from "@/lib/receipts";
+import { tracksUnitBarcodes } from "@/lib/unit-barcodes";
 import { formValues, productSchema, validationError, type FormState, type ProductInput } from "@/lib/validation";
 
 const MAX_IMAGES = 8;
@@ -79,6 +83,31 @@ async function generateSku(tx: Transaction): Promise<string> {
   }
 }
 
+/** Most units one opening-stock entry may add (each countable unit gets its own barcode). */
+const MAX_OPENING_UNITS = 100_000;
+
+/**
+ * Optional opening stock typed on the new-product form. Returns the quantity and unit cost, nothing
+ * when left empty, or field errors. Needs `inventory.manage`, like any goods receipt.
+ */
+function parseOpeningStock(formData: FormData, data: ProductInput, user: CurrentUser) {
+  const rawQty = String(formData.get("openingQuantity") ?? "").trim();
+  if (!rawQty || rawQty === "0") return { ok: true as const, opening: null };
+  if (!can(user.role, "inventory.manage")) {
+    return { ok: false as const, errors: { openingQuantity: ["Only inventory staff can add stock. Leave this empty and ask them to receive it."] } };
+  }
+  const quantity = parseQuantity(rawQty, data.unit);
+  if (Number.isNaN(quantity) || quantity <= 0) {
+    return { ok: false as const, errors: { openingQuantity: [data.unit === "kg" || data.unit === "l" ? "Enter a number (up to 3 decimals)" : "Enter a whole number"] } };
+  }
+  if (quantity > MAX_OPENING_UNITS) return { ok: false as const, errors: { openingQuantity: [`At most ${MAX_OPENING_UNITS.toLocaleString("en-US")} at a time`] } };
+
+  const rawCost = String(formData.get("openingUnitCost") ?? "").trim();
+  const unitCost = rawCost ? parseMoney(rawCost) : (data.costPrice ?? 0);
+  if (Number.isNaN(unitCost)) return { ok: false as const, errors: { openingUnitCost: ["Enter an amount like 120 or 120.50"] } };
+  return { ok: true as const, opening: { quantity, unitCost } };
+}
+
 export async function createProduct(_prev: FormState, formData: FormData): Promise<FormState> {
   const auth = await authorizeAction("products.manage");
   if (!auth.ok) return { status: "error", message: auth.error };
@@ -87,44 +116,87 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
   const parsed = parseProduct(formData);
   if (!parsed.success) return validationError(parsed.error, values);
   const problems = await checkProduct(parsed.data);
-  if (problems) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors: problems, values };
+  const openingStock = parseOpeningStock(formData, parsed.data, auth.user);
+  if (problems || !openingStock.ok) {
+    return {
+      status: "error",
+      message: "Please fix the highlighted fields.",
+      fieldErrors: { ...problems, ...(openingStock.ok ? {} : openingStock.errors) },
+      values,
+    };
+  }
+  const opening = openingStock.opening;
 
   const { priceReason, ...data } = parsed.data;
   const user = auth.user;
   const db = await getDb();
 
-  const id = await db.transaction(async (tx) => {
-    const sku = data.sku ?? (await generateSku(tx));
-    const [created] = await tx
-      .insert(schema.products)
-      .values({ ...data, sku, sellingPrice: data.sellingPrice!, costPrice: data.costPrice ?? 0, createdById: user.id })
-      .returning({ id: schema.products.id });
-    await tx.insert(schema.productPriceHistory).values({
-      productId: created.id,
-      costPrice: data.costPrice ?? 0,
-      sellingPrice: data.sellingPrice!,
-      minSellingPrice: data.minSellingPrice,
-      reason: priceReason ?? "Initial price",
-      changedById: user.id,
-      changedByName: user.fullName,
-    });
-    await audit(
-      {
-        actor: actorOf(user),
-        action: "product.create",
-        entityType: "product",
-        entityId: created.id,
-        summary: `Added product "${data.name}" (${sku}) at ${formatMoney(data.sellingPrice)}`,
-        metadata: { sku, barcode: data.barcode, sellingPrice: data.sellingPrice, costPrice: data.costPrice ?? 0 },
-      },
-      tx,
-    );
-    return created.id;
-  });
+  let id: string;
+  try {
+    id = await db.transaction(async (tx) => {
+      const sku = data.sku ?? (await generateSku(tx));
+      const [created] = await tx
+        .insert(schema.products)
+        .values({ ...data, sku, sellingPrice: data.sellingPrice!, costPrice: data.costPrice ?? 0, createdById: user.id })
+        .returning({ id: schema.products.id });
+      await tx.insert(schema.productPriceHistory).values({
+        productId: created.id,
+        costPrice: data.costPrice ?? 0,
+        sellingPrice: data.sellingPrice!,
+        minSellingPrice: data.minSellingPrice,
+        reason: priceReason ?? "Initial price",
+        changedById: user.id,
+        changedByName: user.fullName,
+      });
+      await audit(
+        {
+          actor: actorOf(user),
+          action: "product.create",
+          entityType: "product",
+          entityId: created.id,
+          summary: `Added product "${data.name}" (${sku}) at ${formatMoney(data.sellingPrice)}`,
+          metadata: { sku, barcode: data.barcode, sellingPrice: data.sellingPrice, costPrice: data.costPrice ?? 0 },
+        },
+        tx,
+      );
 
-  invalidate("catalog", "stock");
+      // Opening stock is received like any delivery: a posted GRN, a ledger row and, for countable
+      // units, one barcode per unit.
+      if (opening) {
+        const receipt = await receiveImmediately(tx, {
+          productId: created.id,
+          quantity: opening.quantity,
+          unitCost: opening.unitCost,
+          supplierName: "Opening stock",
+          receivedOn: todayIso(),
+          notes: `Entered with the new product ${sku}`,
+          user,
+        });
+        await audit(
+          {
+            actor: actorOf(user),
+            action: "inventory.receipt_post",
+            entityType: "receipt",
+            entityId: receipt.id,
+            summary: `Opening stock of ${formatQty(opening.quantity, data.unit)} for "${data.name}" (${receipt.number})${
+              tracksUnitBarcodes(data.unit) ? ` with ${opening.quantity} unit barcode${opening.quantity === 1 ? "" : "s"}` : ""
+            }`,
+            metadata: { productId: created.id, quantity: opening.quantity, unitCost: opening.unitCost },
+          },
+          tx,
+        );
+      }
+      return created.id;
+    });
+  } catch (error) {
+    if (error instanceof StockError) return { status: "error", message: error.message, values };
+    throw error;
+  }
+
+  invalidate("catalog", "stock", "notifications");
   revalidatePath("/products");
-  redirect(`/products/${id}?created=1`);
+  revalidatePath("/inventory", "layout");
+  redirect(`/products/${id}?created=1${opening ? "&stocked=1" : ""}`);
 }
 
 export async function updateProduct(id: string, _prev: FormState, formData: FormData): Promise<FormState> {

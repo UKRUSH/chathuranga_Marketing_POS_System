@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { likePattern } from "./search";
+import { productIdForUnitCode } from "./unit-barcodes";
 
 export const PRODUCT_PAGE_SIZE = 24;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -103,7 +104,10 @@ export async function listProducts(filters: ProductFilters) {
 
   if (filters.q) {
     const pattern = likePattern(filters.q);
-    where.push(or(ilike(p.name, pattern), ilike(p.sku, pattern), ilike(p.barcode, pattern))!);
+    const unitProductId = await productIdForUnitCode(filters.q);
+    where.push(
+      or(ilike(p.name, pattern), ilike(p.sku, pattern), ilike(p.barcode, pattern), unitProductId ? eq(p.id, unitProductId) : undefined)!,
+    );
   }
   if (filters.categoryId && UUID_RE.test(filters.categoryId)) {
     // A top-level category also includes its sub-categories.
@@ -219,10 +223,18 @@ export async function findProductByCode(code: string) {
   const db = await getDb();
   const trimmed = code.trim();
   if (!trimmed) return [];
+  // A unit barcode (21…) belongs to whichever product its block of serials was made for.
+  const unitProductId = await productIdForUnitCode(trimmed);
   return db
     .select({ id: schema.products.id, name: schema.products.name })
     .from(schema.products)
-    .where(or(eq(schema.products.barcode, trimmed), sql`upper(${schema.products.sku}) = upper(${trimmed})`))
+    .where(
+      or(
+        eq(schema.products.barcode, trimmed),
+        sql`upper(${schema.products.sku}) = upper(${trimmed})`,
+        unitProductId ? eq(schema.products.id, unitProductId) : undefined,
+      ),
+    )
     .limit(5);
 }
 

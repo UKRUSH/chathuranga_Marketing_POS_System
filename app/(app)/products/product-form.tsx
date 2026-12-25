@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { LoaderCircle, Save, Wand2 } from "lucide-react";
+import { Barcode, LoaderCircle, Save, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -11,7 +11,8 @@ import { Field } from "@/components/ui/field";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { formatMoney } from "@/lib/format";
-import { parseMoney, UNITS } from "@/lib/products";
+import { allowsFraction, formatQty, parseMoney, parseQuantity, UNITS } from "@/lib/products";
+import { tracksUnitBarcodes } from "@/lib/unit-barcodes";
 import { cn } from "@/lib/utils";
 import type { FormState } from "@/lib/validation";
 import { useFormAction } from "@/lib/use-form-action";
@@ -38,6 +39,7 @@ export function ProductForm({
   submitLabel,
   cancelHref,
   isEdit,
+  canReceiveStock,
 }: {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   defaults?: ProductFormValues;
@@ -45,6 +47,8 @@ export function ProductForm({
   submitLabel: string;
   cancelHref: string;
   isEdit?: boolean;
+  /** New products only: show the opening-stock fields (needs inventory.manage). */
+  canReceiveStock?: boolean;
 }) {
   const [state, formAction, pending, formKey] = useFormAction(action);
   const errors = state.fieldErrors ?? {};
@@ -59,6 +63,9 @@ export function ProductForm({
   const [minPrice, setMinPrice] = useState(v("minSellingPrice"));
   const priceChanged =
     isEdit && (cost !== defaults.costPrice || price !== defaults.sellingPrice || minPrice !== defaults.minSellingPrice);
+
+  const [unit, setUnit] = useState(v("unit"));
+  const [openingQty, setOpeningQty] = useState(state.values?.openingQuantity ?? "");
 
   const barcodeRef = useRef<HTMLInputElement>(null);
   const [generating, startGenerating] = useTransition();
@@ -97,7 +104,7 @@ export function ProductForm({
               </Field>
               <div className="grid grid-cols-[1fr_7rem] gap-3">
                 <Field id="unit" label="Selling unit" error={errors.unit} required>
-                  <Select id="unit" name="unit" defaultValue={v("unit")} {...invalid("unit")}>
+                  <Select id="unit" name="unit" defaultValue={v("unit")} onChange={(e) => setUnit(e.target.value)} {...invalid("unit")}>
                     {UNITS.map((u) => (
                       <option key={u.value} value={u.value}>
                         {u.label}
@@ -163,6 +170,8 @@ export function ProductForm({
             </div>
           </fieldset>
 
+          {canReceiveStock && !isEdit && <OpeningStock unit={unit} quantity={openingQty} onQuantity={setOpeningQty} cost={cost} errors={errors} defaultCost={state.values?.openingUnitCost ?? ""} />}
+
           <Field id="description" label="Description" error={errors.description}>
             <Textarea id="description" name="description" rows={3} defaultValue={v("description")} placeholder="Size, flavour, brand, anything that helps staff pick the right item…" {...invalid("description")} />
           </Field>
@@ -177,5 +186,67 @@ export function ProductForm({
         </CardFooter>
       </Card>
     </form>
+  );
+}
+
+/** Stock already in the warehouse when the product is added. Posted as a GRN named "Opening stock". */
+function OpeningStock({
+  unit,
+  quantity,
+  onQuantity,
+  cost,
+  defaultCost,
+  errors,
+}: {
+  unit: string;
+  quantity: string;
+  onQuantity: (v: string) => void;
+  cost: string;
+  defaultCost: string;
+  errors: Record<string, string[] | undefined>;
+}) {
+  const qty = quantity.trim() ? parseQuantity(quantity, unit) : Number.NaN;
+  const valid = !Number.isNaN(qty) && qty > 0;
+  const labelled = tracksUnitBarcodes(unit);
+  return (
+    <fieldset className="grid gap-5">
+      <legend className="mb-4 text-sm font-bold tracking-wide text-primary uppercase">Opening stock</legend>
+      <div className="grid gap-5 sm:grid-cols-2">
+        <Field
+          id="openingQuantity"
+          label={`Quantity in stock now (${unit})`}
+          error={errors.openingQuantity}
+          hint="Leave empty to add stock later from Inventory › Goods received"
+        >
+          <Input
+            id="openingQuantity"
+            name="openingQuantity"
+            inputMode={allowsFraction(unit) ? "decimal" : "numeric"}
+            value={quantity}
+            onChange={(e) => onQuantity(e.target.value)}
+            placeholder="0"
+            aria-invalid={!!errors.openingQuantity}
+          />
+        </Field>
+        <Field id="openingUnitCost" label="Unit cost" error={errors.openingUnitCost} hint="Leave empty to use the cost price">
+          <Input id="openingUnitCost" name="openingUnitCost" inputMode="decimal" defaultValue={defaultCost} placeholder={cost || "0.00"} aria-invalid={!!errors.openingUnitCost} />
+        </Field>
+      </div>
+      {valid && (
+        <p className="surface-muted flex items-start gap-3 rounded-lg p-4 text-sm" aria-live="polite">
+          <Barcode className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          {labelled ? (
+            <span>
+              <strong className="font-semibold">{qty.toLocaleString("en-US")} unit barcode{qty === 1 ? "" : "s"}</strong> will be made, one per unit, as a
+              block of numbers no other product uses. You can print them on the next screen.
+            </span>
+          ) : (
+            <span>
+              {formatQty(qty, unit)} will be added. Products sold by {unit} are weighed or measured, so they don&apos;t get unit barcodes.
+            </span>
+          )}
+        </p>
+      )}
+    </fieldset>
   );
 }

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CircleCheck, Pencil, XCircle } from "lucide-react";
+import { ArrowLeft, CircleCheck, Pencil, Printer, XCircle } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -16,10 +16,12 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { authorize } from "@/lib/auth/dal";
 import { can, canSeeCost } from "@/lib/auth/permissions";
 import { getReceipt } from "@/lib/data/inventory";
+import { receiptUnitBatches } from "@/lib/data/unit-barcodes";
 import { firstParam } from "@/lib/data/search";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { DOCUMENT_STATUS } from "@/lib/inventory-labels";
 import { formatQty, qtyTotal } from "@/lib/products";
+import { formatSerialRange, tracksUnitBarcodes, unitBarcode } from "@/lib/unit-barcodes";
 import { cancelReceipt, postReceipt } from "../actions";
 
 export const metadata: Metadata = { title: "Goods received note" };
@@ -47,7 +49,12 @@ async function Receipt({ params, searchParams }: Props) {
   const data = await getReceipt(id);
   if (!data) notFound();
   const { receipt, items } = data;
+  const batches = await receiptUnitBatches(receipt.id);
   const manage = can(user.role, "inventory.manage");
+  const canPrintLabels = can(user.role, "products.manage");
+  const posted = receipt.status === "posted";
+  const unitsLabelled = [...batches.values()].reduce((n, b) => n + b.lastSerial - b.firstSerial + 1, 0);
+  const countable = items.some((i) => tracksUnitBarcodes(i.unit));
   const showCost = canSeeCost(user.role);
   const status = DOCUMENT_STATUS[receipt.status];
 
@@ -61,8 +68,13 @@ async function Receipt({ params, searchParams }: Props) {
 
   return (
     <>
-      {firstParam(sp.posted) && <Alert variant="success" title="Stock added">{receipt.number} is posted. The warehouse stock and average costs are updated.</Alert>}
-      {firstParam(sp.saved) && <Alert variant="info" title="Draft saved">Stock is not changed until you post this receipt.</Alert>}
+      {firstParam(sp.posted) && (
+        <Alert variant="success" title="Stock added">
+          {receipt.number} is posted. The warehouse stock and average costs are updated
+          {unitsLabelled > 0 ? `, and ${unitsLabelled.toLocaleString("en-US")} unit barcode${unitsLabelled === 1 ? " was" : "s were"} made — print them below.` : "."}
+        </Alert>
+      )}
+      {firstParam(sp.saved) && <Alert variant="info" title="Draft saved">Stock is not changed, and no unit barcodes are made, until you post this receipt.</Alert>}
 
       <Card className="animate-in">
         <CardContent className="grid gap-5">
@@ -89,11 +101,16 @@ async function Receipt({ params, searchParams }: Props) {
                   <ActionButton
                     variant="primary"
                     action={postReceipt.bind(null, receipt.id)}
-                    confirm={{ title: `Post ${receipt.number}?`, description: `${items.length} product${items.length === 1 ? "" : "s"} will be added to warehouse stock. Posted receipts can't be edited.`, confirmLabel: "Post & add stock" }}
+                    confirm={{ title: `Post ${receipt.number}?`, description: `${items.length} product${items.length === 1 ? "" : "s"} will be added to warehouse stock${countable ? " and every unit gets its own barcode" : ""}. Posted receipts can't be edited.`, confirmLabel: "Post & add stock" }}
                   >
                     <CircleCheck /> Post
                   </ActionButton>
                 </>
+              )}
+              {canPrintLabels && batches.size > 0 && (
+                <Link href={`/products/labels?batch=${[...batches.values()].map((b) => b.id).slice(0, 20).join(",")}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  <Printer /> Print unit labels
+                </Link>
               )}
               <PrintButton label="Print GRN" />
             </div>
@@ -118,6 +135,7 @@ async function Receipt({ params, searchParams }: Props) {
               <TH className="text-right">Quantity</TH>
               {showCost && <TH className="text-right">Unit cost</TH>}
               {showCost && <TH className="text-right">Line total</TH>}
+              {countable && <TH>Unit barcodes</TH>}
             </TR>
           </THead>
           <TBody>
@@ -132,6 +150,11 @@ async function Receipt({ params, searchParams }: Props) {
                 <TD className="text-right font-semibold tabular-nums">{formatQty(i.quantity, i.unit)}</TD>
                 {showCost && <TD className="text-right tabular-nums">{formatMoney(i.unitCost)}</TD>}
                 {showCost && <TD className="text-right font-semibold tabular-nums">{formatMoney(i.lineTotal)}</TD>}
+                {countable && (
+                  <TD>
+                    <UnitRange batch={batches.get(i.id)} countable={tracksUnitBarcodes(i.unit)} posted={posted} canPrint={canPrintLabels} />
+                  </TD>
+                )}
               </TR>
             ))}
             {showCost && (
@@ -140,6 +163,7 @@ async function Receipt({ params, searchParams }: Props) {
                   Total
                 </TD>
                 <TD className="text-right text-lg font-extrabold tabular-nums">{formatMoney(receipt.totalCost)}</TD>
+                {countable && <TD />}
               </TR>
             )}
           </TBody>
@@ -171,6 +195,7 @@ async function Receipt({ params, searchParams }: Props) {
                 <th>Product</th>
                 <th>SKU</th>
                 <th className="num">Qty received</th>
+                {posted && countable && <th>Unit barcode Nos.</th>}
                 {showCost && <th className="num">Unit cost</th>}
                 {showCost && <th className="num">Amount</th>}
               </tr>
@@ -182,6 +207,7 @@ async function Receipt({ params, searchParams }: Props) {
                   <td className="font-semibold">{i.name}</td>
                   <td className="font-mono">{i.sku}</td>
                   <td className="num font-semibold">{formatQty(i.quantity, i.unit)}</td>
+                  {posted && countable && <td className="font-mono">{batches.get(i.id) ? formatSerialRange(batches.get(i.id)!.firstSerial, batches.get(i.id)!.lastSerial) : "—"}</td>}
                   {showCost && <td className="num">{formatMoney(i.unitCost)}</td>}
                   {showCost && <td className="num">{formatMoney(i.lineTotal)}</td>}
                 </tr>
@@ -194,6 +220,7 @@ async function Receipt({ params, searchParams }: Props) {
                   {items.length} product{items.length === 1 ? "" : "s"}
                 </td>
                 <td className="num">{qtyTotal(items, (i) => i.quantity, (i) => i.unit)}</td>
+                {posted && countable && <td />}
                 {showCost && <td />}
                 {showCost && <td className="num">{formatMoney(receipt.totalCost)}</td>}
               </tr>
@@ -210,5 +237,37 @@ async function Receipt({ params, searchParams }: Props) {
         </PrintPage>
       </PrintPortal>
     </>
+  );
+}
+
+function UnitRange({
+  batch,
+  countable,
+  posted,
+  canPrint,
+}: {
+  batch: { id: string; firstSerial: number; lastSerial: number } | undefined;
+  countable: boolean;
+  posted: boolean;
+  canPrint: boolean;
+}) {
+  if (!countable) return <span className="text-xs text-subtle">Measured — none</span>;
+  if (!posted) return <span className="text-xs text-subtle">Made when posted</span>;
+  if (!batch) return <span className="text-xs text-subtle">None (posted before unit barcodes)</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span className="grid leading-tight">
+        <span className="font-mono text-sm font-semibold tabular-nums">{formatSerialRange(batch.firstSerial, batch.lastSerial)}</span>
+        <span className="font-mono text-[11px] text-subtle">
+          {unitBarcode(batch.firstSerial)}
+          {batch.lastSerial > batch.firstSerial ? ` – ${unitBarcode(batch.lastSerial)}` : ""}
+        </span>
+      </span>
+      {canPrint && (
+        <Link href={`/products/labels?batch=${batch.id}`} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} aria-label="Print these unit labels" title="Print these unit labels">
+          <Printer />
+        </Link>
+      )}
+    </span>
   );
 }

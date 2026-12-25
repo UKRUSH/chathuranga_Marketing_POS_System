@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Barcode, History, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
+import { ArrowLeft, Barcode, History, PackagePlus, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { AuditList } from "@/components/audit-list";
@@ -20,9 +20,11 @@ import { getProduct } from "@/lib/data/products";
 import { firstParam } from "@/lib/data/search";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { barcodeFormat, formatQty, roundQty, unitLabel } from "@/lib/products";
+import { tracksUnitBarcodes } from "@/lib/unit-barcodes";
 import { cn } from "@/lib/utils";
 import { setProductActive } from "../actions";
 import { ProductGallery } from "./product-gallery";
+import { RestockHistory } from "./restock-history";
 
 export const metadata: Metadata = { title: "Product" };
 
@@ -79,7 +81,14 @@ async function ProductDetail({ params, searchParams }: Props) {
     <div className="grid gap-6">
       {firstParam(sp.created) && (
         <Alert variant="success" title="Product saved">
-          {product.name} was added as {product.sku}.{manage ? " Add photos and print barcode labels below." : ""}
+          {product.name} was added as {product.sku}.
+          {firstParam(sp.stocked)
+            ? tracksUnitBarcodes(product.unit)
+              ? " Its opening stock is in the warehouse and every unit has its own barcode: print them from Restocks & unit barcodes below."
+              : " Its opening stock is in the warehouse."
+            : manage
+              ? " Add photos and print barcode labels below."
+              : ""}
         </Alert>
       )}
       {firstParam(sp.updated) && <Alert variant="success">Changes saved.</Alert>}
@@ -115,6 +124,11 @@ async function ProductDetail({ params, searchParams }: Props) {
             {manage && (
               <Link href={`/products/labels?ids=${product.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <Printer /> Print labels
+              </Link>
+            )}
+            {can(user.role, "inventory.manage") && product.isActive && (
+              <Link href={`/inventory/receipts/new?product=${product.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                <PackagePlus /> Restock
               </Link>
             )}
             {manage &&
@@ -194,6 +208,19 @@ async function ProductDetail({ params, searchParams }: Props) {
           </Suspense>
         </div>
       </div>
+
+      {(can(user.role, "inventory.view") || manage) && (
+        <Suspense fallback={<CardSkeleton />}>
+          <RestockHistory
+            productId={product.id}
+            productName={product.name}
+            unit={product.unit}
+            canReceive={can(user.role, "inventory.manage") && product.isActive}
+            canPrint={manage}
+            showCost={showCost}
+          />
+        </Suspense>
+      )}
 
       <Card className="animate-in overflow-hidden">
         <CardHeader className="pb-4 sm:pb-4">

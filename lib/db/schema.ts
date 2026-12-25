@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   bigserial,
   boolean,
   check,
@@ -407,6 +408,49 @@ export const stockReceiptItems = pgTable(
     lineTotal: money("line_total").notNull(),
   },
   (t) => [index("stock_receipt_items_receipt_idx").on(t.receiptId)],
+);
+
+/**
+ * Where a block of unit barcodes came from: a posted goods receipt (restock, or opening stock
+ * entered with a new product), or stock that was already on the shelf before it was labelled.
+ */
+export const unitBarcodeSource = pgEnum("unit_barcode_source", ["receipt", "existing_stock"]);
+
+/**
+ * One row per stock intake of a countable product: a block of serial numbers, one per unit
+ * (see lib/unit-barcodes.ts). Never updated or deleted. Blocks never overlap — allocation locks
+ * the table, and the migration adds an exclusion constraint on the range as a second guard.
+ */
+export const unitBarcodeBatches = pgTable(
+  "unit_barcode_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "restrict" }),
+    firstSerial: bigint("first_serial", { mode: "number" }).notNull(),
+    lastSerial: bigint("last_serial", { mode: "number" }).notNull(),
+    quantity: integer("quantity").notNull(),
+    source: unitBarcodeSource("source").notNull(),
+    receiptId: uuid("receipt_id").references(() => stockReceipts.id, { onDelete: "restrict" }),
+    /** The receipt line that brought the stock in: at most one block per line. */
+    receiptItemId: uuid("receipt_item_id").references(() => stockReceiptItems.id, { onDelete: "restrict" }),
+    referenceNumber: text("reference_number"),
+    note: text("note"),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("unit_barcode_batches_first_key").on(t.firstSerial),
+    uniqueIndex("unit_barcode_batches_receipt_item_key")
+      .on(t.receiptItemId)
+      .where(sql`${t.receiptItemId} is not null`),
+    index("unit_barcode_batches_product_idx").on(t.productId, t.createdAt),
+    index("unit_barcode_batches_receipt_idx").on(t.receiptId),
+    check("unit_barcode_batches_range", sql`${t.firstSerial} >= 1 and ${t.lastSerial} >= ${t.firstSerial}`),
+    check("unit_barcode_batches_quantity", sql`${t.quantity} = ${t.lastSerial} - ${t.firstSerial} + 1`),
+  ],
 );
 
 /** Requested corrections. They change stock only when approved by someone else. */

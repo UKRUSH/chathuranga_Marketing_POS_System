@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { PrintPortal } from "@/components/print-portal";
 import JsBarcode from "jsbarcode";
-import { LoaderCircle, Minus, Plus, Printer, Search, Trash2, TriangleAlert } from "lucide-react";
+import { Boxes, LoaderCircle, Minus, Plus, Printer, Search, Trash2, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import type { LabelProduct } from "@/lib/data/products";
+import type { LabelBatch } from "@/lib/data/unit-barcodes";
 import { formatMoney } from "@/lib/format";
 import { barcodeFormat } from "@/lib/products";
+import { formatSerial, formatSerialRange, MAX_LABELS_PER_PRINT, unitBarcode } from "@/lib/unit-barcodes";
 import { searchLabelProducts } from "./actions";
 
 /** Common A4 sticker sheets. Sizes in millimetres. */
@@ -22,6 +24,10 @@ const LAYOUTS = {
 type LayoutKey = keyof typeof LAYOUTS;
 
 type Line = LabelProduct & { qty: number };
+/** A block of unit barcodes: one label per serial from `from` to `to` (within the block). */
+type UnitLine = LabelBatch & { from: number; to: number };
+/** What one printed label shows. */
+type Cell = { name: string; code: string; price: number; serial?: number };
 
 function BarcodeSvg({ value, compact }: { value: string; compact: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -45,8 +51,26 @@ function BarcodeSvg({ value, compact }: { value: string; compact: boolean }) {
   return <svg ref={ref} className="mx-auto block h-auto max-w-full" aria-label={`Barcode ${value}`} />;
 }
 
-export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
+export function LabelDesigner({
+  initial,
+  initialBatches = [],
+  initialFrom,
+  initialTo,
+}: {
+  initial: LabelProduct[];
+  initialBatches?: LabelBatch[];
+  /** Optional sub-range of the first block (serials), e.g. to reprint one lost label. */
+  initialFrom?: number;
+  initialTo?: number;
+}) {
   const [lines, setLines] = useState<Line[]>(() => initial.map((p) => ({ ...p, qty: 1 })));
+  const [unitLines, setUnitLines] = useState<UnitLine[]>(() =>
+    initialBatches.map((b, i) => {
+      const clamp = (n: number | undefined, fallback: number) => (n && n >= b.firstSerial && n <= b.lastSerial ? n : fallback);
+      const from = i === 0 ? clamp(initialFrom, b.firstSerial) : b.firstSerial;
+      return { ...b, from, to: i === 0 ? Math.max(from, clamp(initialTo, b.lastSerial)) : b.lastSerial };
+    }),
+  );
   const [layoutKey, setLayoutKey] = useState<LayoutKey>("3x8");
   const [showPrice, setShowPrice] = useState(true);
   const [showName, setShowName] = useState(true);
@@ -66,14 +90,30 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
 
   const layout = LAYOUTS[layoutKey];
   const perSheet = layout.cols * layout.rows;
-  const cells: (Line | null)[] = [
+  const unitCount = unitLines.reduce((sum, u) => sum + (u.to - u.from + 1), 0);
+  const tooMany = unitCount > MAX_LABELS_PER_PRINT;
+  const cells: (Cell | null)[] = [
     ...Array.from({ length: Math.min(skipCells, perSheet - 1) }, () => null),
-    ...lines.flatMap((l) => Array.from({ length: l.qty }, () => l)),
+    ...lines.flatMap((l) => Array.from({ length: l.qty }, () => ({ name: l.name, code: l.barcode ?? l.sku, price: l.sellingPrice }))),
+    // Each unit label carries its own code; nothing is rendered past the print limit.
+    ...(tooMany
+      ? []
+      : unitLines.flatMap((u) =>
+          Array.from({ length: u.to - u.from + 1 }, (_, k) => ({ name: u.name, code: unitBarcode(u.from + k), price: u.sellingPrice, serial: u.from + k })),
+        )),
   ];
-  const sheets: (Line | null)[][] = [];
+  const sheets: (Cell | null)[][] = [];
   for (let i = 0; i < cells.length; i += perSheet) sheets.push(cells.slice(i, i + perSheet));
-  const totalLabels = lines.reduce((sum, l) => sum + l.qty, 0);
+  const totalLabels = lines.reduce((sum, l) => sum + l.qty, 0) + (tooMany ? 0 : unitCount);
   const usesSku = lines.filter((l) => !l.barcode);
+  const setRange = (id: string, edge: "from" | "to", value: number) =>
+    setUnitLines((prev) =>
+      prev.map((u) => {
+        if (u.id !== id) return u;
+        const v = Math.max(u.firstSerial, Math.min(u.lastSerial, Math.round(value) || u.firstSerial));
+        return edge === "from" ? { ...u, from: v, to: Math.max(v, u.to) } : { ...u, to: v, from: Math.min(v, u.from) };
+      }),
+    );
 
   function add(product: LabelProduct) {
     setLines((prev) => (prev.some((l) => l.id === product.id) ? prev : [...prev, { ...product, qty: 1 }]));
@@ -126,7 +166,9 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
             )}
 
             {lines.length === 0 ? (
-              <p className="py-4 text-center text-sm text-subtle">Search above to add products.</p>
+              <p className="py-4 text-center text-sm text-subtle">
+                {unitLines.length ? "Add products here for pack labels (same code on every label)." : "Search above to add products."}
+              </p>
             ) : (
               <ul className="grid gap-2">
                 {lines.map((l) => (
@@ -161,6 +203,76 @@ export function LabelDesigner({ initial }: { initial: LabelProduct[] }) {
             )}
           </CardContent>
         </Card>
+
+        {unitLines.length > 0 && (
+          <Card className="animate-in">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Boxes className="size-4 text-primary" aria-hidden /> Unit barcodes
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-3">
+              <p className="text-xs text-subtle">Every label gets its own code. Narrow the numbers to reprint only some, or set both to the same number for a single label.</p>
+              <ul className="grid gap-2">
+                {unitLines.map((u) => (
+                  <li key={u.id} className="surface-muted grid gap-2.5 rounded-lg p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="grid min-w-0">
+                        <span className="truncate text-sm font-semibold">{u.name}</span>
+                        <span className="text-[11px] text-subtle">
+                          {u.referenceNumber ?? "Stock on hand"} · block {formatSerialRange(u.firstSerial, u.lastSerial)} ({u.quantity})
+                        </span>
+                      </div>
+                      <Button variant="ghost" size="icon-sm" onClick={() => setUnitLines((prev) => prev.filter((x) => x.id !== u.id))} aria-label={`Remove ${u.name} unit labels`}>
+                        <Trash2 className="text-destructive" />
+                      </Button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="grid gap-1 text-xs font-semibold">
+                        From No.
+                        <Input
+                          key={u.from}
+                          type="number"
+                          inputMode="numeric"
+                          min={u.firstSerial}
+                          max={u.lastSerial}
+                          defaultValue={u.from}
+                          onBlur={(e) => setRange(u.id, "from", Number(e.target.value))}
+                          onKeyDown={(e) => e.key === "Enter" && setRange(u.id, "from", Number(e.currentTarget.value))}
+                          className="font-mono"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-xs font-semibold">
+                        To No.
+                        <Input
+                          key={u.to}
+                          type="number"
+                          inputMode="numeric"
+                          min={u.firstSerial}
+                          max={u.lastSerial}
+                          defaultValue={u.to}
+                          onBlur={(e) => setRange(u.id, "to", Number(e.target.value))}
+                          onKeyDown={(e) => e.key === "Enter" && setRange(u.id, "to", Number(e.currentTarget.value))}
+                          className="font-mono"
+                        />
+                      </label>
+                    </div>
+                    <p className="font-mono text-[11px] text-subtle">
+                      {u.to - u.from + 1} label{u.to === u.from ? "" : "s"}: {unitBarcode(u.from)}
+                      {u.to > u.from ? ` … ${unitBarcode(u.to)}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              {tooMany && (
+                <Alert variant="warning">
+                  {unitCount.toLocaleString("en-US")} unit labels is more than one print run can take ({MAX_LABELS_PER_PRINT.toLocaleString("en-US")}). Narrow the
+                  numbers and print in parts.
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <Card className="animate-in">
           <CardHeader>
@@ -227,7 +339,7 @@ function Sheets({
   showPrice,
   forPrint,
 }: {
-  sheets: (Line | null)[][];
+  sheets: (Cell | null)[][];
   layoutKey: LayoutKey;
   showName: boolean;
   showPrice: boolean;
@@ -268,8 +380,13 @@ function Sheets({
                       {cell.name}
                     </p>
                   )}
-                  <BarcodeSvg value={cell.barcode ?? cell.sku} compact={compact} />
-                  {showPrice && <p className={compact ? "text-[8pt] font-bold" : "text-[10pt] font-bold"}>{formatMoney(cell.sellingPrice)}</p>}
+                  <BarcodeSvg value={cell.code} compact={compact} />
+                  {(showPrice || cell.serial) && (
+                    <p className={compact ? "text-[8pt] font-bold" : "text-[10pt] font-bold"}>
+                      {showPrice && formatMoney(cell.price)}
+                      {cell.serial && <span className="font-mono text-[7pt] font-semibold">{showPrice ? " · " : ""}No. {formatSerial(cell.serial)}</span>}
+                    </p>
+                  )}
                 </>
               )}
             </div>

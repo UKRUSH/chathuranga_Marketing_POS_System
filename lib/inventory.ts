@@ -4,6 +4,7 @@ import { schema, type Database, type Transaction } from "@/lib/db";
 import type { StockMovementType } from "@/lib/db/schema";
 import { notify } from "@/lib/notifications";
 import { formatQty, roundQty } from "@/lib/products";
+import { MAX_UNIT_SERIAL } from "@/lib/unit-barcodes";
 
 /**
  * The only way stock changes. Each call:
@@ -213,4 +214,80 @@ export async function changeReservations(
   }
 
   if (shortages.length) throw new StockError(`Not enough stock: ${shortages.join("; ")}.`);
+}
+
+/* ---------------- Unit barcodes ---------------- */
+
+/**
+ * Serialises unit-barcode allocation so two intakes can never be handed the same serials.
+ * SHARE ROW EXCLUSIVE blocks other allocators (and inserts) until commit but lets reads through.
+ * Take it before locking any warehouse_stock row: one lock order everywhere means no deadlocks.
+ */
+export async function lockUnitBarcodes(tx: Transaction) {
+  await tx.execute(sql`lock table ${schema.unitBarcodeBatches} in share row exclusive mode`);
+}
+
+export type UnitBarcodeBatch = typeof schema.unitBarcodeBatches.$inferSelect;
+
+/**
+ * Reserves the next `quantity` serials for a product and records the block.
+ * The caller must hold `lockUnitBarcodes` in the same transaction.
+ */
+export async function allocateUnitBarcodes(
+  tx: Transaction,
+  input: {
+    productId: string;
+    quantity: number;
+    source: "receipt" | "existing_stock";
+    receipt?: { id: string; number: string; itemId: string };
+    note?: string | null;
+    actor: { id: string; fullName: string };
+  },
+): Promise<UnitBarcodeBatch> {
+  if (!Number.isInteger(input.quantity) || input.quantity < 1) {
+    throw new StockError("Unit barcodes are made for whole units only.");
+  }
+  const b = schema.unitBarcodeBatches;
+  const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${b.lastSerial}), 0)`.mapWith(Number) }).from(b);
+  const firstSerial = last + 1;
+  const lastSerial = last + input.quantity;
+  if (lastSerial > MAX_UNIT_SERIAL) throw new StockError("No unit barcode numbers are left. Contact the system administrator.");
+
+  const [batch] = await tx
+    .insert(b)
+    .values({
+      productId: input.productId,
+      firstSerial,
+      lastSerial,
+      quantity: input.quantity,
+      source: input.source,
+      receiptId: input.receipt?.id ?? null,
+      receiptItemId: input.receipt?.itemId ?? null,
+      referenceNumber: input.receipt?.number ?? null,
+      note: input.note ?? null,
+      createdById: input.actor.id,
+      createdByName: input.actor.fullName,
+    })
+    .returning();
+  return batch;
+}
+
+/**
+ * How many units of stock on hand can still be given unit barcodes: stock that came in without
+ * them (receipts posted before unit barcodes existed, positive adjustments) minus what was already
+ * labelled that way, and never more than is on hand. Units that already have a code can't get a
+ * second one, so the number of codes never runs ahead of the stock that really arrived.
+ */
+export async function labellableUnits(tx: Transaction | Database, productId: string): Promise<number> {
+  const m = schema.stockMovements;
+  const b = schema.unitBarcodeBatches;
+  const result = await tx.execute<{ intake: string; labelled: string; on_hand: string }>(sql`
+    select
+      (select coalesce(sum(${m.quantity}), 0) from ${m}
+        where ${m.productId} = ${productId} and ${m.type} in ('receipt', 'adjustment') and ${m.quantity} > 0)::text as intake,
+      (select coalesce(sum(${b.quantity}), 0) from ${b} where ${b.productId} = ${productId})::text as labelled,
+      (select coalesce(max(${schema.warehouseStock.onHand}), 0) from ${schema.warehouseStock}
+        where ${schema.warehouseStock.productId} = ${productId})::text as on_hand`);
+  const row = result.rows[0];
+  return Math.max(0, Math.floor(Math.min(Number(row.on_hand), Number(row.intake) - Number(row.labelled))));
 }

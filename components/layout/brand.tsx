@@ -11,7 +11,7 @@ export function Brand({
   compact,
   tone = "default",
   name = "Chathuranga",
-  tagline = "Marketing & Distribution",
+  tagline = "Marketing Service",
 }: {
   className?: string;
   compact?: boolean;
@@ -22,7 +22,7 @@ export function Brand({
   return (
     <Link
       href="/dashboard"
-      aria-label={compact ? "Chathuranga — go to dashboard" : undefined}
+      aria-label={compact ? "Chathuranga Marketing Service — go to dashboard" : undefined}
       className={cn("flex items-center gap-3 rounded-lg focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none", className)}
     >
       <Image src="/brand/cms-logo.png" alt="" width={40} height={40} loading="eager" className="size-10 shrink-0 rounded-full" />

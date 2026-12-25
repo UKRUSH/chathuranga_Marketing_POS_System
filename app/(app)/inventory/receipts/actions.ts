@@ -6,10 +6,11 @@ import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
-import { getDb, schema, type Transaction } from "@/lib/db";
+import { getDb, schema } from "@/lib/db";
 import { formatMoney, todayIso } from "@/lib/format";
-import { nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { nextDocumentNumber, StockError } from "@/lib/inventory";
 import { parseLines, readLines, type ParsedLine } from "@/lib/inventory-lines";
+import { postReceiptLines } from "@/lib/receipts";
 import { formValues, receiptHeaderSchema, validationError, type FormState } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
@@ -21,30 +22,6 @@ function refresh(id?: string) {
   revalidatePath("/products", "layout");
   revalidatePath("/dashboard");
   if (id) revalidatePath(`/inventory/receipts/${id}`);
-}
-
-/** Adds the stock for every line of a draft receipt and marks it posted. */
-async function postReceiptLines(
-  tx: Transaction,
-  receipt: { id: string; number: string; supplierName: string },
-  lines: { productId: string; quantity: number; unitCost: number }[],
-  user: CurrentUser,
-) {
-  for (const line of lines) {
-    await postMovement(tx, {
-      productId: line.productId,
-      type: "receipt",
-      quantity: line.quantity,
-      unitCost: line.unitCost,
-      reference: { type: "receipt", id: receipt.id, number: receipt.number },
-      note: `From ${receipt.supplierName}`,
-      actor: user,
-    });
-  }
-  await tx
-    .update(schema.stockReceipts)
-    .set({ status: "posted", postedById: user.id, postedByName: user.fullName, postedAt: new Date() })
-    .where(eq(schema.stockReceipts.id, receipt.id));
 }
 
 /**
@@ -109,18 +86,26 @@ export async function saveReceipt(receiptId: string | null, _prev: FormState, fo
         receipt = created;
       }
 
-      await tx.insert(schema.stockReceiptItems).values(
-        lines.map((l) => ({
-          receiptId: receipt.id,
-          productId: l.productId,
-          quantity: l.quantity,
-          unitCost: l.unitCost,
-          lineTotal: round2(l.quantity * l.unitCost),
-        })),
-      );
+      const items = await tx
+        .insert(schema.stockReceiptItems)
+        .values(
+          lines.map((l) => ({
+            receiptId: receipt.id,
+            productId: l.productId,
+            quantity: l.quantity,
+            unitCost: l.unitCost,
+            lineTotal: round2(l.quantity * l.unitCost),
+          })),
+        )
+        .returning({
+          id: schema.stockReceiptItems.id,
+          productId: schema.stockReceiptItems.productId,
+          quantity: schema.stockReceiptItems.quantity,
+          unitCost: schema.stockReceiptItems.unitCost,
+        });
 
       if (intent === "post") {
-        await postReceiptLines(tx, { ...receipt, supplierName: header.data.supplierName }, lines, user);
+        await postReceiptLines(tx, { ...receipt, supplierName: header.data.supplierName }, items, user);
       }
 
       await audit(

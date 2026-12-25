@@ -17,6 +17,7 @@ import { formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { lineFloor, lineGross, round2, saleTotals } from "@/lib/pos-pricing";
 import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
+import { parseUnitBarcode, rangesContain, type SerialRanges } from "@/lib/unit-barcodes";
 import { searchCustomers } from "../customers/actions";
 import { loadCustomerAccount } from "../payments/actions";
 import { completeSale } from "./actions";
@@ -31,6 +32,8 @@ export type TillProduct = {
   minSellingPrice: number | null;
   free: number;
   coverFileId: string | null;
+  /** Blocks of unit-barcode serials made for this product. */
+  unitRanges: SerialRanges;
 };
 
 type CartLine = { productId: string; qty: string; price: string; discount: string };
@@ -142,7 +145,10 @@ export function PosTerminal({
   function addByCode(code: string) {
     const c = code.trim();
     if (!c) return false;
-    const product = products.find((p) => p.barcode === c || p.sku.toUpperCase() === c.toUpperCase());
+    const serial = parseUnitBarcode(c);
+    const product =
+      products.find((p) => p.barcode === c || p.sku.toUpperCase() === c.toUpperCase()) ??
+      (serial !== null ? products.find((p) => rangesContain(p.unitRanges, serial)) : undefined);
     if (!product) {
       toast.error(`“${c}” isn't on this vehicle.`);
       return false;

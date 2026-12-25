@@ -124,6 +124,7 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
       "inventory.damage_record": "Damage recorded",
       "inventory.damage_dispose": "Damaged stock written off",
       "inventory.damage_restore": "Damaged stock restored",
+      "inventory.unit_barcodes": "Unit barcodes made for stock on hand",
     },
   },
   customer: {

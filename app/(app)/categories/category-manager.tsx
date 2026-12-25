@@ -16,6 +16,7 @@ import {
   Save,
   Search,
   SearchX,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionButton } from "@/components/action-button";
@@ -26,7 +27,7 @@ import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Field } from "@/components/ui/field";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Input, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
@@ -387,8 +388,10 @@ function CategoryDialog({
   );
   const [state, formAction, pending, formKey] = useFormAction(action);
   const errors = state.fieldErrors ?? {};
-  const v = (key: "name" | "parentId" | "description") =>
-    state.values?.[key] ?? (current ? (current[key] ?? "") : key === "parentId" && editing.mode === "create" ? (editing.parentId ?? "") : "");
+  const v = (key: "name" | "description") => state.values?.[key] ?? (current ? (current[key] ?? "") : "");
+  const nameOf = (id: string | null | undefined) => (id ? (parents.find((p) => p.id === id)?.name ?? "") : "");
+  // Controlled, so it keeps what was typed across the form remount after an error.
+  const [parent, setParent] = useState(() => nameOf(current ? current.parentId : editing.mode === "create" ? editing.parentId : null));
 
   useEffect(() => {
     if (state.status === "success") {
@@ -397,7 +400,26 @@ function CategoryDialog({
     }
   }, [state, onClose]);
 
-  const parentChoices = parents.filter((p) => p.id !== current?.id && (p.isActive || p.id === current?.parentId));
+  const parentChoices = parents.filter((p) => p.id !== current?.id && p.isActive);
+  const typed = parent.trim();
+  const match = typed ? parents.find((p) => p.name.toLowerCase() === typed.toLowerCase()) : undefined;
+  const parentHint = !typed ? (
+    "Leave empty for a main category, or pick or type the main category it belongs to"
+  ) : match ? (
+    match.isActive ? (
+      <>
+        Goes inside <strong className="font-semibold text-foreground">{match.name}</strong>
+      </>
+    ) : (
+      <>
+        <strong className="font-semibold text-foreground">{match.name}</strong> is inactive. Activate it first or choose another
+      </>
+    )
+  ) : (
+    <>
+      New main category <strong className="font-semibold text-primary">“{typed}”</strong> will be created too
+    </>
+  );
 
   return (
     <Dialog
@@ -410,15 +432,37 @@ function CategoryDialog({
         <Field id="cat-name" label="Name" error={errors.name} required>
           <Input id="cat-name" name="name" defaultValue={v("name")} autoFocus required aria-invalid={!!errors.name} />
         </Field>
-        <Field id="cat-parent" label="Inside" error={errors.parentId} hint="Leave as top-level, or put it inside a main category">
-          <Select id="cat-parent" name="parentId" defaultValue={v("parentId")} aria-invalid={!!errors.parentId}>
-            <option value="">— Top-level category —</option>
+        <Field id="cat-parent" label="Main category" error={errors.parent} hint={parentHint}>
+          <div className="relative">
+            <Input
+              id="cat-parent"
+              name="parent"
+              list="cat-parent-options"
+              value={parent}
+              onChange={(e) => setParent(e.target.value)}
+              placeholder="Type or pick, e.g. Electronics"
+              autoComplete="off"
+              maxLength={80}
+              aria-invalid={!!errors.parent}
+              aria-describedby={errors.parent ? "cat-parent-error" : "cat-parent-hint"}
+              className={cn(parent && "pr-10")}
+            />
+            {parent && (
+              <button
+                type="button"
+                onClick={() => setParent("")}
+                aria-label="Clear main category"
+                className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-subtle hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
+          </div>
+          <datalist id="cat-parent-options">
             {parentChoices.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <option key={p.id} value={p.name} />
             ))}
-          </Select>
+          </datalist>
         </Field>
         <Field id="cat-description" label="Description" error={errors.description}>
           <Textarea id="cat-description" name="description" rows={2} defaultValue={v("description")} className="min-h-16" />
