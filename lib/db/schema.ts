@@ -1651,7 +1651,7 @@ export const inventoryPackages = pgTable("inventory_packages", {
   id: uuid("id").defaultRandom().primaryKey(),
   number: bigserial("number", {mode:"number"}).notNull().unique(),
   name: text("name").notNull(),
-  customerId: uuid("customer_id").notNull().references(()=>customers.id),
+  customerId: uuid("customer_id").references(()=>customers.id),
   lines: jsonb("lines").$type<PackageLine[]>().notNull(),
   createdBy: uuid("created_by").notNull().references(()=>users.id),
   createdAt: timestamp("created_at",{withTimezone:true}).defaultNow().notNull(),

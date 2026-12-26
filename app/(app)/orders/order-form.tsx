@@ -20,6 +20,8 @@ import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "
 import { cn } from "@/lib/utils";
 import { initialFormState, type FormState } from "@/lib/validation";
 import { quickCreateCustomer, searchCustomers } from "../customers/actions";
+import type { orderPackageOptions } from "@/lib/inventory-packages";
+import { prepareOrderPackage } from "./package-actions";
 import { findOrderProductByCode, findOrderProducts } from "./actions";
 
 export type OrderLine = { product: OrderProduct; quantity: string; unitPrice: string; discount: string };
@@ -54,6 +56,7 @@ export function OrderForm({
   initial,
   areas,
   minDate,
+  packages,
   canCreateCustomer,
   isEdit,
   isConfirmed,
@@ -63,6 +66,7 @@ export function OrderForm({
   initial: OrderFormInitial;
   areas: { id: string; label: string }[];
   minDate: string;
+  packages?: Awaited<ReturnType<typeof orderPackageOptions>>;
   canCreateCustomer: boolean;
   isEdit?: boolean;
   isConfirmed?: boolean;
@@ -79,6 +83,7 @@ export function OrderForm({
   const [contactPhone, setContactPhone] = useState(initial.contactPhone);
   const [notes, setNotes] = useState(initial.notes);
   const [orderDiscount, setOrderDiscount] = useState(initial.orderDiscount);
+  const [packageBusy, startPackage] = useTransition();
   const [lines, setLines] = useState<OrderLine[]>(initial.lines);
 
   function pickCustomer(c: CustomerPick) {
@@ -133,10 +138,12 @@ export function OrderForm({
           <Card className="animate-in">
             <CardHeader>
               <CardTitle>Products</CardTitle>
-              <CardDescription>Scan or search. Available = warehouse stock not already reserved for other orders.</CardDescription>
+              <CardDescription>{isEdit ? "Scan or search. Available = warehouse stock not already reserved for other orders." : "Select a saved package or create a new one for this order."}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <ProductAdder
+              {packages && <PackagePicker options={packages} lines={lines} onChange={setLines}
+                busy={packageBusy || pending} start={startPackage} />}
+              {isEdit && <ProductAdder
                 onAdd={(p) =>
                   setLines((prev) =>
                     prev.some((l) => l.product.id === p.id)
@@ -148,13 +155,15 @@ export function OrderForm({
                       : [...prev, { product: p, quantity: "1", unitPrice: p.sellingPrice.toFixed(2), discount: "" }],
                   )
                 }
-              />
-              {lines.length === 0 ? (
+              />}
+              {isEdit && lines.length === 0 && (
                 <div className="surface-muted flex flex-col items-center gap-2 rounded-lg px-6 py-10 text-center text-sm text-subtle">
                   <PackageSearch className="size-7 text-primary" aria-hidden />
                   No products yet.
                 </div>
-              ) : (
+              )}
+              {lines.length > 0 && (
+                <fieldset disabled={packageBusy} className="min-w-0">
                 <ul className="grid gap-2">
                   {lines.map((l) => (
                     <LineRow
@@ -165,6 +174,7 @@ export function OrderForm({
                     />
                   ))}
                 </ul>
+                </fieldset>
               )}
             </CardContent>
           </Card>
@@ -231,11 +241,11 @@ export function OrderForm({
                 </p>
               )}
               <div className="mt-2 grid gap-2">
-                <SubmitButton name="intent" value="confirm" size="lg" pending={pending} pendingText="Saving…">
+                <SubmitButton name="intent" value="confirm" size="lg" disabled={packageBusy} pending={pending} pendingText="Saving…">
                   <CircleCheck /> {isConfirmed ? "Save changes" : "Confirm order"}
                 </SubmitButton>
                 {!isConfirmed && (
-                  <SubmitButton name="intent" value="draft" variant="outline" pending={pending} pendingText="Saving…">
+                  <SubmitButton name="intent" value="draft" variant="outline" disabled={packageBusy} pending={pending} pendingText="Saving…">
                     <Save /> Save as draft
                   </SubmitButton>
                 )}
@@ -598,4 +608,103 @@ function LineRow({ line, onChange, onRemove }: { line: OrderLine; onChange: (p: 
       )}
     </li>
   );
+}
+
+type PackageOption = Awaited<ReturnType<typeof orderPackageOptions>>[number];
+type BundleItem = { product: OrderProduct; quantity: string };
+
+function PackagePicker({ options, lines, onChange, busy, start }: {
+  options: PackageOption[];
+  lines: OrderLine[];
+  onChange: (lines: OrderLine[]) => void;
+  busy: boolean;
+  start: React.TransitionStartFunction;
+}) {
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [items, setItems] = useState<BundleItem[]>([]);
+  const [id, setId] = useState("");
+  const [saved, setSaved] = useState<PackageOption[]>([]);
+  const choices = [...saved.filter(s=>!options.some(o=>o.id===s.id)), ...options];
+  const selected = choices.find(o=>o.id===id);
+
+  function addItem(product: OrderProduct) {
+    setItems(prev=>prev.some(i=>i.product.id===product.id)
+      ? prev.map(i=>i.product.id!==product.id ? i : {...i,quantity:String(roundQty((parseQuantity(i.quantity,product.unit)||0)+1))})
+      : [...prev,{product,quantity:"1"}]);
+  }
+
+  function apply() {
+    const contents = creating ? items.map(i=>({productId:i.product.id,quantity:i.quantity})) : selected?.lines;
+    if (!contents?.length) return toast.error("Add products or select a package.");
+    const quantities = new Map(lines.map(l=>[l.product.id,parseQuantity(l.quantity,l.product.unit)]));
+    for (const item of contents) {
+      const product = creating ? items.find(i=>i.product.id===item.productId)?.product : undefined;
+      const qty = typeof item.quantity==="number" ? item.quantity : parseQuantity(item.quantity,product?.unit ?? "");
+      const total = roundQty((quantities.get(item.productId) ?? 0)+qty);
+      if (!(qty>0 && total>0 && total<=1000000)) return toast.error("Check product quantities before adding this package.");
+      quantities.set(item.productId,total);
+    }
+    if (quantities.size>100) return toast.error("An order can have at most 100 products.");
+    start(async()=>{
+      try {
+        const result = await prepareOrderPackage(creating
+          ? {name,items:items.map(i=>({productId:i.product.id,quantity:i.quantity}))}
+          : {id,version:selected!.version});
+        if ("error" in result) return void toast.error(result.error);
+        const {option, products} = result;
+        const next = [...lines];
+        for (const item of option.lines) {
+          const product = products.find(p=>p.id===item.productId)!;
+          const index = next.findIndex(l=>l.product.id===product.id);
+          const quantity = String(quantities.get(product.id));
+          if (index<0) next.push({product,quantity,unitPrice:product.sellingPrice.toFixed(2),discount:""});
+          else next[index] = {...next[index],product,quantity};
+        }
+        onChange(next);
+        if (creating) {
+          setSaved(prev=>[option,...prev]);
+          setName(""); setItems([]); setCreating(false);
+        }
+        setId("");
+        toast.success(option.name + (creating ? " saved to Inventory and added to order." : " added to order."));
+      } catch {
+        toast.error("Could not verify the package. Check Inventory before retrying.");
+      }
+    });
+  }
+
+  return <fieldset disabled={busy} className="surface-muted grid min-w-0 gap-3 rounded-xl p-4"
+    onKeyDown={e=>{if(e.key==="Enter" && e.target instanceof HTMLInputElement) e.preventDefault();}}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <strong className="text-sm">{creating ? "New package" : "Packages"}</strong>
+      <Button size="sm" variant="outline" onClick={()=>setCreating(!creating)}>
+        {creating ? "Saved packages" : <><Plus/>New package</>}
+      </Button>
+    </div>
+    {creating ? <>
+      <Input placeholder="Package name" aria-label="Package name" maxLength={100} value={name} onChange={e=>setName(e.target.value)}/>
+      <ProductAdder onAdd={addItem}/>
+      {items.map(({product,quantity})=><div key={product.id} className="flex items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1">{product.name} ({product.unit})</span>
+        <Input className="w-24 text-right" aria-label={"Package quantity for "+product.name} inputMode="decimal" value={quantity}
+          onChange={e=>setItems(items.map(i=>i.product.id===product.id?{...i,quantity:e.target.value}:i))}/>
+        <Button size="icon-sm" variant="ghost" aria-label={"Remove "+product.name+" from package"}
+          onClick={()=>setItems(items.filter(i=>i.product.id!==product.id))}><Trash2/></Button>
+      </div>)}
+      <p className="text-xs text-subtle">Saves these products and quantities to Inventory immediately, even if you cancel the order.</p>
+      <Button className="justify-self-end" disabled={!name.trim() || !items.length} onClick={apply}><Save/>Save package &amp; add to order</Button>
+    </> : choices.length ? <>
+      <div className="flex flex-wrap gap-2">
+        <Select aria-label="Saved package" className="min-w-0 flex-1" value={id} onChange={e=>setId(e.target.value)}>
+          <option value="">Select a package</option>
+          {choices.map(o=><option key={o.id} value={o.id}>PKG-{o.number} / {o.name}</option>)}
+        </Select>
+        <Button disabled={!selected} onClick={apply}><Plus/> Add package</Button>
+      </div>
+      {selected && <ul className="grid gap-1 text-sm">{selected.lines.map(l=><li className="flex justify-between gap-2" key={l.productId}>
+        <span>{l.name}</span><strong>{formatQty(l.quantity,l.unit)}</strong>
+      </li>)}</ul>}
+    </> : <p className="text-sm text-subtle">Create a package to reuse a group of products.</p>}
+  </fieldset>;
 }

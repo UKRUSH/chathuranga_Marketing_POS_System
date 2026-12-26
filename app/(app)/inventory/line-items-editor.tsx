@@ -30,7 +30,7 @@ export function LineItemsEditor({
 }: {
   formId: string;
   /** "load": quantity to take out of the warehouse, checked against free stock. */
-  mode: "receipt" | "adjustment" | "load";
+  mode: "receipt" | "adjustment" | "load" | "package";
   initial?: EditorLine[];
   alreadyDeducted?: Record<string,number>;
   showCost?: boolean;
@@ -198,7 +198,7 @@ export function LineItemsEditor({
                       />
                     </label>
                   )}
-                  <div className="grid min-w-24 gap-1 text-right">
+                  {mode !== "package" && <div className="grid min-w-24 gap-1 text-right">
                     <span className="text-[11px] font-semibold text-subtle">{mode === "receipt" ? "Line total" : mode === "load" ? "Free after" : "After"}</span>
                     <span
                       className={cn(
@@ -214,7 +214,7 @@ export function LineItemsEditor({
                           ? formatQty(after, p.unit)
                           : "—"}
                     </span>
-                  </div>
+                  </div>}
                   <Button
                     variant="ghost"
                     size="icon-sm"

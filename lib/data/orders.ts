@@ -180,6 +180,12 @@ const orderProductColumns = {
   available: sql<number>`coalesce(${ws.onHand}, 0) - coalesce(${ws.reserved}, 0)`.mapWith(Number),
 };
 
+export async function orderProductsByIds(ids: string[]): Promise<OrderProduct[]> {
+  const db = await getDb();
+  return db.select(orderProductColumns).from(p).leftJoin(ws, eq(ws.productId, p.id))
+    .where(and(eq(p.isActive, true), inArray(p.id, ids)));
+}
+
 export async function searchOrderProducts(q: string): Promise<OrderProduct[]> {
   const db = await getDb();
   const pattern = likePattern(q.trim());
