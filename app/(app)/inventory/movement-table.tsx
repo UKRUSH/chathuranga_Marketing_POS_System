@@ -17,6 +17,7 @@ const TYPE_VARIANT: Partial<Record<StockMovementType, BadgeVariant>> = {
 
 function referenceHref(type: string | null, id: string | null): string | null {
   if (!type || !id) return null;
+  if (type === "package") return `/inventory/packege#package-${id}`;
   if (type === "receipt") return `/inventory/receipts/${id}`;
   if (type === "adjustment") return `/inventory/adjustments/${id}`;
   if (type === "damage") return "/inventory/damaged";

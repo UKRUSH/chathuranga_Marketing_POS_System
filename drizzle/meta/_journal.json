@@ -99,6 +99,13 @@
       "when": 1798298534841,
       "tag": "0013_outlet_asset_type",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798299519353,
+      "tag": "0014_inventory_packages",
+      "breakpoints": true
     }
   ]
 }

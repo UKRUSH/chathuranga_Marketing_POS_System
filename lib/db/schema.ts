@@ -1548,3 +1548,16 @@ export const outletEvents = pgTable("outlet_events", {
   total: money("total").notNull().default(0),
   note: text("note").notNull().default(""),
 }, t=>[index("outlet_history").on(t.outletId,t.created)]);
+
+export type PackageLine = { productId: string; name: string; unit: string; quantity: number };
+export const inventoryPackages = pgTable("inventory_packages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  number: bigserial("number", {mode:"number"}).notNull().unique(),
+  name: text("name").notNull(),
+  customerId: uuid("customer_id").notNull().references(()=>customers.id),
+  lines: jsonb("lines").$type<PackageLine[]>().notNull(),
+  createdBy: uuid("created_by").notNull().references(()=>users.id),
+  createdAt: timestamp("created_at",{withTimezone:true}).defaultNow().notNull(),
+  pendingBy: uuid("pending_by").references(()=>users.id),
+  pendingAt: timestamp("pending_at",{withTimezone:true}),
+}, t=>[check("inventory_package_pending_pair",sql`(${t.pendingAt} is null) = (${t.pendingBy} is null)`)]);

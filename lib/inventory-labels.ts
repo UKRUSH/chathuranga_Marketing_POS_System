@@ -9,7 +9,7 @@ export const MOVEMENT_LABELS: Record<StockMovementType, string> = {
   damage_restore: "Restored from damaged",
   damage_disposal: "Damaged written off",
   transfer_out: "Transferred out",
-  transfer_in: "Returned from vehicle",
+  transfer_in: "Transferred in",
   order_delivery: "Order delivered",
   sale: "Sold (POS)",
   sale_void: "Sale voided",
