@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { PrintedAt } from "@/components/print-portal";
-import { BUSINESS, businessContactLine } from "@/lib/business";
+import { BUSINESS } from "@/lib/business";
 import { amountInWords, formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 /*
- * Building blocks for printed A4 documents (invoices, receipts, notes, sheets). Always black on
- * white with light grey fills, so they read clearly on any printer and as a saved PDF. Tables use
+ * Building blocks for printed A4 documents (invoices, receipts, notes, sheets), laid out inside
+ * PrintPage, which puts them on the company letterhead. Black on white with light grey fills and a
+ * few navy accents from the letterhead, so they read clearly on any printer and as a saved PDF. Tables use
  * the `.doc-table` styles in globals.css (`num` = right-aligned figure, `idx` = row number).
  * Works in server and client components.
  */
@@ -23,33 +24,36 @@ export function FactWithNote({ main, note }: { main: ReactNode; note?: ReactNode
   );
 }
 
-/** Letterhead + document title band: business on the left, document name, number, status and dates on the right. */
+/** Navy of the letterhead — the document title, grand-total bar and amount box use it. */
+const NAVY = "#20286f";
+
+/**
+ * Document title band, under the letterhead (PrintPage draws the business name, logo and contact
+ * details): document name and dates on the left, number and status on the right.
+ */
 export function DocHeader({ title, number, status, lines = [] }: { title: string; number?: string; status?: string; lines?: ReactNode[] }) {
-  const contact = businessContactLine();
   return (
-    <header className="mb-5">
-      <div className="flex items-start justify-between gap-6">
-        <div className="flex min-w-0 items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
-          <img src={BUSINESS.logo} alt="" width={64} height={64} className="size-[18mm] shrink-0" />
-          <div className="min-w-0">
-            <p className="text-[16pt] leading-tight font-extrabold tracking-tight">{BUSINESS.name}</p>
-            <p className="text-[9pt] text-neutral-600">{BUSINESS.tagline}</p>
-            {contact && <p className="mt-0.5 text-[8.5pt] text-neutral-600">{contact}</p>}
-          </div>
-        </div>
-        <div className="shrink-0 text-right">
-          <p className="text-[9pt] font-bold tracking-[0.14em] text-neutral-600 uppercase">{title}</p>
-          {number && <p className="font-mono text-[15pt] leading-tight font-bold">{number}</p>}
-          {status && <p className="mt-1 inline-block rounded border border-black px-2 py-px text-[8pt] font-bold tracking-wide uppercase">{status}</p>}
-          {lines.map((line, i) => (
-            <p key={i} className="text-[9pt]">
-              {line}
-            </p>
-          ))}
-        </div>
+    <header className="mb-5 flex items-end justify-between gap-6 border-b border-neutral-300 pb-2.5">
+      <div className="min-w-0">
+        <h1 className="text-[17pt] leading-tight font-extrabold tracking-wide uppercase" style={{ color: NAVY }}>
+          {title}
+        </h1>
+        {lines.map((line, i) => (
+          <p key={i} className="text-[9pt] text-neutral-700">
+            {line}
+          </p>
+        ))}
       </div>
-      <div className="mt-3 h-[3px] bg-black" aria-hidden />
+      {(number || status) && (
+        <div className="shrink-0 text-right">
+          {number && <p className="font-mono text-[14pt] leading-tight font-bold">{number}</p>}
+          {status && (
+            <p className="mt-1 inline-block rounded border px-2 py-px text-[8pt] font-bold tracking-wide uppercase" style={{ borderColor: NAVY, color: NAVY }}>
+              {status}
+            </p>
+          )}
+        </div>
+      )}
     </header>
   );
 }
@@ -99,13 +103,13 @@ export function DocTotals({ rows, children }: { rows: DocTotalRow[]; children?: 
   return (
     <div className="mt-4 flex items-start justify-between gap-6 break-inside-avoid">
       <div className="min-w-0 flex-1">{children}</div>
-      <div className="w-80 shrink-0 border border-black">
+      <div className="w-80 shrink-0 border border-[#20286f]">
         {rows.map((row) => (
           <p
             key={row.label}
             className={cn(
               "flex justify-between gap-4 px-3 py-1 tabular-nums",
-              row.tone === "grand" && "bg-black py-1.5 text-[12pt] font-extrabold text-white",
+              row.tone === "grand" && "bg-[#20286f] py-1.5 text-[12pt] font-extrabold text-white",
               row.tone === "strong" && "border-t border-black font-bold",
               row.tone === "muted" && "text-neutral-600",
             )}
@@ -132,8 +136,8 @@ export function DocAmountWords({ amount }: { amount: number }) {
 /** A large boxed amount (payment receipts, hand-overs) with the amount in words beneath. */
 export function DocAmount({ label, amount, note }: { label: string; amount: number; note?: ReactNode }) {
   return (
-    <div className="mb-5 flex items-stretch border-2 border-black break-inside-avoid">
-      <div className="flex flex-col justify-center bg-black px-4 py-2 text-white">
+    <div className="mb-5 flex items-stretch border-2 border-[#20286f] break-inside-avoid">
+      <div className="flex flex-col justify-center bg-[#20286f] px-4 py-2 text-white">
         <p className="text-[8pt] font-bold tracking-wider uppercase">{label}</p>
         <p className="text-[20pt] leading-tight font-extrabold tabular-nums">{formatMoney(amount)}</p>
       </div>

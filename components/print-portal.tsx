@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Printer } from "lucide-react";
 import { Button, type ButtonVariant } from "@/components/ui/button";
+import { BUSINESS } from "@/lib/business";
 
 /**
  * Renders printable content into a body-level `.print-root` (see globals.css), so printing
@@ -37,9 +38,40 @@ export function PrintButton({ label = "Print", variant = "outline" }: { label?: 
   );
 }
 
-/** A4 portrait document page with comfortable margins (for GRNs, count sheets, invoices). */
+/**
+ * A4 portrait document on the company letterhead (invoices, receipts, GRNs, count sheets…).
+ * When printed, the letterhead image is `position: fixed`, so Chrome repeats it on every sheet,
+ * and the frame table's empty thead/tfoot repeat too — keeping each page's content clear of the
+ * letterhead's header and footer bands. On screen it is a single sheet preview. See `.letterhead` in globals.css.
+ */
 export function PrintPage({ children }: { children: ReactNode }) {
-  return <div className="doc relative bg-white p-[14mm] font-sans text-[10pt] leading-snug text-black">{children}</div>;
+  return (
+    <div className="doc letterhead relative bg-white font-sans text-[10pt] leading-snug text-black" style={{ backgroundImage: `url(${BUSINESS.letterhead})` }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
+      <img src={BUSINESS.letterhead} alt="" className="letterhead-sheet" />
+      <table className="letterhead-frame">
+        <thead>
+          <tr>
+            <td>
+              <div className="letterhead-top" />
+            </td>
+          </tr>
+        </thead>
+        <tfoot>
+          <tr>
+            <td>
+              <div className="letterhead-bottom" />
+            </td>
+          </tr>
+        </tfoot>
+        <tbody>
+          <tr>
+            <td className="letterhead-body">{children}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 const printedFmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });

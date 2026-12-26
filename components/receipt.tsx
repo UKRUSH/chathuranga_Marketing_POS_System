@@ -1,5 +1,7 @@
+import { Fragment } from "react";
 import { DocAmountWords, DocFooter, DocHeader, DocPanels, DocStamp, DocTotals, type DocTotalRow } from "@/components/print-document";
-import { BUSINESS, businessContactLine } from "@/lib/business";
+import { PrintPage } from "@/components/print-portal";
+import { BUSINESS } from "@/lib/business";
 import type { ReceiptData } from "@/lib/data/pos";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { formatQty, qtyTotal } from "@/lib/products";
@@ -42,7 +44,7 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
 
   if (width === "a4") {
     return (
-      <div className="doc relative bg-white p-[14mm] font-sans text-[10pt] leading-snug text-black">
+      <PrintPage>
         {voided && <DocStamp label="Void" />}
         <DocHeader title="Invoice / Receipt" number={data.number} status={s.state} lines={[formatDateTime(data.createdAt)]} />
         <DocPanels
@@ -99,20 +101,32 @@ export function Receipt({ data, width }: { data: ReceiptData; width: ReceiptWidt
           {s.due && <p className="mt-2 text-[9pt]">{formatMoney(s.onAccount)} has been added to your account balance.</p>}
         </DocTotals>
         <DocFooter message="Thank you for your business!" printed={false} />
-      </div>
+      </PrintPage>
     );
   }
 
-  const contact = businessContactLine();
   return (
     <div className={cn("relative bg-white font-mono leading-snug text-black", width === "58" ? "w-[58mm] px-[2mm] py-[3mm] text-[7.5pt]" : "w-[80mm] px-[4mm] py-[4mm] text-[9pt]")}>
       {voided && <VoidStamp />}
       <div className="text-center">
         {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
         <img src={BUSINESS.logo} alt="" width={64} height={64} className={cn("mx-auto mb-1", width === "58" ? "size-[12mm]" : "size-[16mm]")} />
-        <p className="font-sans text-[1.3em] leading-tight font-extrabold">{BUSINESS.name}</p>
-        <p>{BUSINESS.tagline}</p>
-        {contact && <p className="text-[0.9em]">{contact}</p>}
+        <p className="font-sans text-[1.15em] leading-tight font-extrabold">{BUSINESS.nameSi}</p>
+        <p className="font-sans text-[1.15em] leading-tight font-extrabold">{BUSINESS.name}</p>
+        {BUSINESS.address && <p className="text-[0.9em]">{BUSINESS.address}</p>}
+        {BUSINESS.phone && (
+          <p className="text-[0.9em]">
+            Tel{" "}
+            {BUSINESS.phone.split("/").map((n, i) => (
+              <Fragment key={i}>
+                {i > 0 && " / "}
+                <span className="whitespace-nowrap">{n.trim()}</span>
+              </Fragment>
+            ))}
+          </p>
+        )}
+        {BUSINESS.email && <p className="text-[0.9em]">{BUSINESS.email}</p>}
+        <p className="text-[0.85em]">Reg No: {BUSINESS.regNo}</p>
         <p className="mt-1.5 border-y border-black py-0.5 font-sans font-bold tracking-widest uppercase">Invoice</p>
       </div>
       <div className="mt-1.5 grid gap-px">

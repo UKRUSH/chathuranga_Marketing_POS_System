@@ -4299,6 +4299,60 @@ details[open] > .aud-summary::before {
   print-color-adjust: exact;
 }
 
+/*
+ * Letterhead documents (PrintPage in components/print-portal.tsx). Bands are fractions of the sheet
+ * width — 100cqw is the preview's width on screen and 210mm when printing (no container then, so it
+ * falls back to the page width) — so they line up with the letterhead image either way.
+ * Letterhead: header band ends ~49.5mm down, footer art starts ~251.5mm down.
+ */
+.letterhead {
+  container-type: inline-size;
+  aspect-ratio: 210 / 297;
+  background-position: top center;
+  background-size: 100% auto;
+  background-repeat: repeat-y;
+}
+.letterhead-sheet {
+  display: none;
+}
+.letterhead-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  border-collapse: collapse;
+}
+.letterhead-frame > * > tr > td {
+  padding: 0;
+  vertical-align: top;
+}
+.letterhead-top {
+  height: calc(100cqw * 55 / 210);
+}
+.letterhead-bottom {
+  height: calc(100cqw * 51 / 210);
+}
+.letterhead-frame > tbody > tr > td.letterhead-body {
+  padding: 0 calc(100cqw * 14 / 210);
+}
+@media print {
+  /* A container would also catch the fixed sheet below; drop it and the screen background. */
+  .letterhead {
+    container-type: normal;
+    aspect-ratio: auto;
+    background-image: none !important;
+  }
+  /* Fixed elements print on every page in Chrome: the letterhead behind each sheet. */
+  .letterhead-sheet {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 0;
+    width: 210mm;
+    height: 297mm;
+  }
+}
+
 /* Document tables: shaded heading row, light rules, zebra rows, bold totals footer. */
 .doc-table {
   width: 100%;

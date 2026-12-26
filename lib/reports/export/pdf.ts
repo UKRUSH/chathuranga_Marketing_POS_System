@@ -25,18 +25,23 @@ const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—�
 const clean = (s: string) =>
   s.replace(/−/g, "-").replace(/[ ]/g, " ").replace(/[^\u0000-ÿ]/g, (ch) => (WIN_ANSI_EXTRA.includes(ch) ? ch : "?"));
 
-/** The company logo for the letterhead, read once; null if the file is missing (the PDF prints without it). */
-let logoCache: Buffer | null | undefined;
-function logo(): Buffer | null {
-  if (logoCache === undefined) {
+/** The letterhead's header band (logo, names, address, phones), read once; null if the file is missing (the PDF prints without it). */
+let letterheadCache: Buffer | null | undefined;
+function letterhead(): Buffer | null {
+  if (letterheadCache === undefined) {
     try {
-      logoCache = readFileSync(path.join(process.cwd(), "public", BUSINESS.logo));
+      letterheadCache = readFileSync(path.join(process.cwd(), "public", BUSINESS.letterheadHeader));
     } catch {
-      logoCache = null;
+      letterheadCache = null;
     }
   }
-  return logoCache;
+  return letterheadCache;
 }
+
+/** Letterhead navy — the rule under the heading and the band along the foot of each page. */
+const NAVY = "#20286f";
+/** letterhead-header.png is 2067 × 470 px. */
+const LETTERHEAD_RATIO = 2067 / 470;
 
 export function toPdf(result: ReportResult): Promise<Buffer> {
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 36, bufferPages: true, info: { Title: result.title, Author: "Chathuranga Marketing Service" } });
@@ -51,16 +56,19 @@ export function toPdf(result: ReportResult): Promise<Buffer> {
   const width = doc.page.width - doc.page.margins.left - doc.page.margins.right;
   const bottom = () => doc.page.height - doc.page.margins.bottom - 14;
 
-  // ---- heading: logo, then business name, report title and subtitle beside it ----
-  const mark = logo();
-  const textLeft = mark ? left + 54 : left;
-  if (mark) doc.image(mark, left, 34, { width: 46, height: 46 });
-  doc.fillColor(MUTED).font("Helvetica").fontSize(8).text(BUSINESS.name.toUpperCase(), textLeft, 36);
-  doc.fillColor(INK).font("Helvetica-Bold").fontSize(17).text(clean(result.title), textLeft, 48);
-  doc.fillColor(MUTED).font("Helvetica").fontSize(9).text(clean(`${result.subtitle} · printed ${formatDateTime(new Date())}`));
+  // ---- heading: the letterhead band in the top-right corner (its navy corner on the page edge),
+  // report title and subtitle on the left, then a navy rule across the page ----
+  const band = letterhead();
+  const bandH = 100;
+  const bandW = bandH * LETTERHEAD_RATIO;
+  const titleW = band ? doc.page.width - bandW - left - 12 : width;
+  if (band) doc.image(band, doc.page.width - bandW, 0, { width: bandW, height: bandH });
+  doc.fillColor(INK).font("Helvetica-Bold").fontSize(17).text(clean(result.title), left, 44, { width: titleW });
+  doc.fillColor(MUTED).font("Helvetica").fontSize(9).text(clean(`${result.subtitle} · printed ${formatDateTime(new Date())}`), { width: titleW });
+  const ruleY = Math.max(doc.y + 6, band ? bandH + 4 : 0);
+  doc.rect(left, ruleY, width, 1.5).fill(NAVY);
   doc.x = left;
-  doc.y = Math.max(doc.y, mark ? 84 : 0);
-  doc.moveDown(0.8);
+  doc.y = ruleY + 12;
 
   // ---- headline figures ----
   if (result.figures?.length) {
@@ -134,6 +142,8 @@ export function toPdf(result: ReportResult): Promise<Buffer> {
     // Writing inside the bottom margin would make pdfkit start a new page; lift the margin briefly.
     const margin = doc.page.margins.bottom;
     doc.page.margins.bottom = 0;
+    doc.rect(0, doc.page.height - 8, doc.page.width, 8).fill(NAVY);
+    doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(clean(`${BUSINESS.name} · Reg No: ${BUSINESS.regNo} · ${BUSINESS.email}`), left, doc.page.height - margin + 10, { width, lineBreak: false });
     doc.fillColor(MUTED).font("Helvetica").fontSize(7.5).text(clean(`${result.title} · page ${i + 1} of ${range.count}`), left, doc.page.height - margin + 10, { width, align: "right", lineBreak: false });
     doc.page.margins.bottom = margin;
   }
