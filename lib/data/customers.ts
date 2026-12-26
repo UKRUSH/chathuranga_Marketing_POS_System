@@ -65,7 +65,7 @@ const balance = customerBalanceSql(col(c.id));
 const billed = customerBilledSql(col(c.id));
 const paid = customerPaidSql(col(c.id));
 
-export async function listCustomers(f: { q?: string; areaId?: string; routeId?: string; type?: string; status?: string; owing?: boolean; sort?: string; page: number }) {
+export async function listCustomers(f: { q?: string; areaId?: string; routeId?: string; type?: string; status?: string; owing?: boolean; packageStatus?: string; sort?: string; page: number }) {
   const db = await getDb();
   const where: SQL[] = [];
   if (f.q) where.push(customerSearch(f.q));
@@ -77,6 +77,20 @@ export async function listCustomers(f: { q?: string; areaId?: string; routeId?: 
   if (f.status === "inactive") where.push(eq(c.isActive, false));
   else if (f.status !== "all") where.push(eq(c.isActive, true));
   if (f.owing) where.push(sql`${balance} > 0.005`);
+  const base = schema.inventoryPackages;
+  const links = schema.inventoryPackageCustomers;
+  const p = db.select({customerId:base.customerId,pendingAt:base.pendingAt}).from(base)
+    .unionAll(db.select({customerId:links.customerId,pendingAt:links.pendingAt}).from(links)
+      .innerJoin(base,eq(base.id,links.packageId))).as("assignments");
+  const packages = db.select({
+    customerId: p.customerId,
+    drafts: sql<number>`count(*) filter (where ${p.pendingAt} is null)`.mapWith(Number).as("draft_packages"),
+    pending: count(p.pendingAt).as("pending_packages"),
+  }).from(p).groupBy(p.customerId).as("package_counts");
+  if (f.packageStatus === "any") where.push(sql`${packages.customerId} is not null`);
+  if (f.packageStatus === "none") where.push(sql`${packages.customerId} is null`);
+  if (f.packageStatus === "draft") where.push(sql`${packages.drafts} > 0`);
+  if (f.packageStatus === "pending") where.push(sql`${packages.pending} > 0`);
   const condition = and(...where);
 
   const order =
@@ -111,15 +125,18 @@ export async function listCustomers(f: { q?: string; areaId?: string; routeId?: 
         paid,
         orderCount,
         lastOrderAt,
+        draftPackages: packages.drafts,
+        pendingPackages: packages.pending,
       })
       .from(c)
       .leftJoin(a, eq(a.id, c.areaId))
       .leftJoin(rt, eq(rt.id, c.routeId))
+      .leftJoin(packages, eq(packages.customerId,c.id))
       .where(condition)
       .orderBy(...order)
       .limit(CUSTOMER_PAGE_SIZE)
       .offset((f.page - 1) * CUSTOMER_PAGE_SIZE),
-    db.select({ total: count() }).from(c).where(condition),
+    db.select({ total: count() }).from(c).leftJoin(packages,eq(packages.customerId,c.id)).where(condition),
   ]);
   return { rows, total };
 }

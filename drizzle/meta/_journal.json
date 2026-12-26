@@ -103,54 +103,96 @@
     {
       "idx": 14,
       "version": "7",
+      "when": 1798295282322,
+      "tag": "0011_outlets",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1798296331439,
+      "tag": "0012_outlet_employee",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
       "when": 1798297003924,
       "tag": "0014_customer_nic",
       "breakpoints": true
     },
     {
-      "idx": 15,
+      "idx": 17,
       "version": "7",
       "when": 1798297594935,
       "tag": "0015_route_visit_vehicles",
       "breakpoints": true
     },
     {
-      "idx": 16,
+      "idx": 18,
       "version": "7",
       "when": 1798298400160,
       "tag": "0016_route_vehicle",
       "breakpoints": true
     },
     {
-      "idx": 17,
+      "idx": 19,
+      "version": "7",
+      "when": 1798298534841,
+      "tag": "0013_outlet_asset_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798299519353,
+      "tag": "0014_inventory_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
       "version": "7",
       "when": 1798302111172,
       "tag": "0017_backorders",
       "breakpoints": true
     },
     {
-      "idx": 18,
+      "idx": 22,
       "version": "7",
       "when": 1798306119264,
       "tag": "0018_vehicle_crews",
       "breakpoints": true
     },
     {
-      "idx": 19,
+      "idx": 23,
       "version": "7",
       "when": 1798307837259,
       "tag": "0019_trip_expenses",
       "breakpoints": true
     },
     {
-      "idx": 20,
+      "idx": 24,
       "version": "7",
       "when": 1798309079350,
       "tag": "0020_delivery_collected",
       "breakpoints": true
     },
     {
-      "idx": 21,
+      "idx": 25,
+      "version": "7",
+      "when": 1798310850352,
+      "tag": "0015_package_customers",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798311248353,
+      "tag": "0016_customer_pending",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
       "version": "7",
       "when": 1798311594023,
       "tag": "0021_retire_vehicle_stock",
