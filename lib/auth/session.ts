@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, hasOutletTables } from "@/lib/db";
 import type { Role } from "./permissions";
 import {
   SESSION_COOKIE,
@@ -28,6 +28,8 @@ export type SessionUser = {
   role: Role;
   mustChangePassword: boolean;
   employeeId: string;
+  outletOnly: boolean;
+  outletId: string | null;
   employeeCode: string;
   fullName: string;
   designation: string;
@@ -55,6 +57,7 @@ export async function createSession(
 export async function validateSessionToken(token: string): Promise<SessionUser | null> {
   const sessionId = hashToken(token);
   const db = await getDb();
+  const installed = await hasOutletTables(db);
   const [row] = await db
     .select({
       sessionId: schema.sessions.id,
@@ -66,6 +69,9 @@ export async function validateSessionToken(token: string): Promise<SessionUser |
       isActive: schema.users.isActive,
       mustChangePassword: schema.users.mustChangePassword,
       employeeId: schema.employees.id,
+      outletId: installed
+          ? sql<string | null>`(select outlet_id from outlet_assignments where employee_id = ${schema.employees.id})`
+          : sql<null>`null`,
       employeeCode: schema.employees.code,
       employeeStatus: schema.employees.status,
       fullName: schema.employees.fullName,
@@ -74,6 +80,7 @@ export async function validateSessionToken(token: string): Promise<SessionUser |
     .from(schema.sessions)
     .innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
     .innerJoin(schema.employees, eq(schema.employees.id, schema.users.employeeId))
+
     .where(eq(schema.sessions.id, sessionId));
 
   if (!row) return null;
@@ -103,6 +110,8 @@ export async function validateSessionToken(token: string): Promise<SessionUser |
     role: row.role,
     mustChangePassword: row.mustChangePassword,
     employeeId: row.employeeId,
+    outletOnly: row.role === "outlet_employee" || !!row.outletId,
+    outletId: row.outletId,
     employeeCode: row.employeeCode,
     fullName: row.fullName,
     designation: row.designation,

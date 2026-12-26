@@ -1,0 +1,600 @@
+"use client";
+
+
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { flushSync } from "react-dom";
+import { outletReport, outletTotals } from "@/lib/outlet-finance";
+import { formatCell, isNumeric } from "@/lib/reports/format";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { PrintPortal } from "@/components/print-portal";
+import { formatMoney as money, formatDateTime } from "@/lib/format";
+import { allowsFraction } from "@/lib/products";
+import { BUSINESS } from "@/lib/business";
+import type { outletEvents, outletAssets, OutletLine } from "@/lib/db/schema";
+import { Overview } from "./overview";
+import { ArrowDownLeft, ArrowUpRight, Banknote, BadgePercent, ReceiptText, Wallet } from "lucide-react";
+import { Pencil, Trash2, ChevronDown, ClipboardList, LayoutDashboard, ShoppingCart, Send, Boxes, PackageCheck, BriefcaseBusiness, FileBarChart2, RefreshCw, Store } from "lucide-react";
+import { saveOutlet } from "./actions";
+
+type Event = typeof outletEvents.$inferSelect;
+type Location = { id:string; name:string; address:string; income:number; bills:number };
+type Item = Omit<OutletLine,"qty"> & { sku:string; barcode:string|null; balance:number; minimum:number|null; reorder:number; active:boolean };
+type Props = {
+  requests:{request:Event;location:string}[];
+  now:number; admin:boolean; locations:Location[]; current?:Location; stock:Item[]; warehouse:Item[];
+  assets:(typeof outletAssets.$inferSelect)[]; history:Event[]; staff:{id:string;name:string}[];
+};
+const panel = "surface grid content-start gap-4 rounded-xl p-4 sm:p-6";
+const heading = "text-lg font-semibold";
+const row = "flex flex-wrap items-center justify-between gap-3 border-b border-border py-3";
+const labels = { asset_edit:"Asset edited", asset_delete:"Asset deleted", classify:"Asset type changed", request:"Stock requested", dispatch:"Sent", receive:"Received", sale:"Cash sale", supply:"Asset added", use:"Asset used", expense:"Expense" };
+const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Colombo"});
+const lineTotal = (line:OutletLine) => Math.round(Math.round(line.price*100)*line.qty)/100;
+function summarize(event:Event) {
+  return event.lines.map(l=>l.name+" × "+l.qty+" "+l.unit).join(", ");
+}
+
+function FinancePrint({data}: {data: ReturnType<typeof outletReport>}) {
+  const table = data.tables[0];
+  return <article className="bg-white text-[10pt] text-black">
+    <style>{`@media print { @page { size: A4 landscape !important; margin: 12mm !important; } }`}</style>
+    <h1 className="text-xl font-bold">{BUSINESS.name} · {data.title}</h1>
+    <p className="mb-4">{data.subtitle}</p>
+    <dl className="mb-5 grid grid-cols-4 gap-3">
+      {data.figures?.map(f=><div key={f.label} className="rounded-lg border border-gray-400 p-3">
+        <dt>{f.label}</dt><dd className="text-base font-bold tabular-nums">{f.value}</dd>
+      </div>)}
+    </dl>
+    <table className="w-full table-fixed text-left text-[9pt] tabular-nums [overflow-wrap:anywhere]">
+      <thead><tr className="border-y border-black">
+        {table.columns.map(c=><th key={c.key} className={isNumeric(c.format)?"p-2 text-right":"p-2"}>{c.label}</th>)}
+      </tr></thead>
+      <tbody>
+        {!table.rows.length && <tr><td colSpan={table.columns.length} className="py-4">{table.empty}</td></tr>}
+        {[...table.rows, ...(table.totals ? [table.totals] : [])].map((r,i)=>
+          <tr key={i} className={"break-inside-avoid border-b border-gray-300 "+(r===table.totals?"font-bold":"")}>
+            {table.columns.map(c=><td key={c.key} className={isNumeric(c.format)?"p-2 text-right align-top":"p-2 align-top"}>
+              {r[c.key]!=null && formatCell(r[c.key],c.format)}
+            </td>)}
+          </tr>)}
+      </tbody>
+    </table>
+    {data.notes?.map(n=><p key={n} className="mt-4 text-xs">{n}</p>)}
+  </article>;
+}
+
+export function Workspace({now,requests,admin,locations,current,stock,warehouse,assets,history,staff}:Props) {
+  const [printingFinance,setPrintingFinance] = useState(false);
+  function printFinance() {
+    // Mount the financial report in the print portal before Chrome snapshots the page.
+    flushSync(()=>setPrintingFinance(true));
+    try { window.print(); } finally { setPrintingFinance(false); }
+  }
+  const router = useRouter();
+  const [busy,start] = useTransition();
+  const [notice,setNotice] = useState("");
+  const [error,setError] = useState("");
+  const [tab,setTab] = useState("Overview");
+  const [wanted,setWanted] = useState<Record<string,string>>({});
+  const [requestNote,setRequestNote] = useState("");
+  const [requestSearch,setRequestSearch] = useState("");
+  const [assetAction,setAssetAction] = useState<{asset:Props["assets"][number]; mode:"edit"|"delete"} | null>(null);
+  const [cart,setCart] = useState<OutletLine[]>([]);
+  const [discount,setDiscount] = useState("");
+  const [query,setQuery] = useState("");
+  const [billId,setBillId] = useState("");
+  const [billSearch,setBillSearch] = useState("");
+  const [billFrom,setBillFrom] = useState("");
+  const [billTo,setBillTo] = useState("");
+  const bill = history.find(e=>e.id===billId && e.kind==="sale");
+  const [paper,setPaper] = useState("80");
+  const preview = useRef<HTMLDivElement>(null);
+  const [height,setHeight] = useState(0);
+  useEffect(() => {
+    const element = preview.current;
+    if (!element || paper === "letter") return;
+    // Thermal rolls need a concrete page length, including wrapped product names.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.height > 0) setHeight(Math.ceil(entry.contentRect.height * 25.4 / 96) + 2);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [bill?.id, paper]);
+  const [from,setFrom] = useState("");
+  const [to,setTo] = useState("");
+  const [filter,setFilter] = useState("");
+  const [showCreate,setShowCreate] = useState(!current);
+  const received = new Set(history.filter(e=>e.kind==="receive").map(e=>e.dispatchId));
+  const sent = new Map(history.filter(e=>e.kind==="dispatch").map(e=>[e.dispatchId,e]));
+  const ownRequests = history.filter(e=>e.kind==="request");
+  const requestCount = admin ? requests.length : ownRequests.filter(e=>!sent.has(e.id)).length;
+  const requestItems = stock.filter(p=>p.active && Number(wanted[p.id])>0)
+    .map(p=>({id:p.id,price:p.price,qty:Number(wanted[p.id])}));
+  const pending = history.filter(e=>e.kind==="dispatch" && !received.has(e.id));
+  const catalog = admin ? warehouse : stock;
+  const list = catalog.filter(p=>p.balance>0 && [p.name,p.sku,p.barcode].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase())));
+  const subtotal = cart.reduce((sum,l)=>sum+lineTotal(l),0);
+  const maxDiscount = Math.max(0,subtotal-cart.reduce((sum,l)=>{
+    const minimum = catalog.find(p=>p.id===l.id)?.minimum ?? l.price;
+    return sum+lineTotal({...l,price:minimum});
+  },0));
+  const period = tab==="Reports" && !bill ? history.filter(e=>{
+    const day = date.format(e.created);
+    return (!from || day>=from) && (!to || day<=to);
+  }) : [];
+  const events = period.filter(e=>e.kind!=="sale" && (!filter || e.kind===filter));
+  const search = billSearch.trim().toLowerCase().replace(/^#/, "");
+  const bills = tab==="Bill History" && !bill ? history.filter(e=>{
+    if (e.kind!=="sale") return false;
+    const day = date.format(e.created);
+    return (!billFrom || day>=billFrom) && (!billTo || day<=billTo) &&
+      (!search || String(e.number).padStart(5,"0").includes(search) ||
+        e.actor.toLowerCase().includes(search) || e.lines.some(l=>l.name.toLowerCase().includes(search)));
+  }) : [];
+  const totals = outletTotals(period);
+
+
+
+  function open(tab:string, receiptId = "") {
+    if (tab === "Reports") { setFrom(""); setTo(""); setFilter(""); }
+    setAssetAction(null);
+    setTab(tab);
+    setBillId(receiptId);
+    setNotice("");
+    setError("");
+  }
+
+  function submit(input:Record<string,unknown>, form?:HTMLFormElement) {
+    setError(""); setNotice("");
+    start(async()=>{
+      const result = await saveOutlet({outletId:current?.id,...input});
+      if (!result.ok) { setError(result.error); return; }
+      form?.reset();
+      if (result.kind==="asset_edit" || result.kind==="asset_delete") setAssetAction(null);
+      if (result.kind==="create") {
+        setShowCreate(false);
+        router.push("/outlat?id="+result.outletId);
+        return;
+      }
+      if (result.kind==="request") {
+        setWanted({}); setRequestNote(""); setRequestSearch("");
+      }
+      if ((result.kind==="dispatch" && !input.requestId) || result.kind==="sale") {
+        setCart([]); setDiscount(""); setQuery("");
+      }
+      setNotice(labels[result.kind]+" successfully.");
+      if (result.kind==="sale" && result.eventId) {
+        setBillId(result.eventId); setTab("Bill History");
+        setBillSearch(""); setBillFrom(""); setBillTo("");
+      }
+    });
+  }
+
+  const create = admin && <div>
+    <Button variant="outline" onClick={()=>setShowCreate(!showCreate)}>{showCreate?"Close":"New outlet"}</Button>
+    {showCreate && <form className="mt-3 flex flex-wrap gap-3" onSubmit={e=>{
+      e.preventDefault();
+      submit({kind:"create",...Object.fromEntries(new FormData(e.currentTarget))},e.currentTarget);
+    }}>
+      <Input name="name" aria-label="Outlet name" placeholder="Outlet name" required maxLength={100} className="max-w-xs"/>
+      <Input name="address" aria-label="Location" placeholder="Address or town" maxLength={200} className="max-w-xs"/>
+      <Button type="submit" disabled={busy}>Create outlet</Button>
+    </form>}
+  </div>;
+  const message = <div aria-live="polite">
+    {busy ? "Saving…" : error ? <p role="alert" className="text-destructive">{error}</p> : notice}
+  </div>;
+  if (!current) return <section className={panel}><h2 className={heading}>Create your first outlet</h2>{create}{message}</section>;
+
+  const statistics = <dl className="grid grid-cols-2 gap-3 break-inside-avoid md:grid-cols-3 print:grid-cols-3">
+    {[
+      {label:"Gross sales",value:money(totals.income+totals.discounts),icon:Banknote,color:"bg-sky-500/10 text-sky-600"},
+      {label:"Discounts",value:money(totals.discounts),icon:BadgePercent,color:"bg-violet-500/10 text-violet-500"},
+      {label:"Sales income",value:money(totals.income),icon:ArrowDownLeft,color:"bg-emerald-500/10 text-emerald-600"},
+      {label:"Cash bills",value:totals.bills.toLocaleString("en-US"),icon:ReceiptText,color:"bg-indigo-500/10 text-indigo-500"},
+      {label:"Expenses",value:money(totals.expenses),icon:ArrowUpRight,color:"bg-orange-500/10 text-orange-600"},
+      {label:"Net cash flow",value:money(totals.net),icon:Wallet,color:totals.net<0?"bg-destructive/10 text-destructive":"bg-primary/10 text-primary"},
+    ].map(({label,value,icon:Icon,color})=>
+      <div key={label} className="surface min-w-0 rounded-xl p-3 sm:p-5 print:border print:border-gray-300 print:bg-white print:p-3 print:shadow-none">
+        <dt className="flex items-center justify-between gap-1 text-sm font-medium text-subtle print:text-black">
+          {label}<span className={"rounded-lg p-2 "+color}><Icon aria-hidden className="size-4 sm:size-5"/></span>
+        </dt>
+        <dd className="mt-2 text-lg font-bold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl print:text-base">{value}</dd>
+      </div>)}
+  </dl>;
+
+  const report = <div className="grid min-w-0 gap-3">
+    <h2 className={heading}>{current.name} · Activity report</h2>
+    <p>{from || "Beginning"} – {to || "Latest"} · {filter ? labels[filter as Event["kind"]] : "All activity"}</p>
+    <div className="hidden print:block">{statistics}</div>
+    {!events.length && <p>No matching activity.</p>}
+    {events.map(e=><div key={e.id} className={row+" break-inside-avoid"}>
+      <div className="min-w-0 flex-1">
+        <strong>#{e.number} · {labels[e.kind]}</strong>
+        <p>{summarize(e)} {e.note}</p>
+        <small>{formatDateTime(e.created)} · {e.actor}</small>
+      </div>
+      {e.kind==="expense" && <strong>−{money(e.total)}</strong>}
+    </div>)}
+    <h3 className={heading}>Current balances</h3>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 print:grid-cols-3">
+      {stock.map(p=><div key={p.id} className="break-inside-avoid rounded-xl border border-border p-4">
+        <p className="text-sm font-medium">{p.name}</p>
+        <strong className={p.balance===0?"text-destructive":"text-foreground"}>{p.balance} {p.unit}</strong>
+      </div>)}
+      {assets.map(a=><div key={a.id} className="break-inside-avoid rounded-xl border border-border p-4">
+        <p className="text-sm font-medium">{a.fixed?"Fixed asset":"Consumable"} · {a.name}</p><strong>{a.balance} {a.fixed?"owned":"left"}</strong>
+      </div>)}
+    </div>
+  </div>;
+
+  const paperSize = paper === "letter" ? "Letter" : `${paper}mm ${height || 150}mm`;
+  const letter = paper === "letter";
+  const pair = "flex flex-wrap items-baseline justify-between gap-x-[2mm]";
+  const receipt = bill && <article
+    className="mx-auto bg-white text-black leading-[1.3] tabular-nums [overflow-wrap:anywhere]"
+    style={{width:letter?"100%":paper+"mm",padding:letter?"14mm":paper==="58"?"3mm":"4mm",fontSize:paper==="58"?"8.5pt":paper==="80"?"10pt":"11pt"}}>
+    <header className="break-inside-avoid text-center">
+      <Image src={BUSINESS.logo} alt="" width={96} height={96} loading="eager" unoptimized
+        className="mx-auto mb-[1mm] size-[13mm] object-contain grayscale contrast-125" />
+      <h2 className="text-[1.1em] leading-tight font-extrabold">{BUSINESS.name}</h2>
+      <p className="mt-[1mm] text-[0.92em]">{[current.name,current.address].filter(Boolean).join(" · ")}</p>
+      <div className="my-[2mm] border-y border-black py-[1.5mm] text-left">
+        <div className={pair+" font-bold uppercase tracking-wide"}>
+          <span>Cash receipt</span><span>#{String(bill.number).padStart(5,"0")}</span>
+        </div>
+        <div className={pair+" mt-[1mm] text-[0.9em]"}><span>Date</span><span>{formatDateTime(bill.created)}</span></div>
+        <div className={pair+" text-[0.9em]"}><span>Cashier</span><span>{bill.actor}</span></div>
+      </div>
+    </header>
+    <table className="w-full text-left text-[1em]">
+      <thead className="border-b border-dashed border-black text-[0.85em] uppercase tracking-wide">
+        <tr><th className="pb-[1mm]">Item</th>{letter && <><th>Qty</th><th>Unit price</th></>}
+          <th className="pb-[1mm] text-right">Amount</th></tr>
+      </thead>
+      <tbody>{bill.lines.map(l=><tr key={l.id} className="break-inside-avoid">
+        {letter ? <>
+          <td className="py-[2mm] font-semibold">{l.name}</td>
+          <td>{l.qty} {l.unit}</td><td>{money(l.price)}</td>
+          <td className="text-right font-semibold">{money(lineTotal(l))}</td>
+        </> : <td colSpan={2} className="py-[1mm]">
+          <strong>{l.name}</strong>
+          <div className={pair}>
+            <span className="text-[0.92em]">{l.qty}{l.unit==="pcs"?"":" "+l.unit} × {money(l.price)}</span>
+            <span className="ml-auto font-semibold">{money(lineTotal(l))}</span>
+          </div>
+        </td>}
+      </tr>)}</tbody>
+    </table>
+    <footer className="mt-[1mm] break-inside-avoid border-t border-dashed border-black pt-[1.5mm]">
+      <div className={letter?"ml-auto max-w-[80mm]":undefined}>
+        <div className={pair}><span>Subtotal</span><span>{money(bill.total+bill.discount)}</span></div>
+        {bill.discount>0 && <div className={pair}><span>Discount</span><span>− {money(bill.discount)}</span></div>}
+        <div className={pair+" mt-[1.5mm] border-y-2 border-black py-[1.5mm] text-[1.18em] font-extrabold"}>
+          <span>Paid</span><span className="ml-auto">{money(bill.total)}</span>
+        </div>
+      </div>
+      <p className="mt-[2.5mm] text-center font-semibold">Thank you for shopping with us!</p>
+      <p className="mt-[1mm] text-center text-[0.85em]">{BUSINESS.phone}</p>
+    </footer>
+  </article>;
+
+  return <>
+    {(tab==="Reports" || bill) && <PrintPortal>
+      {receipt ? <>
+        <style>{`@media print { @page { size: ${paperSize} !important; margin: 0 } }`}</style>
+        {receipt}
+      </> : printingFinance ? <FinancePrint data={outletReport(current.name,from,to,period)} />
+        : <div className="bg-white p-[10mm] text-sm text-black">{report}</div>}
+    </PrintPortal>}
+    <section className="surface min-w-0 rounded-xl">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="rounded-xl bg-primary/10 p-3 text-primary"><Store className="size-5"/></span>
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold">{current.name}</h2>
+            <p className="truncate text-xs text-subtle">{current.address && current.address+" · "}Updated {formatDateTime(now)}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {admin && locations.length>1 && <Select aria-label="Switch outlet" value={current.id}
+            onChange={e=>router.push("/outlat?id="+e.target.value)}>
+            {locations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+          </Select>}
+          {create}
+          <Button variant="outline" size="icon" aria-label="Refresh outlet" title="Refresh outlet" onClick={()=>router.refresh()}><RefreshCw/></Button>
+          <Button onClick={()=>open(admin?"Send products":"Sell")}>
+            {admin?<><Send/>Send products</>:<><ShoppingCart/>New sale</>}
+            {cart.length>0 && " ("+cart.length+")"}
+          </Button>
+        </div>
+      </div>
+      <nav aria-label="Outlet sections" className="flex gap-1 overflow-x-auto border-t border-border px-3">
+        {[
+          {title:"Overview",icon:LayoutDashboard},
+          {title:admin?"Send products":"Sell",icon:admin?Send:ShoppingCart},
+          {title:"Bill History",icon:ReceiptText},
+          {title:"Stock",icon:Boxes},
+          {title:"Requests",icon:ClipboardList},
+          {title:"Incoming",icon:PackageCheck},
+          {title:"Assets",icon:BriefcaseBusiness},
+          {title:"Reports",icon:FileBarChart2},
+        ].map(({title,icon:Icon})=>
+          <button key={title} aria-current={tab===title?"page":undefined} onClick={()=>open(title)}
+            className={"flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold hover:text-primary "+(tab===title?"border-primary text-primary":"border-transparent text-subtle")}>
+            <Icon className="size-4"/>{title}
+            {title==="Requests" && requestCount>0 && <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{requestCount}</span>}
+            {title==="Incoming" && pending.length>0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{pending.length}</span>}
+          </button>)}
+      </nav>
+      {(busy || notice || error) && <div className="px-5 py-2 text-sm">{message}</div>}
+    </section>
+    {tab==="Overview" && <Overview {...{now,history,stock,staff,admin,locations,open}} pending={pending.length} currentId={current.id}/>}
+    {(tab==="Sell" || tab==="Send products") && <div className="grid gap-5 lg:grid-cols-2">
+      <section className={panel}>
+        <h2 className={heading}>{admin?"Available in main inventory":"Available at "+current.name}</h2>
+        <Input aria-label="Product search" placeholder="Search name, SKU or barcode" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <div className="max-h-[55vh] overflow-auto">
+          {!list.length && <p>No available products.</p>}
+          {list.map(p=><div key={p.id} className={row}>
+            <div><strong>{p.name}</strong><p className="text-sm">{p.sku} · {p.balance} {p.unit} · {money(p.price)}</p></div>
+            <Button size="sm" disabled={cart.some(l=>l.id===p.id) || busy} onClick={()=>setCart([...cart,{id:p.id,name:p.name,unit:p.unit,price:p.price,qty:Math.min(1,p.balance)}])}>Add</Button>
+          </div>)}
+        </div>
+      </section>
+      <form className={panel} onSubmit={e=>{
+        e.preventDefault();
+        submit({kind:admin?"dispatch":"sale",items:cart,discount:Number(discount)});
+      }}>
+        <h2 className={heading}>{admin?"Dispatch to "+current.name:"New cash bill"}</h2>
+        {!cart.length && <p className="text-subtle">Add products to begin.</p>}
+        {cart.map(l=><div key={l.id} className={row}>
+          <div className="flex-1">{l.name}<p>{money(lineTotal(l))}</p></div>
+          <Input type="number" aria-label={l.name+" quantity"} className="w-24" required min={allowsFraction(l.unit)?0.001:1}
+            max={catalog.find(p=>p.id===l.id)?.balance} step={allowsFraction(l.unit)?0.001:1} value={l.qty || ""}
+            onChange={e=>setCart(cart.map(c=>c.id===l.id?{...c,qty:Number(e.target.value)}:c))}/>
+          <Button variant="ghost" onClick={()=>setCart(cart.filter(c=>c.id!==l.id))}>Remove</Button>
+        </div>)}
+        {!admin && <><p>Subtotal {money(subtotal)}</p>
+          <label>Bill discount (Rs) · Maximum {money(maxDiscount)}<Input type="number" min="0" max={maxDiscount.toFixed(2)} step="0.01" placeholder="0.00" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
+          <strong className="text-xl">Total {money(subtotal-Number(discount))}</strong></>}
+        <Button disabled={busy || !cart.length} type="submit">{admin?"Send and deduct from main stock":"Confirm cash payment & create bill"}</Button>
+      </form>
+    </div>}
+
+    {tab==="Requests" && <div className="grid min-w-0 gap-5">
+      {!admin && <form className={panel} onSubmit={e=>{
+        e.preventDefault();
+        submit({kind:"request",items:requestItems,note:requestNote});
+      }}>
+        <h2 className={heading}>Request stock · {current.name}</h2>
+        <p className="text-sm text-subtle">Enter the quantity you need. Products at or below their reorder level appear first.</p>
+        <Input type="search" aria-label="Search outlet stock" placeholder="Search products or SKU" value={requestSearch} onChange={e=>setRequestSearch(e.target.value)}/>
+        <div className="max-h-96 overflow-auto">
+          {!stock.some(p=>p.active) && <p>No active products in this outlet yet.</p>}
+          {stock.filter(p=>p.active).sort((a,b)=>Number(b.balance<=b.reorder)-Number(a.balance<=a.reorder)).map(p=>
+            <div key={p.id} hidden={!((p.name+" "+p.sku).toLowerCase().includes(requestSearch.trim().toLowerCase()))}>
+              <div className={row}>
+                <div className="min-w-0 flex-1"><strong>{p.name}</strong>
+                  <p className="text-sm text-subtle">{p.sku} · {p.balance} {p.unit} left</p>
+                  {p.balance<=p.reorder && <span className="text-xs font-semibold text-destructive">{p.balance===0?"Out of stock":"Low stock"}</span>}
+                </div>
+                <Input className="w-28" type="number" placeholder="Qty" aria-label={"Request "+p.name}
+                  min={allowsFraction(p.unit)?0.001:1} step={allowsFraction(p.unit)?0.001:1} max={1000000}
+                  value={wanted[p.id]??""} onChange={e=>setWanted({...wanted,[p.id]:e.target.value})}/>
+              </div>
+            </div>)}
+        </div>
+        {requestItems.length>0 && <p className="text-sm font-medium">{stock.filter(p=>p.active && Number(wanted[p.id])>0).map(p=>p.name+" × "+wanted[p.id]+" "+p.unit).join(", ")}</p>}
+        <label className="grid gap-1 text-sm font-semibold">Note to admin (optional)
+          <textarea className="min-h-20 rounded-lg border border-border bg-surface p-3 font-normal" maxLength={500}
+            placeholder="Delivery instructions or reason for restocking" value={requestNote} onChange={e=>setRequestNote(e.target.value)}/>
+        </label>
+        <Button type="submit" disabled={busy || !requestItems.length}>Send request ({requestItems.length})</Button>
+      </form>}
+      <section className={panel}>
+        <h2 className={heading}>{admin?"Pending requests · All outlets":"Request history"}</h2>
+        {(admin?requests:ownRequests).length===0 && <p className="text-subtle">No requests to show.</p>}
+        {(admin?requests:ownRequests.map(request=>({request,location:current.name}))).map(({request,location})=>{
+          const dispatch = sent.get(request.id);
+          const available = (id:string)=>warehouse.find(p=>p.id===id)?.balance??0;
+          const shortage = admin && request.lines.some(l=>l.qty>available(l.id));
+          return <article key={request.id} className="grid gap-3 rounded-xl border border-border p-4">
+            <div><strong>{location} · Request #{request.number}</strong>
+              <p className="text-sm text-subtle">{request.actor} · {formatDateTime(request.created)}</p>
+            </div>
+            {request.note && <p className="surface-muted whitespace-pre-wrap rounded-lg p-3 text-sm [overflow-wrap:anywhere]">{request.note}</p>}
+            {request.lines.map(l=><div key={l.id} className="flex flex-wrap justify-between gap-2 text-sm">
+              <span>{l.name} · <b>{l.qty} {l.unit}</b></span>
+              {admin && <span className={available(l.id)<l.qty?"text-destructive":"text-subtle"}>Main stock · {available(l.id)} {l.unit}</span>}
+            </div>)}
+            {admin ? <Button disabled={busy || shortage} onClick={()=>submit({kind:"dispatch",outletId:request.outletId,requestId:request.id,items:request.lines})}>
+              {shortage?"Not enough main stock":"Send to "+location+" & deduct stock"}
+            </Button> : <p className="text-sm font-semibold text-primary">{!dispatch?"Pending":received.has(dispatch.id)?"Received":"Sent · Confirm in Incoming"}</p>}
+          </article>;
+        })}
+      </section>
+    </div>}
+    {tab==="Stock" && <section className={panel}><h2 className={heading}>Outlet inventory</h2>
+      {!admin && <Button className="justify-self-start" onClick={()=>open("Requests")}>Request stock</Button>}
+      {!stock.length && <p>Stock appears here after the outlet confirms receipt.</p>}
+      {stock.map(p=><div key={p.id} className={row}><strong>{p.name} · {p.sku}</strong><span>{money(p.price)}</span><b>{p.balance} {p.unit}</b></div>)}
+    </section>}
+    {tab==="Incoming" && <section className={panel}><h2 className={heading}>Awaiting receipt</h2>
+      {!pending.length && <p>No outstanding deliveries.</p>}
+      {pending.map(e=><details key={e.id} className="group min-w-0 overflow-hidden rounded-xl border border-border open:border-primary/50">
+        <summary className="flex cursor-pointer list-none items-center gap-3 p-3 hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset sm:p-4 [&::-webkit-details-marker]:hidden">
+          <span className="hidden rounded-xl bg-primary/10 p-3 text-primary sm:block"><Boxes className="size-5"/></span>
+          <span className="min-w-0 flex-1">
+            <strong className="block">Dispatch #{e.number}</strong>
+            <span className="text-sm text-subtle [overflow-wrap:anywhere]">{formatDateTime(e.created)} · {e.actor}</span>
+          </span>
+          <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            {e.lines.length} {e.lines.length===1?"product":"products"}
+          </span>
+          <ChevronDown className="size-5 shrink-0 text-subtle transition-transform group-open:rotate-180"/>
+        </summary>
+        <table className="w-full border-t border-border text-left text-sm">
+          <thead className="bg-canvas text-xs text-subtle">
+            <tr>
+              <th className="w-10 py-3 pl-4">#</th>
+              <th className="px-2 py-3">Product</th>
+              <th className="px-2 py-3 text-right">Qty</th>
+              <th className="w-20 py-3 pr-4 pl-2">Unit</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {e.lines.map((line,i)=><tr key={line.id} className="hover:bg-accent">
+              <td className="py-3 pl-4 text-subtle">{i+1}</td>
+              <th scope="row" className="px-2 py-3 font-medium [overflow-wrap:anywhere]">{line.name}</th>
+              <td className="px-2 py-3 text-right font-bold tabular-nums">{line.qty}</td>
+              <td className="py-3 pr-4 pl-2 text-subtle">{line.unit}</td>
+            </tr>)}
+          </tbody>
+        </table>
+        {!admin && <div className="flex justify-end border-t border-border bg-canvas p-3">
+          <Button className="w-full sm:w-auto" disabled={busy} onClick={()=>submit({kind:"receive",dispatchId:e.id})}>
+            <PackageCheck/> Confirm all received
+          </Button>
+        </div>}
+      </details>)}
+    </section>}
+    {tab==="Assets" && <section className={panel}>
+      <h2 className={heading}>Outlet assets</h2>
+      {admin && <form className="flex flex-wrap gap-3" onSubmit={e=>{
+        e.preventDefault(); const form = new FormData(e.currentTarget);
+        submit({kind:"supply",fixed:form.get("type")==="fixed",name:form.get("name"),qty:Number(form.get("qty"))},e.currentTarget);
+      }}>
+        <Select name="type" aria-label="Asset type" required defaultValue="">
+          <option value="" disabled>Asset type</option>
+          <option value="consumable">Consumable</option>
+          <option value="fixed">Fixed Asset</option>
+        </Select>
+        <Input className="max-w-xs" required name="name" list="asset-names" placeholder="Asset name, e.g. Pen" maxLength={100} aria-label="Asset name"/>
+        <datalist id="asset-names">{assets.map(a=><option key={a.id} value={a.name}/>)}</datalist>
+        <Input className="w-28" required name="qty" type="number" min="1" placeholder="Quantity" aria-label="Quantity"/>
+        <Button type="submit" disabled={busy}>Add assets</Button>
+      </form>}
+      {!assets.length && <p>No assets issued yet.</p>}
+      {[false,true].map(fixed=><section key={String(fixed)} className="rounded-xl border border-border p-4">
+        <h3 className="font-bold">{fixed?"Fixed Assets":"Consumables"}</h3>
+        <p className="text-sm text-subtle">{fixed?"Equipment such as printers. Recording use keeps the quantity unchanged.":"Supplies such as pens. Recording use reduces the available quantity."}</p>
+        {assets.filter(a=>a.fixed===fixed).map(a=><div key={a.id} className={row}>
+          <strong>{a.name} · {a.balance} {fixed?"owned":"available"}</strong>
+          {admin && <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={()=>setAssetAction({asset:a,mode:"edit"})}><Pencil/> Edit</Button>
+            <Button variant="destructive-outline" size="sm" disabled={busy} onClick={()=>setAssetAction({asset:a,mode:"delete"})}><Trash2/> Delete</Button>
+          </div>}
+          {admin && assetAction?.asset.id===a.id && <form key={assetAction.mode} className="surface-muted flex w-full flex-wrap items-end gap-3 rounded-lg p-4" onSubmit={e=>{
+            e.preventDefault();
+            const form = new FormData(e.currentTarget);
+            const expected = assetAction.asset;
+            if (assetAction.mode==="delete") {
+              submit({kind:"asset_delete",assetId:a.id,expected});
+            } else {
+              submit({kind:"asset_edit",assetId:a.id,expected,changes:{
+                name:form.get("name"),balance:Number(form.get("balance")),fixed:form.get("type")==="fixed",
+              }});
+            }
+          }}>
+            {assetAction.mode==="edit" ? <>
+              <label className="grow text-sm">Asset name<Input required name="name" defaultValue={a.name} maxLength={100}/></label>
+              <label className="text-sm">Quantity<Input className="w-28" type="number" required name="balance" min="0" max="2147483647" defaultValue={a.balance}/></label>
+              <label className="text-sm">Asset type<Select name="type" defaultValue={fixed?"fixed":"consumable"}>
+                <option value="consumable">Consumable</option>
+                <option value="fixed">Fixed Asset</option>
+              </Select></label>
+              <Button type="submit" disabled={busy}>Save changes</Button>
+            </> : <>
+              <p className="w-full text-sm">Delete <strong>{a.name}</strong> and all {a.balance} units from {current.name}? Past activity will stay in Reports.</p>
+              <Button type="submit" variant="destructive" disabled={busy}>Confirm delete</Button>
+            </>}
+            <Button variant="outline" disabled={busy} onClick={()=>setAssetAction(null)}>Cancel</Button>
+          </form>}
+        {!admin && a.balance>0 && <form className="flex flex-wrap gap-2" onSubmit={e=>{
+          e.preventDefault(); const form = new FormData(e.currentTarget);
+          submit({kind:"use",assetId:a.id,qty:Number(form.get("qty")),note:form.get("note")},e.currentTarget);
+        }}>
+          <Input className="w-24" name="qty" aria-label="Quantity used" type="number" min="1" max={a.balance} defaultValue={1} required/>
+          <Input className="max-w-xs" name="note" placeholder="Used for" aria-label="Reason" required maxLength={100}/>
+          <Button disabled={busy} type="submit">{fixed?"Log use":"Record use"}</Button>
+        </form>}
+      </div>)}
+      </section>)}
+    </section>}
+    {tab==="Bill History" && <section className={panel}>
+      {bill ? <>
+        <label className="mx-auto grid gap-1 text-sm font-semibold">Paper size
+          <Select value={paper} onChange={e=>setPaper(e.target.value)}>
+            <option value="80">Thermal · 80 mm</option>
+            <option value="58">Thermal · 58 mm</option>
+            <option value="letter">Letter · 8.5 × 11 in</option>
+          </Select>
+        </label>
+        <div className="min-w-0 overflow-x-auto rounded-xl bg-black/5 p-4 dark:bg-black/25">
+          <div ref={preview} className="mx-auto max-w-[8.5in] [&>article]:shadow-md">{receipt}</div>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+        <Button onClick={()=>window.print()}>Print bill</Button>
+        <Button variant="outline" onClick={()=>setBillId("")}>Back to bill history</Button>
+      </div></> : <>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className={heading}>{current.name} · Bill History</h2>
+          <span className="text-sm text-subtle">{bills.length} {bills.length===1?"bill":"bills"} · {money(outletTotals(bills).income)}</span>
+        </div>
+        <div className="flex flex-wrap items-end gap-3 text-sm">
+          <label className="grow">Search bills<Input type="search" placeholder="Bill number, cashier or product" value={billSearch} onChange={e=>setBillSearch(e.target.value)}/></label>
+          <label>From<Input type="date" max={billTo} value={billFrom} onChange={e=>setBillFrom(e.target.value)}/></label>
+          <label>To<Input type="date" min={billFrom} value={billTo} onChange={e=>setBillTo(e.target.value)}/></label>
+          <Button variant="outline" onClick={()=>{setBillSearch("");setBillFrom("");setBillTo("");}}>Clear</Button>
+        </div>
+        {!bills.length && <p className="py-6 text-center text-subtle">No matching bills.</p>}
+        <div>{bills.map(e=><div key={e.id} className={row}>
+          <div className="min-w-0 flex-1">
+            <strong>#{String(e.number).padStart(5,"0")}</strong>
+            <p className="text-sm">{formatDateTime(e.created)} · {e.actor}</p>
+            <p className="truncate text-sm text-subtle">{summarize(e)}</p>
+          </div>
+          <strong className="tabular-nums">{money(e.total)}</strong>
+          <Button size="sm" variant="outline" onClick={()=>setBillId(e.id)}>View bill</Button>
+        </div>)}</div>
+      </>}
+    </section>}
+    {tab==="Reports" && <section className="grid min-w-0 grid-cols-1 gap-4">
+        <div className="surface flex flex-wrap items-end gap-3 rounded-xl p-4">
+          <label>From<Input type="date" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label>
+          <label>To<Input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
+          <Select aria-label="Activity" value={filter} onChange={e=>setFilter(e.target.value)}>
+            <option value="">All activity</option>
+            {Object.entries(labels).filter(([key])=>key!=="sale").map(([key,value])=><option key={key} value={key}>{value}</option>)}
+          </Select>
+          <Button variant="outline" onClick={()=>window.print()}>Print activity</Button>
+        </div>
+        <section className="grid min-w-0 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className={heading}>{current.name} · {from || to ? "Selected period" : "All time"}</h2>
+            {from && to && from>to ? <p role="alert">Check the date range.</p> :
+              <Button onClick={printFinance}>Income &amp; expenses · Print / Save PDF</Button>}
+          </div>
+          {statistics}
+          {filter && <p className="text-xs text-subtle">The activity filter applies to the list below. Cards show all sales and expenses for these dates.</p>}
+          <details className="surface rounded-xl p-4">
+            <summary className="cursor-pointer font-semibold text-primary">Record an expense today</summary>
+            <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={e=>{
+              e.preventDefault();
+              const form = new FormData(e.currentTarget);
+              submit({kind:"expense",note:form.get("note"),amount:Number(form.get("amount"))},e.currentTarget);
+            }}>
+              <label className="grow">Description<Input name="note" required maxLength={100} placeholder="e.g. Delivery charge" /></label>
+              <label>Amount (Rs)<Input name="amount" type="number" required step="0.01" min="0.01" /></label>
+              <Button type="submit" disabled={busy}>Save expense</Button>
+            </form>
+          </details>
+        </section>
+        <div className={panel}>{report}</div>
+    </section>}
+  </>;
+}

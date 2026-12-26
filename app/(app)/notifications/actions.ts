@@ -8,7 +8,7 @@ import { markAllRead, markRead, signalRead, unreadCount } from "@/lib/notificati
 /** Returns the new unread count, or null when signed out. */
 export async function markNotificationsRead(ids: string[]): Promise<number | null> {
   const user = await getCurrentUser();
-  if (!user || user.mustChangePassword) return null;
+  if (user?.outletOnly || !user || user.mustChangePassword) return null;
   await markRead(user, Array.isArray(ids) ? ids.map(String) : []);
   afterRead(user.id);
   return unreadCount(user);
@@ -16,7 +16,7 @@ export async function markNotificationsRead(ids: string[]): Promise<number | nul
 
 export async function markAllNotificationsRead(): Promise<number | null> {
   const user = await getCurrentUser();
-  if (!user || user.mustChangePassword) return null;
+  if (user?.outletOnly || !user || user.mustChangePassword) return null;
   await markAllRead(user);
   afterRead(user.id);
   return 0;

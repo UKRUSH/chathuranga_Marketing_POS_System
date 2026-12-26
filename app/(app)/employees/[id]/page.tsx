@@ -1,3 +1,8 @@
+import { eq } from "drizzle-orm";
+import { getDb, schema, hasOutletTables } from "@/lib/db";
+import { assignOutlet } from "@/app/outlat/actions";
+import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/input";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -184,6 +189,7 @@ async function EmployeeDetail({ params, searchParams }: Props) {
         </div>
 
         <div className="grid content-start gap-6 lg:col-span-2">
+          {user.role === "admin" && account && <OutletAssignment employeeId={employee.id} admin={account.role === "admin"} />}
           {canManageUsers ? (
             <AccessPanel
               employeeId={employee.id}
@@ -245,4 +251,25 @@ async function EmployeeActivity({ employeeId, userId, canSeeAll }: { employeeId:
       </CardContent>
     </Card>
   );
+}
+
+async function OutletAssignment({employeeId,admin}:{employeeId:string;admin:boolean}) {
+  const db = await getDb();
+  if (!(await hasOutletTables(db))) return null;
+  const [assigned] = await db.select().from(schema.outletAssignments).where(eq(schema.outletAssignments.employeeId,employeeId));
+  if (admin && !assigned) return null;
+  const outlets = await db.select().from(schema.outlets).orderBy(schema.outlets.name);
+  return <Card>
+    <CardHeader><CardTitle>Outlat access</CardTitle></CardHeader>
+    <CardContent>
+      <form action={assignOutlet.bind(null,employeeId)} className="grid gap-3">
+        <Select name="outlet" aria-label="Assigned outlet" defaultValue={assigned?.outletId ?? ""}>
+          <option value="">No outlet assigned</option>
+          {!admin && outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+        </Select>
+        <p className="text-sm text-subtle">Assigning an outlet limits this login to that location. Saving signs the employee out. Without an assignment, Outlet Employees wait for access. Other roles regain their usual permissions.</p>
+        <Button type="submit">Save outlet access</Button>
+      </form>
+    </CardContent>
+  </Card>;
 }

@@ -39,10 +39,11 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
  * Use in pages/layouts: redirects to /login when signed out and to /change-password while a
  * password change is pending.
  */
-export async function requireUser(options?: { allowPendingPasswordChange?: boolean }): Promise<CurrentUser> {
+export async function requireUser(options?: { allowPendingPasswordChange?: boolean; outlet?: boolean }): Promise<CurrentUser> {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.mustChangePassword && !options?.allowPendingPasswordChange) redirect("/change-password");
+  if (user.outletOnly && !options?.outlet && !options?.allowPendingPasswordChange) redirect("/outlat");
   return user;
 }
 
@@ -61,6 +62,7 @@ export async function authorizeAction(permission?: Permission): Promise<ActionAu
   const user = await getCurrentUser();
   if (!user) return { ok: false, error: "Your session has ended. Please sign in again." };
   if (user.mustChangePassword) return { ok: false, error: "Please change your password first." };
+  if (user.outletOnly) return { ok: false, error: "This login is restricted to Outlat." };
   if (permission && !can(user.role, permission)) {
     return { ok: false, error: "You don't have permission to do this." };
   }

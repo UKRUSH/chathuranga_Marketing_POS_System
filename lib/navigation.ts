@@ -11,6 +11,7 @@ import {
   Receipt,
   ScrollText,
   ShieldCheck,
+  Store,
   ShoppingCart,
   Truck,
   UserRound,
@@ -50,6 +51,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: "Products", href: "/products", icon: Package, permissions: ["products.view"], part: 2 },
       { label: "Categories", href: "/categories", icon: FolderTree, permissions: ["products.view"], part: 2 },
+      { label: "Outlat", href: "/outlat", icon: Store, permissions: [], part: 10 },
       { label: "Inventory", href: "/inventory", icon: Warehouse, permissions: ["inventory.view"], part: 3 },
       { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
       { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
@@ -89,10 +91,10 @@ export const NAV_SECTIONS: NavSection[] = [
  * Sections filtered to the given permissions (empty sections dropped). Pass the user's effective
  * permissions from the server — they can differ from the built-in defaults.
  */
-export function navFor(permissions: readonly Permission[]): NavSection[] {
+export function navFor(permissions: readonly Permission[], admin = false): NavSection[] {
   const has = new Set(permissions);
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.permissions.some((p) => has.has(p))),
+    items: section.items.filter((item) => item.href === "/outlat" ? admin : item.permissions.some((p) => has.has(p))),
   })).filter((section) => section.items.length > 0);
 }

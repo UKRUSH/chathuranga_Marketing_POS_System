@@ -21,7 +21,7 @@ const OVERLAP_MS = 10 * 1000;
 
 export async function GET(request: NextRequest) {
   const user = await getCurrentUser();
-  if (!user || user.mustChangePassword) return new Response("Unauthorized", { status: 401 });
+  if (user?.outletOnly || !user || user.mustChangePassword) return new Response("Unauthorized", { status: 401 });
 
   const sinceParam = Date.parse(request.nextUrl.searchParams.get("since") ?? "");
   // Never replay more than a day, whatever the client sends.

@@ -8,7 +8,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Serves stored files (product photos) to signed-in users. File ids never change content. */
 export async function GET(_request: NextRequest, ctx: RouteContext<"/api/files/[id]">) {
   const user = await getCurrentUser();
-  if (!user) return new Response("Unauthorized", { status: 401 });
+  if (user?.outletOnly || !user) return new Response("Unauthorized", { status: 401 });
 
   const { id } = await ctx.params;
   if (!UUID_RE.test(id)) return new Response("Not found", { status: 404 });

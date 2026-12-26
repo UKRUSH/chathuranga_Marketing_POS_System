@@ -31,6 +31,7 @@ export const userRole = pgEnum("user_role", [
   "inventory",
   "team_leader",
   "sales_rep",
+  "outlet_employee",
 ]);
 
 export const employeeStatus = pgEnum("employee_status", ["active", "inactive"]);
@@ -1504,3 +1505,46 @@ export type PaymentSource = (typeof paymentSource.enumValues)[number];
 export type InstallmentPlan = typeof installmentPlans.$inferSelect;
 export type InstallmentFrequency = (typeof installmentFrequency.enumValues)[number];
 export type Notification = typeof notifications.$inferSelect;
+
+/** Each outlet owns a stock ledger, initially empty. */
+export const outlets = pgTable("outlets", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  name: text("name").notNull().unique(),
+  address: text("address").notNull(),
+});
+
+export const outletAssignments = pgTable("outlet_assignments", {
+  employeeId: uuid("employee_id").primaryKey().references(() => employees.id),
+  outletId: uuid("outlet_id").notNull().references(() => outlets.id),
+});
+
+export const outletStock = pgTable("outlet_stock", {
+  outletId: uuid("outlet_id").notNull().references(() => outlets.id),
+  productId: uuid("product_id").notNull().references(() => products.id),
+  balance: qty("balance").notNull().default(0),
+}, t => [primaryKey({columns:[t.outletId,t.productId]}), check("outlet_nonnegative", sql`${t.balance} >= 0`)]);
+
+export const outletAssets = pgTable("outlet_assets", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  outletId: uuid("outlet_id").notNull().references(() => outlets.id),
+  name: text("name").notNull(),
+  balance: integer("balance").notNull(),
+  fixed: boolean("fixed").notNull().default(false),
+}, t => [uniqueIndex("outlet_asset_name").on(t.outletId,t.name), check("asset_nonnegative",sql`${t.balance} >= 0`)]);
+
+export type OutletLine = { id: string; name: string; qty: number; price: number; unit: string };
+export const outletEvents = pgTable("outlet_events", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  number: bigserial("number",{mode:"number"}).unique().notNull(),
+  outletId: uuid("outlet_id").notNull().references(() => outlets.id),
+  kind: text("kind", {enum:["dispatch","receive","sale","supply","use","expense","request","classify","asset_edit","asset_delete"]}).notNull(),
+  actorId: uuid("actor_id").notNull().references(() => users.id),
+  actor: text("actor").notNull(),
+  created: timestamp("created",{withTimezone:true}).defaultNow().notNull(),
+  // Unique predecessor: request → dispatch → receipt. Manual dispatches have no predecessor.
+  dispatchId: uuid("dispatch_id").unique().references(():AnyPgColumn=>outletEvents.id),
+  lines: jsonb("lines").$type<OutletLine[]>().notNull(),
+  discount: money("discount").notNull().default(0),
+  total: money("total").notNull().default(0),
+  note: text("note").notNull().default(""),
+}, t=>[index("outlet_history").on(t.outletId,t.created)]);

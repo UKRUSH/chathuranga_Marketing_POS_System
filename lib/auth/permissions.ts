@@ -12,7 +12,7 @@
  * Shared by server and client code — keep it free of server-only imports.
  */
 
-export const ROLES = ["admin", "office", "inventory", "team_leader", "sales_rep"] as const;
+export const ROLES = ["admin", "office", "inventory", "team_leader", "sales_rep", "outlet_employee"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
@@ -31,6 +31,10 @@ export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
   team_leader: {
     label: "Team Leader",
     description: "Runs a delivery team: requests vehicle stock, delivers orders, sells via POS, approves discounts.",
+  },
+  outlet_employee: {
+    label: "Outlet Employee",
+    description: "Access only the assigned outlet dashboard. Assign a location under Outlat access.",
   },
   sales_rep: {
     label: "Sales Rep",
@@ -182,6 +186,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "payments.collect",
     "reports.view",
   ],
+  outlet_employee: [],
   sales_rep: [
     "dashboard.view",
     "products.view",
@@ -195,7 +200,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 };
 
 /** Roles whose permissions an administrator may change (Admin always has everything). */
-export const EDITABLE_ROLES = ROLES.filter((r) => r !== "admin") as Exclude<Role, "admin">[];
+export const EDITABLE_ROLES = ROLES.filter((r) => r !== "admin" && r !== "outlet_employee");
 
 /** Every role keeps these: everyone lands on the dashboard after signing in. */
 export const REQUIRED_PERMISSIONS: readonly Permission[] = ["dashboard.view"];
@@ -221,6 +226,7 @@ export function normalizePermissions(list: readonly unknown[]): Permission[] {
 function buildSets(overrides: RolePermissionOverrides) {
   return Object.fromEntries(
     ROLES.map((role) => {
+      if (role === "outlet_employee") return [role, new Set<Permission>()];
       const list = role === "admin" ? ALL_PERMISSIONS : (overrides[role] ?? DEFAULT_ROLE_PERMISSIONS[role]);
       return [role, new Set<Permission>(role === "admin" ? list : normalizePermissions(list))];
     }),

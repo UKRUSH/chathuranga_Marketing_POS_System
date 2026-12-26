@@ -125,4 +125,14 @@ export async function nextEmployeeCode(db: Database | Transaction): Promise<stri
   return `EMP-${result.rows[0].n.padStart(4, "0")}`;
 }
 
+// During a rolling deployment, older databases still need to accept existing logins.
+let outletsInstalled = false;
+export async function hasOutletTables(db: Database) {
+  if (!outletsInstalled) {
+    const result = await db.execute<{ ready: boolean }>(sql`select to_regclass('public.outlet_assignments') is not null as ready`);
+    outletsInstalled = result.rows[0].ready;
+  }
+  return outletsInstalled;
+}
+
 export { schema };

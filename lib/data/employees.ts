@@ -136,7 +136,7 @@ export async function roleCounts(): Promise<Record<Role, number>> {
     .from(schema.users)
     .where(eq(schema.users.isActive, true))
     .groupBy(schema.users.role);
-  const result = { admin: 0, office: 0, inventory: 0, team_leader: 0, sales_rep: 0 } as Record<Role, number>;
+  const result = { admin: 0, office: 0, inventory: 0, team_leader: 0, sales_rep: 0, outlet_employee: 0 } as Record<Role, number>;
   for (const r of rows) result[r.role] = r.n;
   return result;
 }

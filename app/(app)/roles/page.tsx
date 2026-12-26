@@ -29,12 +29,12 @@ export default function RolesPage({ searchParams }: PageProps<"/roles">) {
       <PageHeader
         eyebrow="Administration"
         title="Roles & access"
-        description="The five roles and exactly what each can do. Assign a role from an employee's page; an administrator can change what the other roles may do here."
+        description="Assign roles on the employee page. Outlet Employees can only access their assigned outlet."
       />
       <Suspense
         fallback={
           <div className="grid gap-6">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {ROLES.map((r) => (
                 <Skeleton key={r} className="h-44 rounded-xl" />
               ))}
@@ -92,7 +92,7 @@ async function RolesContent({ searchParams }: Pick<PageProps<"/roles">, "searchP
     <div className="grid gap-6">
       <StockTiles tiles={tiles} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {ROLES.map((role, i) => {
           const n = permissionsFor(role).length;
           const custom = role !== "admin" && isCustomized(role);
@@ -135,7 +135,7 @@ async function RolesContent({ searchParams }: Pick<PageProps<"/roles">, "searchP
                 <Link href={`/employees?access=${role}`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "flex-1")}>
                   <Users /> People
                 </Link>
-                {isAdmin && role !== "admin" && (
+                {isAdmin && role !== "admin" && role !== "outlet_employee" && (
                   <Link href={`/roles?edit=${role}#editor`} className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "flex-1")}>
                     <PencilLine /> Edit
                   </Link>
@@ -150,7 +150,7 @@ async function RolesContent({ searchParams }: Pick<PageProps<"/roles">, "searchP
         <section id="editor" aria-label="Edit role permissions" className="surface grid scroll-mt-20 gap-4 rounded-xl p-4 sm:p-5">
           <div className="grid gap-1">
             <h2 className="text-base font-bold">Edit what a role can do</h2>
-            <p className="text-sm text-subtle">Turn permissions on or off for a role. Admin always keeps every permission, and every role keeps the dashboard. Each change is recorded in the audit log.</p>
+            <p className="text-sm text-subtle">Turn permissions on or off for a role. Admin and Outlet Employee have fixed access. Each change is recorded in the audit log.</p>
           </div>
           <nav aria-label="Role to edit" className="flex flex-wrap gap-1.5">
             {EDITABLE_ROLES.map((r) => (
