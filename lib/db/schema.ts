@@ -1561,3 +1561,10 @@ export const inventoryPackages = pgTable("inventory_packages", {
   pendingBy: uuid("pending_by").references(()=>users.id),
   pendingAt: timestamp("pending_at",{withTimezone:true}),
 }, t=>[check("inventory_package_pending_pair",sql`(${t.pendingAt} is null) = (${t.pendingBy} is null)`)]);
+
+export const inventoryPackageCustomers = pgTable("inventory_package_customers", {
+  packageId: uuid("package_id").notNull().references(()=>inventoryPackages.id,{onDelete:"cascade"}),
+  customerId: uuid("customer_id").notNull().references(()=>customers.id),
+  pendingAt: timestamp("pending_at",{withTimezone:true}),
+  pendingBy: uuid("pending_by").references(()=>users.id),
+}, t=>[check("package_customer_pending_pair",sql`(${t.pendingAt} is null) = (${t.pendingBy} is null)`),primaryKey({columns:[t.packageId,t.customerId]}),index("package_extra_customer").on(t.customerId)]);

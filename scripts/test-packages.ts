@@ -1,4 +1,5 @@
 // Run with tsx --conditions=react-server scripts/test-packages.ts
+import { listCustomers } from "../lib/data/customers";
 import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -6,7 +7,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import type { Database } from "../lib/db";
 import * as s from "../lib/db/schema";
-import { markPackagePending, packageVersion, revisePackage } from "../lib/inventory-packages";
+import { createPackageDraft, addPackageCustomer, markPackagePending, packageVersion, revisePackage } from "../lib/inventory-packages";
 
 async function main() {
   const client = new PGlite();
@@ -14,6 +15,8 @@ async function main() {
     const local = drizzle(client,{schema:s});
     await migrate(local,{migrationsFolder:"drizzle"});
     const db = local as unknown as Database;
+    Object.assign(globalThis,{__cmsDb:Promise.resolve(db)});
+    const customerRow = async()=> (await listCustomers({page:1})).rows[0];
     const [employee] = await db.insert(s.employees).values({fullName:"Test",code:"1",phone:"123",designation:"Staff"}).returning();
     const [user] = await db.insert(s.users).values({employeeId:employee.id,username:"test",passwordHash:"test",role:"inventory"}).returning();
     const [customer] = await db.insert(s.customers).values({name:"Buyer",code:"1",phone:"0770000000"}).returning();
@@ -25,6 +28,16 @@ async function main() {
       lines:items.map(p=>({productId:p.id,name:p.name,quantity:2,unit:p.unit}))}).returning();
     const actor = {id:user.id,fullName:employee.fullName};
     const version = async()=> (await db.select({v:packageVersion}).from(s.inventoryPackages))[0].v;
+    assert.equal((await customerRow()).draftPackages,1);
+    const checkFilter = async (packageStatus:string,expected:number)=>{
+      const result = await listCustomers({page:1,packageStatus,q:"Buyer"});
+      assert.equal(result.total,expected);
+      assert.equal(result.rows.length,expected);
+    };
+    await checkFilter("any",1);
+    await checkFilter("draft",1);
+    await checkFilter("none",0);
+    await checkFilter("pending",0);
     const draftVersion = await version();
     await db.transaction(tx=>revisePackage(tx,pkg.id,draftVersion,actor,{name:"Updated",customerId:customer.id,lines:pkg.lines}));
     const post=()=>db.transaction(tx=>markPackagePending(tx,pkg.id,{id:user.id,fullName:employee.fullName}));
@@ -38,16 +51,51 @@ async function main() {
     await assert.rejects(post,/already pending/);
     assert.deepEqual(await balances(),[3,3]);
     assert.equal((await db.select().from(s.stockMovements).where(eq(s.stockMovements.referenceId,pkg.id))).length,2);
+    assert.equal((await customerRow()).pendingPackages,1);
+    assert.equal((await customerRow()).draftPackages,0);
+    await checkFilter("pending",1);
+    await checkFilter("draft",0);
+    const [second] = await db.insert(s.customers).values({name:"Second",code:"2",phone:"0770000001"}).returning();
+    const link = async(id:string)=>{
+      const v = await version();
+      return db.transaction(tx=>addPackageCustomer(tx,pkg.id,v,id));
+    };
+    await link(second.id);
+    await assert.rejects(link(customer.id),/already linked/);
+    await assert.rejects(link(second.id),/already linked/);
+    assert.equal((await listCustomers({page:1,packageStatus:"pending"})).total,1);
+    assert.equal((await listCustomers({page:1,q:"Second",packageStatus:"any"})).rows[0].draftPackages,1);
+    assert.deepEqual(await balances(),[3,3]);
+    const postSecond = ()=>db.transaction(tx=>markPackagePending(tx,pkg.id,actor,undefined,second.id));
+    await assert.rejects(postSecond,/reserved/);
+    assert.deepEqual(await balances(),[3,3]);
+    await db.update(s.warehouseStock).set({reserved:0}).where(eq(s.warehouseStock.productId,items[1].id));
+    await postSecond();
+    await assert.rejects(postSecond,/already pending/);
+    assert.deepEqual(await balances(),[1,1]);
+    assert.equal((await listCustomers({page:1,packageStatus:"pending"})).total,2);
     const pendingVersion = await version();
-    const change = {name:"Updated",customerId:customer.id,lines:[{...pkg.lines[0],quantity:3}]};
+    const change = {name:"Updated",customerId:customer.id,lines:[{...pkg.lines[0],quantity:1}]};
     await assert.rejects(db.transaction(tx=>revisePackage(tx,pkg.id,draftVersion,actor,null)),/changed/);
-    await assert.rejects(db.transaction(tx=>revisePackage(tx,pkg.id,pendingVersion,actor,{...change,lines:[pkg.lines[0],{...pkg.lines[1],quantity:4}]})),/reserved/);
+    await assert.rejects(db.transaction(tx=>revisePackage(tx,pkg.id,pendingVersion,actor,{...change,lines:[pkg.lines[0],{...pkg.lines[1],quantity:4}]})),/stock|available|reserved/i);
     await db.transaction(tx=>revisePackage(tx,pkg.id,pendingVersion,actor,change));
-    assert.deepEqual((await balances()).sort(),[2,5]);
+    assert.deepEqual((await balances()).sort(),[3,5]);
     const updatedVersion = await version();
     await db.transaction(tx=>revisePackage(tx,pkg.id,updatedVersion,actor,null));
     assert.deepEqual(await balances(),[5,5]);
     await assert.rejects(db.transaction(tx=>revisePackage(tx,pkg.id,updatedVersion,actor,null)),/changed/);
+    assert.equal((await customerRow()).pendingPackages,null);
+    assert.equal((await db.select().from(s.inventoryPackageCustomers)).length,0);
+    await checkFilter("none",1);
+    await checkFilter("any",0);
+    const create = (ids:string[])=>db.transaction(tx=>createPackageDraft(tx,"Shared",ids,pkg.lines,user.id));
+    await assert.rejects(create([]),/at least one/);
+    const shared = await create([customer.id,second.id,second.id]);
+    assert.equal(shared.customerId,customer.id);
+    assert.equal((await listCustomers({page:1,packageStatus:"draft"})).total,2);
+    assert.equal((await db.select().from(s.inventoryPackageCustomers)).length,1);
+    assert.deepEqual(await balances(),[5,5]);
+    console.log("Multi-customer draft creation and existing package linking passed.");
     console.log("Edit, deletion, restoration and stale version tests passed.");
     console.log("Draft, reserved stock rollback, pending deduction, ledger and duplicate submission tests passed.");
   } finally {await client.close();}

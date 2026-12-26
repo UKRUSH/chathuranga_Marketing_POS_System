@@ -9,6 +9,7 @@ import {
   HandCoins,
   MapPin,
   MapPinOff,
+  Package,
   Phone,
   Plus,
   RotateCcw,
@@ -315,6 +316,13 @@ function BalanceCell({
   );
 }
 
+const packageFilters = {
+  any: "Has package",
+  none: "No package",
+  draft: "Has draft package",
+  pending: "Has pending package",
+};
+
 async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
   const { user, allowed } = await authorize("customers.view");
   if (!allowed) return <AccessDenied />;
@@ -324,11 +332,13 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
   const sp = await searchParams;
   const typeParam = firstParam(sp.type);
   const sortParam = firstParam(sp.sort);
+  const packageParam = firstParam(sp.package);
   const f = {
     q: firstParam(sp.q),
     areaId: firstParam(sp.area),
     type: typeParam === "retail" || typeParam === "wholesale" ? typeParam : "",
     status: firstParam(sp.status),
+    packageStatus: Object.hasOwn(packageFilters, packageParam) ? (packageParam as keyof typeof packageFilters) : ("" as const),
     owing: money && firstParam(sp.owing) === "1",
     sort: (sortParam in CUSTOMER_SORTS && (money || sortParam !== "balance")
       ? sortParam
@@ -340,7 +350,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     areaOptions(),
     getOverview(),
   ]);
-  const filtered = Boolean(f.q || f.areaId || f.type || f.status || f.owing);
+  const filtered = Boolean(f.q || f.areaId || f.type || f.status || f.owing || f.packageStatus);
   const now = requestTime();
 
   const href = (
@@ -349,6 +359,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
       area: string;
       type: string;
       status: string;
+      packageStatus: string;
       owing: boolean;
       sort: string;
       page: number;
@@ -359,6 +370,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
       area: f.areaId,
       type: f.type,
       status: f.status,
+      packageStatus: f.packageStatus,
       owing: f.owing,
       sort: f.sort,
       page: 1,
@@ -369,6 +381,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     if (m.area) params.set("area", m.area);
     if (m.type) params.set("type", m.type);
     if (m.status) params.set("status", m.status);
+    if (m.packageStatus) params.set("package", m.packageStatus);
     if (m.owing) params.set("owing", "1");
     if (m.sort && m.sort !== "name") params.set("sort", m.sort);
     if (m.page > 1) params.set("page", String(m.page));
@@ -384,6 +397,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
   const to = Math.min(total, page * CUSTOMER_PAGE_SIZE);
   const pills = [
     ...(f.q ? [{ label: `“${f.q}”`, clear: href({ q: "" }) }] : []),
+    ...(f.packageStatus ? [{ label: packageFilters[f.packageStatus], clear: href({ packageStatus: "" }) }] : []),
     ...(areaLabel ? [{ label: areaLabel, clear: href({ area: "" }) }] : []),
     ...(f.status
       ? [
@@ -471,7 +485,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <Select name="area" defaultValue={f.areaId} aria-label="Area">
             <option value="">All areas</option>
             <option value="none">No area</option>
@@ -486,7 +500,11 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
             <option value="inactive">Inactive</option>
             <option value="all">Active + inactive</option>
           </Select>
-          <div className="col-span-2 md:col-span-1">
+          <Select key={f.packageStatus} name="package" defaultValue={f.packageStatus} aria-label="Package status">
+            <option value="">All package statuses</option>
+            {Object.entries(packageFilters).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </Select>
+          <div>
             <Select name="sort" defaultValue={f.sort} aria-label="Sort by">
               {Object.entries(CUSTOMER_SORTS)
                 .filter(([k]) => money || k !== "balance")
@@ -633,6 +651,14 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
                               {name}
                             </Link>
                             {isNew && <span className="cus-new">New</span>}
+                            {r.pendingPackages || r.draftPackages ? (
+                              <Badge variant={r.pendingPackages ? "warning" : "default"}>
+                                <Package className="size-3" aria-hidden />
+                                Packages · {[r.pendingPackages && `${r.pendingPackages} Pending`, r.draftPackages && `${r.draftPackages} Draft`].filter(Boolean).join(" · ")}
+                              </Badge>
+                            ) : (
+                              <span className="text-xs text-subtle">No package</span>
+                            )}
                             {!r.isActive && (
                               <Badge variant="muted">Inactive</Badge>
                             )}

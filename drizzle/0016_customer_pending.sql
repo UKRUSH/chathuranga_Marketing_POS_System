@@ -1,0 +1,4 @@
+ALTER TABLE "inventory_package_customers" ADD COLUMN "pending_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "inventory_package_customers" ADD COLUMN "pending_by" uuid;--> statement-breakpoint
+ALTER TABLE "inventory_package_customers" ADD CONSTRAINT "inventory_package_customers_pending_by_users_id_fk" FOREIGN KEY ("pending_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "inventory_package_customers" ADD CONSTRAINT "package_customer_pending_pair" CHECK (("inventory_package_customers"."pending_at" is null) = ("inventory_package_customers"."pending_by" is null));
