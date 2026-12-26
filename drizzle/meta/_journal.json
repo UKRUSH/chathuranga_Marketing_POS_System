@@ -204,6 +204,13 @@
       "when": 1798312979515,
       "tag": "0022_standalone_packages",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798313826867,
+      "tag": "0023_customer_inquiries",
+      "breakpoints": true
     }
   ]
 }

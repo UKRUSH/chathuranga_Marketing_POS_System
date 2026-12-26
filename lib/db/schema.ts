@@ -1665,3 +1665,13 @@ export const inventoryPackageCustomers = pgTable("inventory_package_customers", 
   pendingAt: timestamp("pending_at",{withTimezone:true}),
   pendingBy: uuid("pending_by").references(()=>users.id),
 }, t=>[check("package_customer_pending_pair",sql`(${t.pendingAt} is null) = (${t.pendingBy} is null)`),primaryKey({columns:[t.packageId,t.customerId]}),index("package_extra_customer").on(t.customerId)]);
+
+export const inquiries = pgTable("customer_inquiries", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  customerId: uuid("customer_id").notNull().references(() => customers.id),
+  subject: text("subject").notNull(),
+  details: text("details").notNull(),
+  createdBy: uuid("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+}, t => [index("inquiries_customer").on(t.customerId), index("inquiries_created").on(t.createdAt)]);
