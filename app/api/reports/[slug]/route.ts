@@ -15,7 +15,7 @@ const TYPES = {
 /** Downloads a report as CSV, Excel or PDF — the same numbers as on screen, same filters. */
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/reports/[slug]">) {
   const user = await getCurrentUser();
-  if (!user || user.mustChangePassword) return new Response("Unauthorized", { status: 401 });
+  if (user?.outletOnly || !user || user.mustChangePassword) return new Response("Unauthorized", { status: 401 });
   const { slug } = await ctx.params;
   const def = getReport(slug);
   if (!def) return new Response("Not found", { status: 404 });

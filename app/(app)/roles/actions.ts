@@ -19,7 +19,7 @@ export async function saveRolePermissions(role: string, permissions: string[] | 
   const auth = await authorizeAction();
   if (!auth.ok) return { status: "error", message: auth.error };
   if (auth.user.role !== "admin") return { status: "error", message: "Only an administrator can change role permissions." };
-  if (!(EDITABLE_ROLES as string[]).includes(role)) return { status: "error", message: "Admin always has every permission — it can't be changed." };
+  if (!(EDITABLE_ROLES as string[]).includes(role)) return { status: "error", message: "This role has fixed permissions." };
   const r = role as Role;
 
   // Start from the latest stored overrides (another admin may have just changed a different role).

@@ -10,16 +10,18 @@ import { cn } from "@/lib/utils";
 export function NavLinks({
   permissions,
   onNavigate,
+  admin,
   badges = {},
 }: {
   /** The user's effective permissions (from the server). */
+  admin?: boolean;
   permissions: Permission[];
   onNavigate?: () => void;
   /** Small counters next to menu items, e.g. low-stock products on Inventory. */
   badges?: Record<string, number>;
 }) {
   const pathname = usePathname();
-  const sections = navFor(permissions);
+  const sections = navFor(permissions, admin);
 
   return (
     <nav aria-label="Main" className="grid gap-6">

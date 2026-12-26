@@ -15,8 +15,9 @@ import { barcodeFormat } from "@/lib/products";
 import { formatSerial, formatSerialRange, MAX_LABELS_PER_PRINT, unitBarcode } from "@/lib/unit-barcodes";
 import { searchLabelProducts } from "./actions";
 
-/** Common A4 sticker sheets. Sizes in millimetres. */
+/** One print page is one roll row or one A4 sheet. Sizes in millimetres. */
 const LAYOUTS = {
+  roll: { label: "Roll · 38 × 25 mm (2 across)", cols: 2, rows: 1, padY: 0, padX: 0 },
   "3x8": { label: "A4 · 3 × 8 (24 labels, 70 × 37 mm)", cols: 3, rows: 8, padY: 0.5, padX: 0 },
   "3x7": { label: "A4 · 3 × 7 (21 labels, 70 × 42 mm)", cols: 3, rows: 7, padY: 1.5, padX: 0 },
   "4x10": { label: "A4 · 4 × 10 (40 labels, 52 × 29 mm)", cols: 4, rows: 10, padY: 3.5, padX: 0 },
@@ -29,25 +30,34 @@ type UnitLine = LabelBatch & { from: number; to: number };
 /** What one printed label shows. */
 type Cell = { name: string; code: string; price: number; serial?: number };
 
-function BarcodeSvg({ value, compact }: { value: string; compact: boolean }) {
+function BarcodeSvg({ value, compact, roll }: { value: string; compact: boolean; roll: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     if (!ref.current) return;
+    const options = {
+      displayValue: !roll,
+      width: compact ? 1.3 : 1.6,
+      height: compact ? 26 : 36,
+      fontSize: compact ? 10 : 12,
+      margin: 0,
+      textMargin: 1,
+      background: "transparent",
+    };
     try {
-      JsBarcode(ref.current, value, {
-        format: barcodeFormat(value),
-        width: compact ? 1.3 : 1.6,
-        height: compact ? 26 : 36,
-        fontSize: compact ? 10 : 12,
-        margin: 0,
-        textMargin: 1,
-        background: "transparent",
-      });
+      JsBarcode(ref.current, value, { ...options, format: barcodeFormat(value) });
     } catch {
       // Invalid for the symbology: fall back to Code 128, which accepts any printable ASCII.
-      JsBarcode(ref.current, value, { format: "CODE128", width: 1.2, height: compact ? 26 : 36, fontSize: 10, margin: 0 });
+      JsBarcode(ref.current, value, { ...options, format: "CODE128", width: 1.2, fontSize: 10 });
     }
-  }, [value, compact]);
+  }, [value, compact, roll]);
+  if (roll) {
+    return (
+      <>
+        <svg ref={ref} preserveAspectRatio="none" className="block min-h-0 w-full flex-1 max-h-[17mm]" aria-label={`Barcode ${value}`} />
+        <p className="shrink-0 font-mono text-[7pt] leading-tight">{/^\d+$/.test(value) ? `CMS${value}` : value}</p>
+      </>
+    );
+  }
   return <svg ref={ref} className="mx-auto block h-auto max-w-full" aria-label={`Barcode ${value}`} />;
 }
 
@@ -71,9 +81,15 @@ export function LabelDesigner({
       return { ...b, from, to: i === 0 ? Math.max(from, clamp(initialTo, b.lastSerial)) : b.lastSerial };
     }),
   );
-  const [layoutKey, setLayoutKey] = useState<LayoutKey>("3x8");
-  const [showPrice, setShowPrice] = useState(true);
-  const [showName, setShowName] = useState(true);
+  const [layoutKey, setLayoutKey] = useState<LayoutKey>("roll");
+  const [rollWidth, setRollWidth] = useState(83);
+  const [gap, setGap] = useState(3);
+  // Measured from the two printed columns. Keep the preview centered on the sticker.
+  const [printOffsets, setPrintOffsets] = useState([-3.5, -2.5]);
+  const [shiftY, setShiftY] = useState(2.5);
+  const roll = layoutKey === "roll";
+  const [showPrice, setShowPrice] = useState(false);
+  const [showName, setShowName] = useState(false);
   const [skipCells, setSkipCells] = useState(0);
 
   const [query, setQuery] = useState("");
@@ -89,6 +105,10 @@ export function LabelDesigner({
   }, [query]);
 
   const layout = LAYOUTS[layoutKey];
+  const invalidRoll = roll && (gap < 0 || rollWidth < 76 + gap);
+  const paper = roll
+    ? { width: Math.max(rollWidth, 76 + Math.max(0, gap)), height: 25, gap: Math.max(0, gap), printOffsets, shiftY }
+    : { width: 210, height: 297, gap: 0 };
   const perSheet = layout.cols * layout.rows;
   const unitCount = unitLines.reduce((sum, u) => sum + (u.to - u.from + 1), 0);
   const tooMany = unitCount > MAX_LABELS_PER_PRINT;
@@ -127,7 +147,14 @@ export function LabelDesigner({
   return (
     <div className="grid gap-6 xl:grid-cols-[24rem_1fr]">
       <PrintPortal>
-        <Sheets sheets={sheets} layoutKey={layoutKey} showName={showName} showPrice={showPrice} forPrint />
+        {/* Set the first page size too. Switching from A4 to a named page at the portal can leave an empty page. */}
+        {roll && (
+          <style>{`@media print {
+            @page { size: ${paper.width}mm ${paper.height}mm !important; margin: 0 }
+            html, body, .print-root { margin: 0; padding: 0; height: auto; min-height: 0 !important; }
+          }`}</style>
+        )}
+        <Sheets sheets={sheets} paper={paper} layoutKey={layoutKey} showName={showName} showPrice={showPrice} forPrint />
       </PrintPortal>
       <div className="grid content-start gap-6">
         <Card className="animate-in">
@@ -276,12 +303,20 @@ export function LabelDesigner({
 
         <Card className="animate-in">
           <CardHeader>
-            <CardTitle>Sheet</CardTitle>
+            <CardTitle>Label settings</CardTitle>
           </CardHeader>
           <CardContent className="grid gap-4">
             <div className="grid gap-2">
-              <Label htmlFor="layout">Label sheet</Label>
-              <Select id="layout" value={layoutKey} onChange={(e) => setLayoutKey(e.target.value as LayoutKey)}>
+              <Label htmlFor="layout">Paper format</Label>
+              <Select id="layout" value={layoutKey} onChange={(e) => {
+                const next = e.target.value as LayoutKey;
+                if (roll !== (next === "roll")) {
+                  setShowName(next !== "roll");
+                  setShowPrice(next !== "roll");
+                }
+                setSkipCells(0);
+                setLayoutKey(next);
+              }}>
                 {Object.entries(LAYOUTS).map(([key, l]) => (
                   <option key={key} value={key}>
                     {l.label}
@@ -289,10 +324,36 @@ export function LabelDesigner({
                 ))}
               </Select>
             </div>
+            {roll && (
+              <div className="grid grid-cols-2 gap-3">
+                <label className="grid gap-1 text-xs font-semibold">Roll width (mm)
+                  <Input type="number" min={76 + gap} step="0.1" value={rollWidth} onChange={(e) => setRollWidth(Number(e.target.value))} />
+                </label>
+                <label className="grid gap-1 text-xs font-semibold">Column gap (mm)
+                  <Input type="number" min={0} step="0.1" value={gap} onChange={(e) => setGap(Number(e.target.value))} />
+                </label>
+                {invalidRoll && <p className="col-span-2 text-xs text-destructive">Use a non-negative gap and a roll at least 76 mm plus the gap wide.</p>}
+                {printOffsets.map((offset, column) => (
+                  <label key={column} className="grid gap-1 text-xs font-semibold">
+                    {column === 0 ? "Left" : "Right"} label alignment
+                    <input type="range" min="-4" max="4" step="0.25" value={offset} onChange={(e) => {
+                      const value = Number(e.target.value);
+                      setPrintOffsets((prev) => prev.map((x, i) => i === column ? value : x));
+                    }} />
+                    <span>{offset === 0 ? "No correction" : `${Math.abs(offset)} mm ${offset < 0 ? "left" : "right"}`}</span>
+                  </label>
+                ))}
+                <p className="col-span-2 text-xs text-subtle">Alignment corrections apply only when printing.</p>
+                <label className="grid gap-1 text-xs font-semibold">Vertical (mm)
+                  <input type="range" min="-2.5" max="2.5" step="0.25" value={shiftY} onChange={(e) => setShiftY(Number(e.target.value))} />
+                  <span>{shiftY === 0 ? "Centered" : `${Math.abs(shiftY)} mm ${shiftY < 0 ? "up" : "down"}`}</span>
+                </label>
+              </div>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="skip">Skip used labels at the start</Label>
               <Input id="skip" type="number" min={0} max={perSheet - 1} value={skipCells} onChange={(e) => setSkipCells(Math.max(0, Math.min(perSheet - 1, Number(e.target.value) || 0)))} />
-              <p className="text-xs text-subtle">Reuse a part-used sheet by skipping the labels already peeled off.</p>
+              <p className="text-xs text-subtle">{roll ? "Set to 1 to start on the right label." : "Reuse a part-used sheet by skipping the labels already peeled off."}</p>
             </div>
             <label className="flex items-center gap-3 text-sm font-medium">
               <input type="checkbox" checked={showName} onChange={(e) => setShowName(e.target.checked)} className="size-4 accent-[var(--primary)]" /> Show product name
@@ -306,12 +367,14 @@ export function LabelDesigner({
                 barcode. Scanners will still find it.
               </Alert>
             )}
-            <Button size="lg" onClick={() => window.print()} disabled={totalLabels === 0}>
-              <Printer /> Print {totalLabels} label{totalLabels === 1 ? "" : "s"} ({sheets.length} sheet{sheets.length === 1 ? "" : "s"})
+            <Button size="lg" onClick={() => window.print()} disabled={totalLabels === 0 || invalidRoll}>
+              <Printer /> Print {totalLabels} label{totalLabels === 1 ? "" : "s"} ({sheets.length} {roll ? "row" : "sheet"}{sheets.length === 1 ? "" : "s"})
             </Button>
             <p className="flex items-start gap-2 text-xs text-subtle">
               <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              In the print dialog choose A4, margins “None” and scale 100%.
+              {roll
+                ? `Each print page is ${paper.width} × 25 mm for two labels. For a PDF, use Chrome’s “Save as PDF”.`
+                : "Choose A4 paper."} Set margins to “None” and scale to 100%.
             </p>
           </CardContent>
         </Card>
@@ -323,8 +386,8 @@ export function LabelDesigner({
         ) : (
           // w-max + mx-auto centres the sheet when it fits and scrolls from its left edge when it
           // doesn't (justify-center would push the left side out of reach).
-          <div className="mx-auto grid w-max gap-6">
-            <Sheets sheets={sheets} layoutKey={layoutKey} showName={showName} showPrice={showPrice} />
+          <div className={roll ? "mx-auto grid w-max gap-[3mm] bg-gray-200 py-[3mm]" : "mx-auto grid w-max gap-6"}>
+            <Sheets sheets={sheets} paper={paper} layoutKey={layoutKey} showName={showName} showPrice={showPrice} />
           </div>
         )}
       </div>
@@ -334,41 +397,55 @@ export function LabelDesigner({
 
 function Sheets({
   sheets,
+  paper,
   layoutKey,
   showName,
   showPrice,
   forPrint,
 }: {
   sheets: (Cell | null)[][];
+  paper: { width: number; height: number; gap: number; printOffsets?: number[]; shiftY?: number };
   layoutKey: LayoutKey;
   showName: boolean;
   showPrice: boolean;
   forPrint?: boolean;
 }) {
   const layout = LAYOUTS[layoutKey];
-  const compact = layoutKey === "4x10";
-  const labelHeight = (297 - layout.padY * 2) / layout.rows;
+  const roll = layoutKey === "roll";
+  const compact = roll || layoutKey === "4x10";
+  const labelHeight = (paper.height - layout.padY * 2) / layout.rows;
+  const verticalOffset = forPrint ? paper.shiftY ?? 0 : 0;
   return (
     <>
       {sheets.map((sheet, s) => (
         <div
           key={s}
-          className={forPrint ? "grid bg-white text-black" : "grid bg-white text-black shadow-lg"}
+          className={roll ? "grid justify-center text-black" : forPrint ? "grid bg-white text-black" : "grid bg-white text-black shadow-lg"}
           style={{
-            width: "210mm",
-            height: "297mm",
+            width: `${paper.width}mm`,
+            height: `${paper.height}mm`,
+            columnGap: `${paper.gap}mm`,
+            breakInside: "avoid",
             padding: `${layout.padY}mm ${layout.padX}mm`,
-            gridTemplateColumns: `repeat(${layout.cols}, 1fr)`,
+            gridTemplateColumns: roll ? "repeat(2, 38mm)" : `repeat(${layout.cols}, 1fr)`,
             gridTemplateRows: `repeat(${layout.rows}, ${labelHeight}mm)`,
             breakAfter: s < sheets.length - 1 ? "page" : "auto",
             overflow: "hidden",
           }}
         >
-          {sheet.map((cell, i) => (
+          {(roll && sheet.length === 1 ? [...sheet, null] : sheet).map((cell, i) => (
             <div
               key={i}
+              style={roll ? {
+                // Shift the content within the label without changing the feed length or column pitch.
+                paddingInlineStart: `${4 + (forPrint ? paper.printOffsets?.[i] ?? 0 : 0)}mm`,
+                paddingInlineEnd: `${4 - (forPrint ? paper.printOffsets?.[i] ?? 0 : 0)}mm`,
+                paddingBlock: `${2.5 + verticalOffset}mm ${2.5 - verticalOffset}mm`,
+              } : undefined}
               className={
-                forPrint
+                roll
+                  ? "flex flex-col items-center justify-center gap-[0.3mm] overflow-hidden rounded-[1mm] bg-white text-center"
+                  : forPrint
                   ? "flex flex-col items-center justify-center overflow-hidden px-[3mm] text-center"
                   : "flex flex-col items-center justify-center overflow-hidden px-[3mm] text-center outline outline-dashed outline-black/10"
               }
@@ -380,9 +457,9 @@ function Sheets({
                       {cell.name}
                     </p>
                   )}
-                  <BarcodeSvg value={cell.code} compact={compact} />
+                  <BarcodeSvg value={cell.code} compact={compact} roll={roll} />
                   {(showPrice || cell.serial) && (
-                    <p className={compact ? "text-[8pt] font-bold" : "text-[10pt] font-bold"}>
+                    <p className={roll ? "shrink-0 text-[7pt] leading-tight font-bold" : compact ? "text-[8pt] font-bold" : "text-[10pt] font-bold"}>
                       {showPrice && formatMoney(cell.price)}
                       {cell.serial && <span className="font-mono text-[7pt] font-semibold">{showPrice ? " · " : ""}No. {formatSerial(cell.serial)}</span>}
                     </p>

@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowLeftRight, Boxes, ClipboardCheck, ClipboardList, PackageX, Truck } from "lucide-react";
+import { ArrowLeftRight, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/inventory", label: "Stock", icon: Boxes, exact: true },
+  { href: "/inventory/packege", label: "Packege", icon: Package },
   { href: "/inventory/receipts", label: "Goods received", icon: Truck },
   { href: "/inventory/adjustments", label: "Adjustments", icon: ClipboardCheck },
   { href: "/inventory/damaged", label: "Damaged", icon: PackageX },

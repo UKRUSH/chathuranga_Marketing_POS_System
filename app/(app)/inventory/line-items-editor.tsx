@@ -23,6 +23,7 @@ export function LineItemsEditor({
   formId,
   mode,
   initial = [],
+  alreadyDeducted = {},
   showCost = true,
   search = searchInventoryProducts,
   findByCode = findInventoryProduct,
@@ -31,6 +32,7 @@ export function LineItemsEditor({
   /** "load": quantity to take out of the warehouse, checked against free stock. */
   mode: "receipt" | "adjustment" | "load";
   initial?: EditorLine[];
+  alreadyDeducted?: Record<string,number>;
   showCost?: boolean;
   /** Product search / scan lookups (Server Actions); default to the inventory ones. */
   search?: (q: string) => Promise<PickerProduct[]>;
@@ -157,7 +159,7 @@ export function LineItemsEditor({
           {lines.map((line) => {
             const p = line.product;
             const q = parseQuantity(line.quantity, p.unit, { signed: mode === "adjustment" });
-            const free = roundQty(p.onHand - p.reserved);
+            const free = roundQty(p.onHand - p.reserved + (alreadyDeducted[p.id] ?? 0));
             const qtyInvalid = line.quantity !== "" && (Number.isNaN(q) || (mode !== "adjustment" && q <= 0) || q === 0 || (mode === "load" && q > free));
             const after = Number.isNaN(q) ? null : mode === "load" ? roundQty(free - q) : roundQty(p.onHand + q);
             const cost = parseMoney(line.unitCost);

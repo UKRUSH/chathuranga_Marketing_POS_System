@@ -100,6 +100,7 @@ export const DESIGNATIONS = [
   "Call Center Agent",
   "Inventory Manager",
   "Store Keeper",
+  "Outlet Employee",
   "Team Leader",
   "Sales Representative",
   "Driver",

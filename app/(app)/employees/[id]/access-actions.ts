@@ -9,7 +9,7 @@ import { generateTemporaryPassword, hashPassword } from "@/lib/auth/password";
 import { ROLE_INFO, type Role } from "@/lib/auth/permissions";
 import { deleteUserSessions } from "@/lib/auth/session";
 import { countActiveAdmins } from "@/lib/data/employees";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, hasOutletTables } from "@/lib/db";
 import { createAccountSchema, formValues, roleSchema, validationError, type FormState } from "@/lib/validation";
 
 /**
@@ -110,6 +110,13 @@ export async function changeRole(userId: string, role: string): Promise<FormStat
 
   const account = await loadAccount(userId);
   if (!account) return { status: "error", message: "This account no longer exists." };
+  if (newRole === "admin") {
+    const db = await getDb();
+    if (await hasOutletTables(db)) {
+      const [assigned] = await db.select().from(schema.outletAssignments).where(eq(schema.outletAssignments.employeeId, account.employeeId));
+      if (assigned) return { status: "error", message: "Remove the outlet assignment before promoting this employee." };
+    }
+  }
   if (account.role === newRole) return { status: "success", message: "No change needed." };
   if (account.id === auth.user.id) return { status: "error", message: "You can't change your own role." };
   if (account.role === "admin" && account.isActive && (await countActiveAdmins(account.id)) === 0) {

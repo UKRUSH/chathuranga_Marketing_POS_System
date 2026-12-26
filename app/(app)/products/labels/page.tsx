@@ -22,7 +22,7 @@ export default function LabelsPage({ searchParams }: PageProps<"/products/labels
       </Link>
       <PageHeader
         title="Barcode labels"
-        description="Print price and barcode stickers on A4 label sheets from any printer. Pack labels repeat a product's barcode; unit labels give every unit its own number."
+        description="Print barcode stickers on a 38 × 25 mm two-column roll or A4 sheets. Pack labels repeat a product's barcode. Unit labels give each unit its own number."
       />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <Labels searchParams={searchParams} />
