@@ -8,8 +8,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
+import { can } from "@/lib/auth/permissions";
 import { areaOptions, getCustomer } from "@/lib/data/customers";
-import { moneyInput } from "@/lib/format";
+import { routeOptions } from "@/lib/data/routes";
+import { describeVisit } from "@/lib/route-labels";
+import { moneyInput, todayIso } from "@/lib/format";
 import { updateCustomer } from "../../actions";
 import { CustomerForm } from "../../customer-form";
 
@@ -31,19 +34,20 @@ export default function EditCustomerPage({ params }: Props) {
 }
 
 async function EditCustomer({ params }: Pick<Props, "params">) {
-  const { allowed } = await authorize("customers.manage");
+  const { user, allowed } = await authorize("customers.manage");
   if (!allowed) return <AccessDenied />;
   const { id } = await params;
   const data = await getCustomer(id);
   if (!data) notFound();
   const c = data.customer;
-  const areas = await areaOptions(c.areaId);
+  const [areas, routes] = await Promise.all([areaOptions(c.areaId), can(user.role, "routes.manage") ? routeOptions(todayIso()) : Promise.resolve(null)]);
   return (
     <>
       <PageHeader title={`Edit ${c.businessName ?? c.name}`} description={`Customer code ${c.code}`} />
       <CustomerForm
         action={updateCustomer.bind(null, c.id)}
         areas={areas}
+        routes={routes?.map((r) => ({ id: r.id, label: r.label, hint: r.nextVisit ? `next visit ${describeVisit(r.nextVisit, todayIso())}` : undefined }))}
         submitLabel="Save changes"
         cancelHref={`/customers/${c.id}`}
         defaults={{
@@ -51,8 +55,10 @@ async function EditCustomer({ params }: Pick<Props, "params">) {
           businessName: c.businessName ?? "",
           phone: c.phone,
           phone2: c.phone2 ?? "",
+          nic: c.nic ?? "",
           address: c.address ?? "",
-          areaId: c.areaId ?? "",
+          areaName: areas.find((a) => a.id === c.areaId)?.label ?? "",
+          routeId: c.routeId ?? "",
           type: c.type,
           creditLimit: moneyInput(c.creditLimit),
           notes: c.notes ?? "",

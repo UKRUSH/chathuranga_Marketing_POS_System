@@ -27,7 +27,14 @@ const avgCost = sql<number>`coalesce(${ws.avgCost}, 0)`.mapWith(Number);
 const isLow = sql`${p.reorderLevel} > 0 and ${available} <= ${p.reorderLevel} and ${available} > 0`;
 const isOut = sql`${available} <= 0`;
 
-export type StockFilter = "all" | "low" | "out" | "in" | "damaged";
+/**
+ * Backorders: how much confirmed orders still need of a product beyond what is reserved for them.
+ * Filled automatically (oldest order first) as stock arrives — see fillBackorders in lib/inventory.
+ */
+const { orderItems: oi, orders: o } = schema;
+const toFill = sql<number>`(select coalesce(sum(${col(oi.quantity)} - ${col(oi.reservedQuantity)}), 0) from ${oi} join ${o} on ${col(o.id)} = ${col(oi.orderId)} where ${col(oi.productId)} = ${col(p.id)} and ${col(o.status)} = 'confirmed' and ${col(oi.quantity)} > ${col(oi.reservedQuantity)})`.mapWith(Number);
+
+export type StockFilter = "all" | "low" | "out" | "in" | "damaged" | "backorder";
 
 export async function listStock(filters: { q?: string; categoryId?: string; stock?: string; page: number }) {
   const db = await getDb();
@@ -43,6 +50,7 @@ export async function listStock(filters: { q?: string; categoryId?: string; stoc
   else if (filters.stock === "out") where.push(isOut);
   else if (filters.stock === "in") where.push(sql`${available} > 0`);
   else if (filters.stock === "damaged") where.push(sql`coalesce(${ws.damaged}, 0) > 0`);
+  else if (filters.stock === "backorder") where.push(sql`${toFill} > 0`);
 
   const condition = and(...where);
   const [rows, [{ total }]] = await Promise.all([
@@ -58,6 +66,7 @@ export async function listStock(filters: { q?: string; categoryId?: string; stoc
         reserved,
         damaged,
         avgCost,
+        toFill,
         lastMovementAt: ws.lastMovementAt,
         coverFileId: sql<string | null>`(
           select ${schema.productImages.fileId} from ${schema.productImages}
@@ -70,8 +79,8 @@ export async function listStock(filters: { q?: string; categoryId?: string; stoc
       .innerJoin(c, eq(c.id, p.categoryId))
       .leftJoin(ws, eq(ws.productId, p.id))
       .where(condition)
-      // Most urgent first: out of stock, then low, then by name.
-      .orderBy(sql`case when ${isOut} then 0 when ${isLow} then 1 else 2 end`, asc(p.name))
+      // Most urgent first: orders waiting, out of stock, then low, then by name.
+      .orderBy(sql`case when ${toFill} > 0 then 0 when ${isOut} then 1 when ${isLow} then 2 else 3 end`, asc(p.name))
       .limit(STOCK_PAGE_SIZE)
       .offset((filters.page - 1) * STOCK_PAGE_SIZE),
     db.select({ total: count() }).from(p).leftJoin(ws, eq(ws.productId, p.id)).where(condition),
@@ -90,6 +99,7 @@ export async function inventorySummary() {
         out: sql<number>`count(*) filter (where ${isOut})`.mapWith(Number),
         damagedProducts: sql<number>`count(*) filter (where coalesce(${ws.damaged}, 0) > 0)`.mapWith(Number),
         value: sql<number>`coalesce(sum(coalesce(${ws.onHand}, 0) * coalesce(${ws.avgCost}, 0)), 0)`.mapWith(Number),
+        backorderProducts: sql<number>`count(*) filter (where ${toFill} > 0)`.mapWith(Number),
       })
       .from(p)
       .leftJoin(ws, eq(ws.productId, p.id))
@@ -420,4 +430,75 @@ export async function listDamageRecords(page: number) {
     db.select({ total: count() }).from(d),
   ]);
   return { rows, total };
+}
+
+/**
+ * Products that confirmed orders are waiting for: how much is still to fill, for how many orders,
+ * since when — most urgent (oldest waiting order) first.
+ */
+export async function backorderProducts(limit = 50) {
+  const db = await getDb();
+  const waiting = sql`${o.status} = 'confirmed' and ${oi.quantity} > ${oi.reservedQuantity}`;
+  return db
+    .select({
+      productId: p.id,
+      name: p.name,
+      sku: p.sku,
+      unit: p.unit,
+      onHand,
+      reserved,
+      toFill: sql<number>`sum(${oi.quantity} - ${oi.reservedQuantity})`.mapWith(Number),
+      orders: sql<number>`count(distinct ${oi.orderId})`.mapWith(Number),
+      oldest: sql<Date>`min(coalesce(${o.confirmedAt}, ${o.createdAt}))`.mapWith((v) => new Date(v)),
+      earliestDelivery: sql<string>`to_char(min(${o.deliveryDate}), 'YYYY-MM-DD')`,
+    })
+    .from(oi)
+    .innerJoin(o, eq(o.id, oi.orderId))
+    .innerJoin(p, eq(p.id, oi.productId))
+    .leftJoin(ws, eq(ws.productId, p.id))
+    .where(waiting)
+    .groupBy(p.id, p.name, p.sku, p.unit, ws.onHand, ws.reserved)
+    .orderBy(sql`min(coalesce(${o.confirmedAt}, ${o.createdAt}))`, asc(p.name))
+    .limit(limit);
+}
+
+export async function backorderTotals() {
+  const db = await getDb();
+  const [row] = await db
+    .select({
+      products: sql<number>`count(distinct ${oi.productId})`.mapWith(Number),
+      orders: sql<number>`count(distinct ${oi.orderId})`.mapWith(Number),
+    })
+    .from(oi)
+    .innerJoin(o, eq(o.id, oi.orderId))
+    .where(sql`${o.status} = 'confirmed' and ${oi.quantity} > ${oi.reservedQuantity}`);
+  return row;
+}
+
+/** Every order line still waiting for stock, oldest order first (for the printed sheet). */
+export async function backorderLines(limit = 1000) {
+  const db = await getDb();
+  const cu = schema.customers;
+  return db
+    .select({
+      orderId: o.id,
+      number: o.number,
+      customer: sql<string>`coalesce(${cu.businessName}, ${cu.name})`,
+      phone: o.contactPhone,
+      since: sql<Date>`coalesce(${o.confirmedAt}, ${o.createdAt})`.mapWith((v) => new Date(v)),
+      deliveryDate: sql<string>`to_char(${o.deliveryDate}, 'YYYY-MM-DD')`,
+      productId: p.id,
+      sku: p.sku,
+      name: p.name,
+      unit: p.unit,
+      ordered: oi.quantity,
+      reserved: oi.reservedQuantity,
+    })
+    .from(oi)
+    .innerJoin(o, eq(o.id, oi.orderId))
+    .innerJoin(cu, eq(cu.id, o.customerId))
+    .innerJoin(p, eq(p.id, oi.productId))
+    .where(sql`${o.status} = 'confirmed' and ${oi.quantity} > ${oi.reservedQuantity}`)
+    .orderBy(sql`coalesce(${o.confirmedAt}, ${o.createdAt})`, asc(o.number), asc(p.name))
+    .limit(limit);
 }

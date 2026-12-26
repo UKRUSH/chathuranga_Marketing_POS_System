@@ -15,17 +15,18 @@ import { CardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
-import { orderDeliveries, teamOptions } from "@/lib/data/delivery";
+import { orderDeliveries } from "@/lib/data/delivery";
 import { getOrder } from "@/lib/data/orders";
 import { firstParam } from "@/lib/data/search";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { ASSIGNABLE_STATUSES, CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
-import { formatQty, qtyTotal } from "@/lib/products";
+import { formatQty, qtyTotal, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../../deliveries/actions";
-import { AssignDialogButton } from "../../deliveries/assign-dialog";
+import { routeAssignOptions } from "@/lib/data/routes";
+import { AssignRouteButton } from "./assign-route-dialog";
 import { DocumentPayments } from "@/components/document-payments";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
@@ -66,14 +67,16 @@ async function OrderDetail({ params, searchParams }: Props) {
   const assign = can(user.role, "delivery.manage");
   const status = ORDER_STATUS[o.status];
   const today = todayIso();
-  const [deliveries, teams] = await Promise.all([
+  const [deliveries, routes] = await Promise.all([
     orderDeliveries(o.id),
-    assign && (ASSIGNABLE_STATUSES.includes(o.status) || o.status === "assigned") ? teamOptions() : Promise.resolve([]),
+    assign && (ASSIGNABLE_STATUSES.includes(o.status) || o.status === "assigned") ? routeAssignOptions(today) : Promise.resolve([]),
   ]);
   const current = deliveries.find((d) => d.status === "assigned" || d.status === "out_for_delivery");
   const lastFailed = o.status === "failed" ? deliveries.find((d) => d.status === "failed") : undefined;
   const canSeeDeliveries = can(user.role, "delivery.view") || can(user.role, "delivery.update");
   const customerLabel = c.businessName ?? c.name;
+  // A confirmed order can be short: what's missing is filled as stock arrives (backorder).
+  const toFill = o.status === "confirmed" ? items.filter(({ item }) => item.quantity > item.reservedQuantity + 0.0005) : [];
 
   const shareText = [
     `Order ${o.number} — ${status.label}`,
@@ -93,7 +96,13 @@ async function OrderDetail({ params, searchParams }: Props) {
     <>
       {firstParam(sp.confirmed) && (
         <Alert variant="success" title={`Order ${o.number} confirmed`}>
-          The stock is reserved. Read the order back to the customer, then print or share the confirmation.
+          {toFill.length ? "What is in stock is reserved." : "The stock is reserved."} Read the order back to the customer, then print or share the confirmation.
+        </Alert>
+      )}
+      {toFill.length > 0 && (
+        <Alert variant="warning" title={`Waiting for stock — ${toFill.length} product${toFill.length === 1 ? "" : "s"} still to fill`}>
+          {toFill.map(({ item }) => `${item.productName}: ${formatQty(roundQty(item.quantity - item.reservedQuantity), item.unit)}`).join(" · ")}. It is reserved
+          automatically when stock arrives (oldest orders first). The order can go to a delivery team once it is fully filled.
         </Alert>
       )}
       {firstParam(sp.saved) && <Alert variant="info" title="Draft saved">Stock isn&apos;t reserved until the order is confirmed.</Alert>}
@@ -117,7 +126,7 @@ async function OrderDetail({ params, searchParams }: Props) {
               {o.number} <Badge variant={status.variant}>{status.label}</Badge>
             </h1>
             <p className="text-sm text-subtle">
-              {status.hint} · taken by {o.createdByName ?? "—"} on {formatDateTime(o.createdAt)}
+              {toFill.length ? "Confirmed — waiting for stock before it can go to a delivery team" : status.hint} · taken by {o.createdByName ?? "—"} on {formatDateTime(o.createdAt)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -135,15 +144,15 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <CircleCheck /> Confirm
               </ActionButton>
             )}
-            {assign && ASSIGNABLE_STATUSES.includes(o.status) && (
-              <AssignDialogButton
+            {assign && ASSIGNABLE_STATUSES.includes(o.status) && !toFill.length && (
+              <AssignRouteButton
                 orderId={o.id}
                 orderNumber={o.number}
-                areaId={o.areaId}
-                teams={teams}
-                defaultDate={o.deliveryDate}
-                minDate={today}
-                label={o.status === "failed" ? "Send again" : "Assign to team"}
+                routes={routes}
+                defaultRouteId={c.routeId}
+                preferredDate={o.deliveryDate}
+                today={today}
+                label={o.status === "failed" ? "Send again" : "Assign to route"}
               />
             )}
             {manage && CANCELLABLE_STATUSES.includes(o.status) && (
@@ -163,6 +172,7 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <TR className="hover:bg-transparent">
                   <TH>Product</TH>
                   <TH className="text-right">Qty</TH>
+                  {toFill.length > 0 && <TH className="text-right">To fill</TH>}
                   <TH className="text-right">Price</TH>
                   <TH className="text-right">Discount</TH>
                   <TH className="text-right">Total</TH>
@@ -178,6 +188,15 @@ async function OrderDetail({ params, searchParams }: Props) {
                       </Link>
                     </TD>
                     <TD className="text-right font-semibold tabular-nums">{formatQty(item.quantity, item.unit)}</TD>
+                    {toFill.length > 0 && (
+                      <TD className="text-right tabular-nums">
+                        {item.quantity > item.reservedQuantity + 0.0005 ? (
+                          <span className="font-semibold text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">{formatQty(roundQty(item.quantity - item.reservedQuantity), item.unit)}</span>
+                        ) : (
+                          <span className="text-subtle">—</span>
+                        )}
+                      </TD>
+                    )}
                     <TD className="text-right tabular-nums">{formatMoney(item.unitPrice)}</TD>
                     <TD className={cn("text-right tabular-nums", item.discount ? "text-destructive" : "text-subtle")}>{item.discount ? `−${formatMoney(item.discount)}` : "—"}</TD>
                     <TD className="text-right font-bold tabular-nums">{formatMoney(item.lineTotal)}</TD>
@@ -247,7 +266,7 @@ async function OrderDetail({ params, searchParams }: Props) {
           <CardContent className="grid gap-4">
             {deliveries.length === 0 ? (
               <p className="text-sm text-subtle">
-                {o.status === "confirmed" ? "Waiting to be given to a delivery team." : o.status === "draft" ? "Confirm the order before assigning a team." : "Not sent with a team."}
+                {o.status === "confirmed" ? (toFill.length ? "Waiting for stock — it can be given to a team once everything is reserved." : "Waiting to be given to a delivery team.") : o.status === "draft" ? "Confirm the order before assigning a team." : "Not sent with a team."}
               </p>
             ) : (
               <ol className="grid gap-3">
@@ -276,15 +295,14 @@ async function OrderDetail({ params, searchParams }: Props) {
             {current?.onVehicle && <p className="text-xs text-subtle">The goods are loaded on the vehicle.</p>}
             {assign && current?.status === "assigned" && !current.onVehicle && (
               <div className="flex flex-wrap gap-2">
-                <AssignDialogButton
+                <AssignRouteButton
                   orderId={o.id}
                   orderNumber={o.number}
-                  areaId={o.areaId}
-                  teams={teams}
-                  currentTeamId={current.teamId}
-                  defaultDate={current.deliveryDate}
-                  minDate={today}
-                  label="Change team"
+                  routes={routes}
+                  defaultRouteId={c.routeId}
+                  preferredDate={current.deliveryDate}
+                  today={today}
+                  label="Change route"
                   variant="outline"
                 />
                 <ActionButton

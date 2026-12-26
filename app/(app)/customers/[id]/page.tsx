@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ClipboardList, CreditCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, StickyNote, Store, Wallet } from "lucide-react";
+import { ArrowLeft, ClipboardList, CreditCard, Hash, IdCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, Route as RouteIcon, StickyNote, Store, UserRound, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -13,18 +13,19 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { CardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
-import { authorize, requireUser } from "@/lib/auth/dal";
+import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
-import { getCustomer } from "@/lib/data/customers";
+import { customerDeliveryBills, customerTotals, getCustomer } from "@/lib/data/customers";
+import { customerRoute } from "@/lib/data/routes";
 import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
-import { listSales } from "@/lib/data/pos";
 import { customerPlans } from "@/lib/data/installments";
 import { customerAccount } from "@/lib/data/payments";
 import { firstParam, parsePage } from "@/lib/data/search";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { PLAN_STATE } from "@/lib/installment-labels";
-import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
+import { cn } from "@/lib/utils";
+import { describeVisit } from "@/lib/route-labels";
 import { setCustomerActive } from "../actions";
 import { OrderTable } from "../../orders/order-table";
 
@@ -71,17 +72,30 @@ async function Customer({ params, searchParams }: Props) {
   if (!allowed) return <AccessDenied />;
   const { id } = await params;
   const sp = await searchParams;
-  const data = await getCustomer(id);
+  const [data, route] = await Promise.all([getCustomer(id), customerRoute(id, todayIso())]);
   if (!data) notFound();
-  const { customer: c, areaName, stats } = data;
+  const { customer: c, areaName, createdByName, stats } = data;
+  const manageRoutes = can(user.role, "routes.manage");
   const manage = can(user.role, "customers.manage");
   const canOrder = can(user.role, "orders.create") && c.isActive;
 
-  const tiles = [
+  // Money figures only for roles that see or collect payments.
+  const money = can(user.role, "payments.view") || can(user.role, "payments.collect");
+  const totals = money ? await customerTotals(c.id) : null;
+  const remaining = totals ? Math.round((totals.billed - totals.paid) * 100) / 100 : 0;
+  const tiles: { label: string; value: string; icon: typeof Phone; tone?: "bad" | "good" }[] = [
     { label: "Orders", value: String(stats.orders), icon: ClipboardList },
-    { label: "Open order value", value: formatMoney(stats.openValue), icon: Wallet },
-    { label: "Delivered value", value: formatMoney(stats.lifetimeValue), icon: Store },
-    { label: "Credit limit", value: c.creditLimit > 0 ? formatMoney(c.creditLimit) : "Cash only", icon: CreditCard },
+    ...(totals
+      ? [
+          // Billed − paid = remaining, so the three always add up.
+          { label: "Total billed", value: formatMoney(totals.billed), icon: Store },
+          { label: "Paid", value: formatMoney(totals.paid), icon: Wallet, tone: "good" as const },
+          { label: remaining < -0.005 ? "In credit" : "Remaining to pay", value: formatMoney(Math.abs(remaining)), icon: CreditCard, tone: remaining > 0.005 ? ("bad" as const) : undefined },
+        ]
+      : [
+          { label: "Delivered value", value: formatMoney(stats.lifetimeValue), icon: Store },
+          { label: "Open order value", value: formatMoney(stats.openValue), icon: Wallet },
+        ]),
   ];
 
   return (
@@ -98,7 +112,6 @@ async function Customer({ params, searchParams }: Props) {
               <div className="flex flex-wrap items-center gap-2 text-sm text-subtle">
                 {c.businessName && <span>{c.name}</span>}
                 <span className="font-mono text-xs">{c.code}</span>
-                <Badge variant={c.type === "wholesale" ? "default" : "muted"}>{CUSTOMER_TYPES[c.type]}</Badge>
                 {!c.isActive && <Badge variant="destructive">Inactive</Badge>}
               </div>
             </div>
@@ -133,14 +146,14 @@ async function Customer({ params, searchParams }: Props) {
       </Card>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {tiles.map(({ label, value, icon: Icon }) => (
+        {tiles.map(({ label, value, icon: Icon, tone }) => (
           <Card key={label} className="animate-in">
             <CardContent className="flex items-center gap-3 p-4">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Icon className="size-5" aria-hidden />
               </span>
               <div className="grid min-w-0 leading-tight">
-                <span className="truncate text-lg font-extrabold tabular-nums">{value}</span>
+                <span className={cn("truncate text-lg font-extrabold tabular-nums", tone === "bad" && "text-destructive", tone === "good" && "text-[color-mix(in_oklch,var(--chart-4)_70%,var(--foreground))]")}>{value}</span>
                 <span className="text-xs text-subtle">{label}</span>
               </div>
             </CardContent>
@@ -151,7 +164,9 @@ async function Customer({ params, searchParams }: Props) {
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="animate-in content-start">
           <CardHeader>
-            <CardTitle>Contact & delivery</CardTitle>
+            <CardTitle className="flex items-center gap-2">
+              <UserRound className="size-4 text-primary" aria-hidden /> Profile
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="grid gap-5">
@@ -168,9 +183,33 @@ async function Customer({ params, searchParams }: Props) {
                   </>
                 )}
               </Row>
+              <Row icon={IdCard} label="National ID (NIC)">
+                {c.nic ? <span className="font-mono">{c.nic}</span> : <span className="text-subtle">Not recorded</span>}
+              </Row>
               <Row icon={MapPin} label="Address & area">
                 {c.address ?? "—"}
                 {areaName && <span className="block text-xs text-subtle">Area: {areaName}</span>}
+              </Row>
+              <Row icon={RouteIcon} label="Sales route">
+                {route ? (
+                  <>
+                    <Link href={`/routes/${route.id}`} className="text-primary hover:underline">
+                      {route.code} · {route.name}
+                    </Link>
+                    <span className="block text-xs text-subtle">
+                      {route.stop ? `Stop ${route.stop} of ${route.stops}` : `${route.stops} stops`} · {route.nextVisit ? `next visit ${describeVisit(route.nextVisit, todayIso())}` : "no visit planned"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-subtle">Not on a route</span>
+                    {manageRoutes && manage && (
+                      <Link href={`/customers/${c.id}/edit#routeId`} className="block text-xs text-primary hover:underline">
+                        Put on a route
+                      </Link>
+                    )}
+                  </>
+                )}
               </Row>
               {c.notes && (
                 <Row icon={StickyNote} label="Notes">
@@ -180,6 +219,13 @@ async function Customer({ params, searchParams }: Props) {
               <Row icon={ClipboardList} label="Customer since">
                 {formatDate(c.createdAt)}
                 {stats.firstOrderAt ? ` · first order ${formatDate(stats.firstOrderAt)}` : ""}
+                {createdByName && <span className="block text-xs text-subtle">Added by {createdByName}</span>}
+              </Row>
+              <Row icon={Hash} label="Customer code">
+                <span className="font-mono">{c.code}</span>
+                <span className="block text-xs text-subtle">
+                  {stats.orders} order{stats.orders === 1 ? "" : "s"} · {stats.open} open · {stats.delivered} delivered · last change {formatDate(c.updatedAt)}
+                </span>
               </Row>
             </dl>
           </CardContent>
@@ -189,9 +235,9 @@ async function Customer({ params, searchParams }: Props) {
           <Suspense fallback={<TableSkeleton rows={4} />}>
             <CustomerOrders customerId={c.id} page={parsePage(sp.page)} canSeeOrders={can(user.role, "orders.view")} />
           </Suspense>
-          {can(user.role, "sales.view") && (
+          {(can(user.role, "delivery.view") || can(user.role, "payments.view") || can(user.role, "orders.view")) && (
             <Suspense fallback={<TableSkeleton rows={3} />}>
-              <CustomerSales customerId={c.id} />
+              <DeliveryBills customerId={c.id} showMoney={can(user.role, "payments.view") || can(user.role, "payments.collect")} />
             </Suspense>
           )}
           {(can(user.role, "payments.view") || can(user.role, "payments.collect")) && (
@@ -227,39 +273,50 @@ async function CustomerOrders({ customerId, page, canSeeOrders }: { customerId: 
   );
 }
 
-async function CustomerSales({ customerId }: { customerId: string }) {
-  const user = await requireUser();
-  const { rows, completed, value } = await listSales({ customerId, page: 1, pageSize: 8 }, user);
-  if (!rows.length) return null;
+
+async function DeliveryBills({ customerId, showMoney }: { customerId: string; showMoney: boolean }) {
+  const bills = await customerDeliveryBills(customerId, 10);
+  if (!bills.length) return null;
   return (
     <Card className="animate-in overflow-hidden">
       <CardHeader className="pb-4 sm:pb-4">
-        <CardTitle>POS invoices</CardTitle>
-        <CardDescription>
-          {completed} invoice{completed === 1 ? "" : "s"} · {formatMoney(value)} bought from the vehicles
-        </CardDescription>
+        <CardTitle>Delivery bills</CardTitle>
+        <CardDescription>What was handed over, what was paid then and what remained. Open one to print it again.</CardDescription>
       </CardHeader>
       <ul className="divide-y divide-border border-t border-border">
-        {rows.map((r) => (
-          <li key={r.id}>
-            <Link href={`/sales/${r.id}`} className="flex items-center justify-between gap-3 px-5 py-3 text-sm hover:bg-canvas/80 sm:px-6">
-              <span className="grid leading-tight">
-                <span className="font-mono font-semibold">{r.number}</span>
-                <span className="text-xs text-subtle">
-                  {formatDate(r.createdAt)} · {r.sellerName} · {r.paymentMethod === "cash" ? "cash" : "credit"}
+        {bills.map((b) => {
+          const remaining = Math.max(0, Math.round((b.total - b.paid) * 100) / 100);
+          return (
+            <li key={b.id}>
+              <Link href={`/deliveries/${b.id}/bill`} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-5 py-3 text-sm hover:bg-canvas/80 sm:px-6">
+                <span className="grid min-w-0 leading-tight">
+                  <span className="font-mono font-semibold">{b.number}</span>
+                  <span className="truncate text-xs text-subtle">
+                    {formatDate(b.completedAt)} · {b.orderNumber}
+                    {b.vehicle ? ` · ${b.vehicle}` : ""}
+                  </span>
                 </span>
-              </span>
-              <span className={r.status === "voided" ? "text-subtle line-through tabular-nums" : "font-semibold tabular-nums"}>{formatMoney(r.total)}</span>
-            </Link>
-          </li>
-        ))}
+                {showMoney ? (
+                  <span className="grid justify-items-end leading-tight tabular-nums">
+                    <span className="font-semibold">{formatMoney(b.total)}</span>
+                    <span className="text-xs text-subtle">
+                      paid {formatMoney(b.paid)} · <span className={remaining > 0.005 ? "font-semibold text-destructive" : ""}>left {formatMoney(remaining)}</span>
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-primary">Bill</span>
+                )}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </Card>
   );
 }
 
 async function AccountCard({ customerId, canRecord }: { customerId: string; canRecord: boolean }) {
-  const [account, plans] = await Promise.all([customerAccount(customerId), customerPlans(customerId, todayIso())]);
+  const [account, plans, totals] = await Promise.all([customerAccount(customerId), customerPlans(customerId, todayIso()), customerTotals(customerId)]);
   if (!account) return null;
   const owes = account.balance > 0.005;
   return (
@@ -288,9 +345,17 @@ async function AccountCard({ customerId, canRecord }: { customerId: string; canR
         </div>
       </CardHeader>
       <CardContent className="grid gap-3">
-        <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
           <div className="surface-muted grid rounded-lg px-3 py-2">
-            <dt className="text-[11px] text-subtle">{account.balance < -0.005 ? "In credit" : "Owes"}</dt>
+            <dt className="text-[11px] text-subtle">Billed to date</dt>
+            <dd className="font-semibold tabular-nums">{formatMoney(totals.billed)}</dd>
+          </div>
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">Paid to date</dt>
+            <dd className="font-semibold tabular-nums">{formatMoney(totals.paid)}</dd>
+          </div>
+          <div className="surface-muted grid rounded-lg px-3 py-2">
+            <dt className="text-[11px] text-subtle">{account.balance < -0.005 ? "In credit" : "Remaining (owes)"}</dt>
             <dd className={owes ? "text-lg font-extrabold text-destructive tabular-nums" : "text-lg font-extrabold tabular-nums"}>{formatMoney(Math.abs(account.balance))}</dd>
           </div>
           <div className="surface-muted grid rounded-lg px-3 py-2">

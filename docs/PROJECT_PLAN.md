@@ -928,6 +928,150 @@ prerender" error on the local database; it now reads at request time.
 
 ---
 
+### Add-on — Vehicle loadings and returns retired ✅
+
+**Status:** Done (27 Dec 2026). Migration `0021_retire_vehicle_stock` (one-time cleanup).
+
+- `/transfers…`, `/returns…` and `/returns/discrepancies` redirect to `/vehicles`; "Vehicle Stock"
+  left the menu, and loading / return links left the dashboard, Today's run and vehicle stock
+  pages. Crews deliver ordered goods straight from the warehouse (deliveries already supported
+  `onVehicle = false`). `transfers/stock-ui.tsx` stays (shared tiles/tabs used by other pages).
+- The migration cancelled pending loadings and returns, moved stock still on vehicles (and any
+  reservation held there) back to the warehouse with ledger rows on both sides, set
+  `deliveries.on_vehicle = false`, wrote off open discrepancies, and logged it in the audit log.
+
+### Add-on — No field POS; delivery bills (Total / Paid / Remaining) ✅
+
+**Status:** Done (27 Dec 2026). Migration `0020_delivery_collected` (`deliveries.collected_amount`,
+backfilled from the delivery payments).
+
+- `/pos` redirects to `/deliveries/today`; "Field POS" left the menu, dashboard and Sales page.
+  Old POS invoices/receipts stay under Sales.
+- Recording a delivery stores what was paid then; the form shows Total / Paid now / Remaining and
+  then opens `/deliveries/[id]/bill` — a 58 mm / 80 mm / A4 bill (`components/delivery-bill.tsx`,
+  `lib/data/delivery-bill.ts`): lines × net price, order discount, TOTAL, Paid now (method),
+  REMAINING, the customer's total balance.
+- Shown everywhere it matters: delivery page (totals + Print bill), delivery lists (paid · left),
+  trip report (deliveries Total/Paid/Remaining + totals; income shows paid vs on account),
+  customers list (remaining with billed · paid), customer page (billed / paid to date, Delivery
+  bills list linking to each bill).
+- Fixed: the credit-limit check at delivery counted the delivery twice (it is marked delivered
+  before the check) — `assertCreditLimit(…, alreadyCounted)`.
+
+### Add-on — Trip report: crew, products, income & expenses ✅
+
+**Status:** Done (26 Dec 2026). Migration `0019_trip_expenses`.
+
+- `trip_expenses` (vehicle, expense_date, category food|fuel|other, description — required for
+  other, amount > 0, who). Added by the vehicle's crew leader for today/yesterday
+  (`canRecordTripExpenses`) or by delivery.manage for any past day; removed by the same people.
+  Audit `trip.expense` / `trip.expense_delete`.
+- Trip report (`/vehicles/[id]/daily-report?date=`): crew that day (`tripCrew` — crew joined by
+  then or who sold that day, with roles), Products table (`tripProductSales`: sold = POS lines +
+  delivered order lines incl. warehouse deliveries; price = actual average; total row), Income
+  (POS sales + delivered value, after discounts), Expenses (by type, total), Total = income −
+  expenses. Print (A4) has the same. Since 27 Dec 2026 the report is deliveries-only: no POS figures
+  (income = delivered orders; products "sold" = delivered lines; crew counts deliveries recorded),
+  no stock-movement table, and the top tiles are Route, Deliveries, Total, Paid, Remaining,
+  Expenses, Total (income − expenses) and — only when there are any — Shortages.
+
+### Add-on — Vehicles replace Teams (crews, route days, trips) ✅
+
+**Status:** Done (26 Dec 2026). Migration `0018_vehicle_crews` (every vehicle without a team gets one,
+named after its plate).
+
+- The Teams page is gone: `/teams…` redirect to `/vehicles` (a team link opens its vehicle's crew);
+  menu item "Vehicles". The `teams` table stays: each vehicle has exactly one team = its **crew**
+  (`lib/crew.ts` `ensureVehicleTeam`, created with the vehicle; deactivating a vehicle frees its
+  crew). So POS, stock requests, returns, payments and team-scoped logins work unchanged.
+- Vehicle page: Crew card (`addCrewMember` / `setCrewRole` / `removeCrewMember`, one leader — a new
+  leader demotes the old one), Route plan (route days from today, `removeRouteFromVehicle`), Trips
+  (`vehicleTrips`: one row per working day — route, loaded qty, deliveries done/failed, delivered
+  value, POS sales, collected, return status; links to the daily report, now titled "Trip" and
+  showing the route).
+- `assignRouteToVehicle(vehicle, route, date)` (routes.manage or delivery.manage): adds the day to
+  the route if needed, replaces the route's vehicle that day, moves the vehicle off another route.
+- Vehicles list: table by default, `?view=grid` cards; filters q / type / route=today|none / status.
+
+### Add-on — Backorders (orders without enough stock) ✅
+
+**Status:** Done (26 Dec 2026). Migration `0017_backorders`.
+
+- `order_items.reserved_quantity`: what the warehouse holds for the line. Confirming reserves what is
+  free (`reserveOrderLines`); `quantity − reserved_quantity` of a *confirmed* order is still to fill.
+  Existing reserving orders were backfilled as fully reserved.
+- Stock in: `postMovement` with a positive quantity calls `fillBackorders` (oldest confirmed order
+  first, history note per order). Vehicle-return checks pass `fillBackorders: false` so the vehicle's
+  undelivered orders get their goods back first, then fill. Cancel / edit release only what the
+  order holds (`releaseOrderLines`) and hand freed stock to waiting orders.
+- A confirmed order with anything to fill can't be assigned (server check + disabled on the board),
+  so delivery/loading code still sees fully reserved orders only.
+- UI: order page banner + "To fill" column; "Waiting for stock" badge in order lists; inventory page
+  section, column and filter; report `backorders` (by product, by order). `invalidate("stock")`
+  also expires `orders`.
+
+### Add-on — Sales routes ✅
+
+**Status:** Done (26 Dec 2026). Migration `0011_routes`.
+
+**Delivers**
+- **Routes section** (`/routes`, in the menu under Operations): every route as a card with its
+  next visit and number of planned visits, team and leader, customer count and, for money roles,
+  what its customers owe. Tiles: routes, running today, active customers on / not on a route (the
+  latter links to `/customers?route=none`). A **route calendar** (month grid, `?month=YYYY-MM`)
+  shows which routes run each day, with the month's visits listed below.
+- **Route number** (change request 26 Dec 2026, migration `0013_route_numbers`): every route has a
+  unique number (`routes.code`, case-insensitive) next to its name — suggested as the next `RT-###`,
+  editable; existing routes were numbered RT-001… by age. Shown on cards, the route page, the
+  calendar, the customer profile/list and pickers. In the New route form the visit calendar is
+  optional: hidden behind **Add visit dates** (open automatically when editing a route that has visits).
+- **Vehicle per route day** (change request 26 Dec 2026, migration `0015_route_visit_vehicles`):
+  `route_visits.vehicle_id` (→ vehicles, set null). Picked per visit (today or later) in the visits
+  list under the routes calendar and beside each upcoming visit on the route page; saves at once
+  (`setVisitVehicle`). One route per vehicle per day: taken vehicles are disabled in the list, the
+  action refuses, and a partial unique index (vehicle, date) backs it up. Cards show the next visit's
+  vehicle. Visits keep their vehicle when the route's dates are edited; removing a day removes it.
+- **Route vehicle** (change request 26 Dec 2026, migration `0016_route_vehicle`): `routes.vehicle_id`.
+  Set from the route card or route page (`setRouteVehicle`); it is written into the route's visit days
+  from today on that are empty or had the previous route vehicle (`applyRouteVehicle`), and new days
+  start with it (`vehicleForNewDays`). Days where the vehicle is on another route stay empty, are
+  named in the message and counted on the card; days set by hand are kept.
+- **Visit dates on a calendar** (change request 26 Dec 2026, replaces weekdays): the route form has
+  a month calendar to click the days a route runs; the route page has a **visit calendar** where
+  managers click a day to add/remove a visit (saves at once, optimistic). Days before today are
+  history: shown, never changed — the form only replaces visits from today on.
+- **Add / edit / delete routes** (permission `routes.manage`, Admin only by default; grantable on
+  Roles & Access): number, name (unique, any case), description, visit dates. No team field (removed
+  26 Dec 2026; `routes.team_id` is left in the table unused). Deleting
+  a route keeps its customers — they just become "not on a route".
+- **Route page** (`/routes/<id>`): the stops in visiting order with phone, address, area, type,
+  last order and balance. **New customer** opens the customer form with the route pre-selected and
+  returns to the route; **Add existing customers** searches all customers (default: active ones on
+  no route), ticks several, and appends them in tick order — customers on another route are moved
+  and that route's stops close up. Move up/down, remove from route.
+- **Customer profile** shows the route (link), stop "n of m", visit days and team, plus type &
+  credit, who added the customer, code and order counts. The customer form has a **Sales route**
+  field for `routes.manage` users; other users' edits never change a customer's route.
+- **Customer list**: route filter (incl. "No route") and the route under each customer's area.
+
+**Data:** `routes` (name, description, team → `teams` set null, created by); `route_visits`
+(route → cascade, `visit_date`, PK route + date; migration `0012_route_visit_dates`, which turned
+any saved weekdays into dates for the next 8 weeks and dropped `routes.visit_days`; max 730 dates
+per route);
+`customers.route_id` (→ routes, on delete set null) and `customers.route_stop` (1 = first).
+One route per customer. Stop numbering locks the route row (`lib/routes.ts`: `lockRoute`,
+`nextStop`, `renumberStops`). Areas are unchanged — orders and team coverage still use areas.
+**Code:** `lib/data/routes.ts`, `app/(app)/routes/*`, `lib/route-labels.ts`. Audit actions
+`route.create/update/delete/assign/remove` (calendar clicks log as `route.update`).
+
+**Verification (26 Dec 2026):** typecheck, lint, production build; headless browser on a fresh
+seeded local database (not Neon): create, duplicate-name refusal, assign 4 in order, reorder,
+remove + renumber, new customer from route, profile, edit off route, list filter, rename, phone
+width (390 px, no overflow), delete keeps customers — 20/20 checks passed. Re-run after the
+calendar change: pick dates, past days locked, click-to-add on the route page persists, edit keeps
+visits, route calendar + "running today" on the list — 27/27 passed; migration 0012 checked on a
+copy of a 0011 database (Mon/Thu → 16 dates).
+
 ### Add-on — Unit barcodes & restocking ✅
 
 **Status:** Done (25 Dec 2026). Migration `0010_unit_barcodes`.

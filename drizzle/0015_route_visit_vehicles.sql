@@ -1,0 +1,3 @@
+ALTER TABLE "route_visits" ADD COLUMN "vehicle_id" uuid;--> statement-breakpoint
+ALTER TABLE "route_visits" ADD CONSTRAINT "route_visits_vehicle_id_vehicles_id_fk" FOREIGN KEY ("vehicle_id") REFERENCES "public"."vehicles"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "route_visits_vehicle_day_key" ON "route_visits" USING btree ("vehicle_id","visit_date") WHERE "route_visits"."vehicle_id" is not null;

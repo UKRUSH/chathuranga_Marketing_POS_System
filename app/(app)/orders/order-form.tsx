@@ -227,7 +227,7 @@ export function OrderForm({
               {short.length > 0 && (
                 <p className="flex gap-1.5 text-xs font-semibold text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
                   <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  Not enough stock for {short.length} product{short.length === 1 ? "" : "s"}. You can save a draft, but confirming needs the stock.
+                  Not enough stock for {short.length} product{short.length === 1 ? "" : "s"}. You can still confirm: what is in stock is reserved, and the rest is filled automatically when stock arrives.
                 </p>
               )}
               <div className="mt-2 grid gap-2">
@@ -244,7 +244,7 @@ export function OrderForm({
                 </Link>
               </div>
               <p className="text-xs text-subtle">
-                {isConfirmed ? "Saving re-checks stock and updates the reservation." : "Confirming reserves the stock so nobody else can sell it."}
+                {isConfirmed ? "Saving re-checks stock and updates the reservation." : "Confirming reserves what is in stock so nobody else can sell it; anything missing waits for stock."}
               </p>
             </CardContent>
           </Card>
@@ -591,7 +591,7 @@ function LineRow({ line, onChange, onRemove }: { line: OrderLine; onChange: (p: 
           {belowFloor && m && <p className="text-destructive">Below the lowest allowed price — minimum {formatMoney(m.floor)} for this line.</p>}
           {shortBy > 0 && (
             <p className="text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
-              Only {formatQty(Math.max(p.available, 0), p.unit)} available — short by {formatQty(shortBy, p.unit)}.
+              Only {formatQty(Math.max(p.available, 0), p.unit)} available — {formatQty(shortBy, p.unit)} will wait for stock.
             </p>
           )}
         </div>

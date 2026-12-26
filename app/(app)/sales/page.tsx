@@ -2,7 +2,7 @@ import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { Banknote, CircleSlash, CreditCard, Percent, Receipt, RotateCcw, Search, Settings2, ShoppingBag, ShoppingCart, SlidersHorizontal, Store, TrendingUp, Truck, Wallet, X, type LucideIcon } from "lucide-react";
+import { Banknote, CircleSlash, CreditCard, Percent, Receipt, RotateCcw, Search, Settings2, ShoppingBag, SlidersHorizontal, Store, TrendingUp, Truck, Wallet, X, type LucideIcon } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Avatar } from "@/components/ui/avatar";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -63,11 +63,6 @@ async function HeaderActions() {
       {can(user.role, "users.manage") && (
         <Link href="/sales/settings" className={buttonVariants({ variant: "outline" })}>
           <Settings2 /> Discount limit
-        </Link>
-      )}
-      {can(user.role, "pos.use") && (
-        <Link href="/pos" className={buttonVariants()}>
-          <ShoppingCart /> Open POS
         </Link>
       )}
     </>
@@ -353,14 +348,7 @@ async function Sales({ searchParams }: Pick<Props, "searchParams">) {
           <EmptyState
             icon={Receipt}
             title="No sales in this period"
-            description={f.from === today && f.to === today ? "Sales made on the field POS today will appear here." : "Try another period or clear the search."}
-            action={
-              can(user.role, "pos.use") ? (
-                <Link href="/pos" className={buttonVariants({ size: "sm" })}>
-                  <ShoppingCart /> Open POS
-                </Link>
-              ) : undefined
-            }
+            description={f.from === today && f.to === today ? "Earlier field POS sales. The crews now bill customers when they deliver orders." : "Try another period or clear the search."}
           />
         ) : (
           <Table>

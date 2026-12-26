@@ -5,8 +5,10 @@ export type CustomerFormValues = {
   businessName: string;
   phone: string;
   phone2: string;
+  nic: string;
   address: string;
-  areaId: string;
+  areaName: string;
+  routeId: string;
   type: string;
   creditLimit: string;
   notes: string;
@@ -17,8 +19,10 @@ export const EMPTY_CUSTOMER: CustomerFormValues = {
   businessName: "",
   phone: "",
   phone2: "",
+  nic: "",
   address: "",
-  areaId: "",
+  areaName: "",
+  routeId: "",
   type: "retail",
   creditLimit: "0",
   notes: "",

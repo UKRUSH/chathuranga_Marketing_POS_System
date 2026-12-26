@@ -308,4 +308,102 @@ const slowMoving: ReportDef = {
   },
 };
 
-export const INVENTORY_REPORTS = [stockOnHand, stockMovements, damagedStock, slowMoving];
+/* ---------------- Orders waiting for stock (backorders) ---------------- */
+
+const backorders: ReportDef = {
+  slug: "backorders",
+  title: "Orders waiting for stock",
+  description: "Confirmed orders that need more than the warehouse had: what is still to fill, by product and by order.",
+  section: "Inventory",
+  allowed: access.inventory,
+  snapshot: true,
+  defaults: {},
+  filters: (o, user) => scopeFilters(o, user, ["category"]),
+  async run(p, ctx) {
+    const lines = await rows<{
+      number: string; customer: string; phone: string; confirmed_at: string | null; created_at: string; delivery_date: string;
+      name: string; sku: string; unit: string; quantity: string; reserved: string; on_hand: string; ws_reserved: string;
+    }>(sql`
+      select o.number, coalesce(c.business_name, c.name) as customer, o.contact_phone as phone, o.confirmed_at, o.created_at, o.delivery_date::text as delivery_date,
+             p.name, p.sku, p.unit, oi.quantity, oi.reserved_quantity as reserved,
+             coalesce(ws.on_hand, 0) as on_hand, coalesce(ws.reserved, 0) as ws_reserved
+        from order_items oi
+        join orders o on o.id = oi.order_id
+        join customers c on c.id = o.customer_id
+        join products p on p.id = oi.product_id
+        left join warehouse_stock ws on ws.product_id = p.id
+       where o.status = 'confirmed' and oi.quantity > oi.reserved_quantity ${categoryFilter(p.category)}
+       order by coalesce(o.confirmed_at, o.created_at), o.number, p.name`);
+    const orderRows = lines.map((r) => ({
+      since: new Date(r.confirmed_at ?? r.created_at).toISOString(),
+      number: r.number,
+      customer: r.customer,
+      phone: r.phone,
+      delivery: r.delivery_date,
+      name: r.name,
+      sku: r.sku,
+      ordered: num(r.quantity),
+      reserved: num(r.reserved),
+      to_fill: round2(num(r.quantity) - num(r.reserved)),
+    }));
+    const byProduct = new Map<string, { name: string; sku: string; unit: string; to_fill: number; orders: Set<string>; free: number; since: string }>();
+    for (const r of lines) {
+      const k = r.sku;
+      const e = byProduct.get(k) ?? { name: r.name, sku: r.sku, unit: r.unit, to_fill: 0, orders: new Set<string>(), free: Math.max(0, round2(num(r.on_hand) - num(r.ws_reserved))), since: new Date(r.confirmed_at ?? r.created_at).toISOString() };
+      e.to_fill = round2(e.to_fill + num(r.quantity) - num(r.reserved));
+      e.orders.add(r.number);
+      byProduct.set(k, e);
+    }
+    const productRows = [...byProduct.values()]
+      .map((e) => ({ name: e.name, sku: e.sku, to_fill: e.to_fill, free: e.free, orders: e.orders.size, since: e.since }))
+      .sort((a, b) => a.since.localeCompare(b.since));
+    const orderCount = new Set(orderRows.map((r) => r.number)).size;
+    return {
+      title: "Orders waiting for stock",
+      subtitle: `As of ${formatDate(new Date())}${ctx.subtitle}`,
+      figures: [
+        { label: "Orders waiting", value: String(orderCount) },
+        { label: "Products to fill", value: String(productRows.length) },
+        { label: "Order lines short", value: String(orderRows.length) },
+      ],
+      chart: { kind: "bar", title: "Most still to fill", labelKey: "name", series: [{ key: "to_fill", label: "Still to fill" }], format: "qty", limit: 10 },
+      tables: [
+        {
+          title: "By product",
+          columns: [
+            { key: "name", label: "Product", width: 2.6 },
+            { key: "sku", label: "SKU", width: 1.3 },
+            { key: "to_fill", label: "Still to fill", format: "qty" },
+            { key: "free", label: "Free in warehouse", format: "qty" },
+            { key: "orders", label: "Orders", format: "qty" },
+            { key: "since", label: "Oldest order", format: "date", width: 1.2 },
+          ],
+          rows: productRows,
+          empty: "No order is waiting for stock.",
+        },
+        {
+          title: "By order",
+          columns: [
+            { key: "since", label: "Confirmed", format: "date", width: 1.2 },
+            { key: "number", label: "Order", width: 1.5 },
+            { key: "customer", label: "Customer", width: 2 },
+            { key: "phone", label: "Phone", width: 1.3 },
+            { key: "delivery", label: "Delivery date", format: "date", width: 1.2 },
+            { key: "name", label: "Product", width: 2.2 },
+            { key: "ordered", label: "Ordered", format: "qty" },
+            { key: "reserved", label: "Reserved", format: "qty" },
+            { key: "to_fill", label: "Still to fill", format: "qty" },
+          ],
+          rows: orderRows,
+          empty: "No order is waiting for stock.",
+        },
+      ],
+      notes: [
+        "An order can be confirmed with too little stock. What is in the warehouse is reserved for it; the rest is reserved automatically when stock arrives, oldest order first.",
+        "An order goes to a delivery team only once everything is reserved.",
+      ],
+    };
+  },
+};
+
+export const INVENTORY_REPORTS = [stockOnHand, backorders, stockMovements, damagedStock, slowMoving];

@@ -8,7 +8,6 @@ import {
   FileBarChart2,
   UserCog,
   Receipt as ReceiptIcon,
-  ShoppingCart as ShoppingCartIcon,
   CircleX,
   Navigation,
   PackageCheck,
@@ -228,24 +227,6 @@ function quickActions(role: Parameters<typeof can>[0]): QuickAction[] {
       href: "/deliveries/assign",
       label: "Assign orders",
       icon: ClipboardList,
-    },
-    {
-      show: can(role, "pos.use"),
-      href: "/pos",
-      label: "Open POS",
-      icon: ShoppingCartIcon,
-    },
-    {
-      show: can(role, "transfers.request"),
-      href: "/transfers/new",
-      label: "Request loading",
-      icon: Truck,
-    },
-    {
-      show: can(role, "transfers.approve"),
-      href: "/transfers?status=pending",
-      label: "Loadings",
-      icon: Truck,
     },
     {
       show: can(role, "inventory.manage"),
@@ -743,15 +724,9 @@ async function SalesCard() {
           <CardTitle>{scoped ? (can(user.role, "discounts.authorize") ? "Team sales" : "My sales") : "Field sales"}</CardTitle>
           <CardDescription>{formatMoney(s.monthValue)} this month</CardDescription>
         </div>
-        {can(user.role, "pos.use") ? (
-          <Link href="/pos" className={buttonVariants({ size: "sm" })}>
-            <ShoppingCartIcon /> Open POS
-          </Link>
-        ) : (
-          <Link href="/sales" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Sales <ArrowRight />
-          </Link>
-        )}
+        <Link href="/sales" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          Sales <ArrowRight />
+        </Link>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2">
         <Link href="/sales" className="surface-muted flex items-center gap-3 rounded-lg p-3.5 transition-colors hover:bg-accent/50">

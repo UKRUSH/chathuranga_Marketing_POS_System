@@ -20,21 +20,21 @@ async function main() {
     tuneNetworkForRemoteDb();
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
-    const { migrate } = await import("drizzle-orm/node-postgres/migrator");
+    const { applyPendingMigrations } = await import("../lib/db/migrate");
     const pool = new Pool({ connectionString: url, max: 1 });
-    await migrate(drizzle(pool), { migrationsFolder });
+    const applied = await applyPendingMigrations(drizzle(pool) as never, migrationsFolder);
     await pool.end();
-    console.log("Migrations applied to DATABASE_URL.");
+    console.log(applied.length ? `Applied to DATABASE_URL: ${applied.join(", ")}` : "DATABASE_URL is up to date — nothing to apply.");
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
-    const { migrate } = await import("drizzle-orm/pglite/migrator");
+    const { applyPendingMigrations } = await import("../lib/db/migrate");
     const dataDir = path.resolve(process.env.PGLITE_DATA_DIR || ".data/pglite");
     fs.mkdirSync(dataDir, { recursive: true });
     const client = await PGlite.create(dataDir);
-    await migrate(drizzle(client), { migrationsFolder });
+    const applied = await applyPendingMigrations(drizzle(client) as never, migrationsFolder);
     await client.close();
-    console.log(`Migrations applied to local database at ${dataDir}.`);
+    console.log(applied.length ? `Applied to the local database at ${dataDir}: ${applied.join(", ")}` : `The local database at ${dataDir} is up to date.`);
   }
 }
 

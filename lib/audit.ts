@@ -140,6 +140,20 @@ export const AUDIT_ACTION_GROUPS: Record<string, { label: string; actions: Recor
     label: "Areas",
     actions: { "area.create": "Area created", "area.update": "Area updated", "area.status": "Area activated / deactivated" },
   },
+  trip: {
+    label: "Trip expenses",
+    actions: { "trip.expense": "Trip expense added", "trip.expense_delete": "Trip expense removed" },
+  },
+  route: {
+    label: "Routes",
+    actions: {
+      "route.create": "Route created",
+      "route.update": "Route updated",
+      "route.delete": "Route deleted",
+      "route.assign": "Customers added to route",
+      "route.remove": "Customer removed from route",
+    },
+  },
   order: {
     label: "Orders",
     actions: {

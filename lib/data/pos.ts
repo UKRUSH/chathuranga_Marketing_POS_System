@@ -274,6 +274,8 @@ export async function vehicleDaySales(vehicleId: string, date: string) {
       value: sql<number>`coalesce(sum(${s.total}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
       cash: sql<number>`coalesce(sum(${s.total}) filter (where ${s.status} = 'completed' and ${s.paymentMethod} = 'cash'), 0)`.mapWith(Number),
       credit: sql<number>`coalesce(sum(${s.total}) filter (where ${s.status} = 'completed' and ${s.paymentMethod} = 'credit'), 0)`.mapWith(Number),
+      /** Paid at the till (the rest went on the customer's account). */
+      paid: sql<number>`coalesce(sum(${s.paidAtSale}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
       voided: sql<number>`count(*) filter (where ${s.status} = 'voided')`.mapWith(Number),
     })
     .from(s)

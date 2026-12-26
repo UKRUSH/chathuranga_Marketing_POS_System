@@ -58,9 +58,15 @@ says so.
    npm run db:migrate      # reads DATABASE_URL from .env.local
    ```
 
-   Migrations `0000` → `0008` are applied in order; running it again is safe (already-applied
-   migrations are skipped). **Run `npm run db:migrate` before every deployment that adds a
-   migration** — the app does not migrate a production database by itself.
+   Migrations are applied in order; running it again is safe (already-applied migrations are
+   skipped). **The app also does this by itself:** the first time a server process connects, it
+   applies any migration the database hasn't recorded (one transaction, under an advisory lock, so
+   several instances starting together are fine). Set `AUTO_MIGRATE=false` to turn that off and use
+   only `npm run db:migrate`.
+
+   Each migration is checked by its own timestamp (`lib/db/migrate.ts`), not drizzle's "newest
+   recorded" rule — so a newer migration recorded by another project sharing the database can't
+   make this app skip its own. To see what is applied: `npx tsx scripts/db-status.ts` (read-only).
 
    | Migration | Part | Adds |
    |---|---|---|
@@ -187,7 +193,7 @@ Do these in order on launch day.
 
 | Task | How |
 |---|---|
-| Update the app | `git pull`, `npm ci`, `npm run db:migrate` (if a new migration came with it), `npm run build`, restart |
+| Update the app | `git pull`, `npm ci`, `npm run build`, restart (new migrations apply on start; or run `npm run db:migrate` first) |
 | Check it's healthy | `/api/health`; the host's logs |
 | Old notifications | Removed automatically after 90 days |
 | Someone forgot their password | Admin → Employees → the person → *Reset password* (gives a one-time temporary password) |

@@ -68,7 +68,25 @@ itself — no need to refresh:
 
 The people who assign teams get a notification for every confirmed order.
 
+### Orders when stock is short
+- You can **confirm an order even when the warehouse doesn't have enough**. What is in stock is
+  reserved; the rest shows on the order as **To fill** with a "Waiting for stock" banner.
+- When stock arrives (goods received, an adjustment, a vehicle return) it goes to waiting orders
+  automatically, **oldest order first**. The order's timeline notes it.
+- A waiting order can't be given to a delivery team until everything is reserved — on the assign
+  screen it shows "Waiting for stock" and can't be ticked.
+- **Inventory** shows "Orders waiting for stock" at the top (how much each product still needs, for
+  how many orders, since when) with a **Receive** button and **Print (A4)** — a "Stock needed for
+  orders" sheet on the letterhead (product ID, name, how much is still needed, for how many orders,
+  since when) to hand to the supplier or store keeper; choose "Save as PDF" to keep a copy, a **To fill** column and an "Orders
+  waiting" filter. **Reports → Orders waiting for stock** lists it by product and by order (export
+  to Excel/PDF).
+
 ### Assign orders to a delivery team
+- On an order's page, **Assign to route**: pick the route (the customer's route is chosen for you)
+  and the delivery date fills in with the route's next visit day. The order goes to the delivery
+  team whose vehicle runs the route that day (set on the Routes page). Days without a vehicle, or
+  whose vehicle has no team, can't be picked. **Change route** moves an assigned order.
 1. **Deliveries → Assign orders**. All confirmed orders waiting for a team are listed.
 2. Choose the team and the day. *Select its areas* ticks the orders in that team's areas.
 3. **Assign**. The team leader and the team's reps are notified on their phones.
@@ -77,8 +95,9 @@ If a delivery fails, you get a notification with the reason. Open the order and 
 with a team, or cancel it.
 
 ### Customers
-- **Customers → New customer**: phone number (must be unique), shop name, area, type
-  (retail/wholesale) and **credit limit** — 0 means cash only.
+- **Customers → New customer**: customer ID (suggested, you can change it), phone number (must
+  be unique), optional **National ID (NIC)** number (old `901234567V` or new 12-digit form; must
+  be unique), shop name, area and route. New customers are retail with cash-only credit.
 - The customer page shows what they owe, their credit left, unpaid invoices and orders, and
   **Statement of account** (printable).
 
@@ -118,13 +137,13 @@ Each product has an **alert level**. When available stock drops to it — or run
 get a notification, the Inventory menu shows a red count, and the dashboard lists the
 products. Reorder before it runs out.
 
-### Vehicle loading (morning)
+### Vehicle loading (morning) — no longer used
 1. A team leader's **loading request** arrives as a notification: *"… asks to load …"*.
 2. Open it from **Vehicle Stock → Loading**. Check the quantities (you can reduce extras),
    then **approve** — the stock moves from the warehouse onto the vehicle and the team is
    notified. Or **reject** with a reason.
 
-### Vehicle returns (evening)
+### Vehicle returns (evening) — no longer used
 1. The team declares what it brings back: notification *"… returned its vehicle stock — count
    and check"*.
 2. **Vehicle Stock → Returns** → open it, **count** good and damaged items and post. The stock
@@ -149,15 +168,13 @@ Works best on a phone. The menu (☰) is at the top left.
   card, cheque, or nothing / on account) → **Confirm delivered** (or **Confirm partial
   delivery**). The system tells you the minimum to collect if the customer is near their
   credit limit.
+  The form shows **Total / Paid now / Remaining** as you type the amount.
+- After confirming, the **bill** opens: choose the paper (58 mm, 80 mm mobile printer, or A4)
+  and **Print bill** for the customer — items, prices, TOTAL, Paid now, REMAINING and their total
+  balance. Reprint any time from the delivery (**Print bill**) or the customer's page.
 - Couldn't deliver? **Not delivered** with the reason. The goods stay on the van.
-
-### Selling from the van — Field POS
-1. **Field POS** → search or scan products (camera barcode scanner) → choose the customer, or
-   *Sell to a walk-in customer*.
-2. **Charge**: cash (change is calculated), card, or on account — or part now, the rest on
-   account. A rep's discount above the limit needs your approval on the spot (your password
-   on their phone).
-3. Print the receipt or share the receipt link with the customer.
+- There is no Field POS any more: the crews deliver ordered goods only. Earlier POS invoices are
+  still under **Sales**.
 
 ### End of the day
 1. **End-of-day return**: declare the good and damaged stock you bring back. Inventory counts it.
@@ -169,7 +186,6 @@ Works best on a phone. The menu (☰) is at the top left.
 ## 5. Sales rep
 
 Same phone screens as the team leader, for your own work:
-- **Field POS** to sell from the van (discounts above your limit need the team leader).
 - **Deliveries → Today's run** for your team's deliveries.
 - **Payments → Record payment** for money collected in the field, and **Cash hand-overs → My
   cash in hand** at the end of the day.
@@ -184,6 +200,34 @@ Everything above, plus:
 - **Employees**: add people (or **Import** a spreadsheet), then **Create login** on each
   person's page to give system access with a role. **Reset password**, **Unlock**, **Disable
   login** when someone leaves (never delete — their history stays).
+- **Routes**: the rounds your teams make. **New route** → route number (suggested, e.g. RT-003; must be
+  unique), route name, and — only if you want — **Add visit dates** to click the days it
+  runs on a calendar (any dates, any month). On a route's page, click a day on its **Visit calendar**
+  to add or remove a visit — it saves at once; past visits stay as history. The **Route calendar**
+  on the Routes page shows every route's days in one month; under it, pick the **vehicle** for each
+  route on each day (also beside each upcoming visit on the route's page). A vehicle can be on only
+  one route a day — vehicles already taken that day are shown but can't be picked. Each route card
+  (and the route's page) also has a **Route vehicle**: picking it fills that vehicle into every
+  upcoming day of the route and into new days you add. Days where it is already on another route
+  are left empty and flagged; a day you changed by hand keeps its own vehicle. On a route's
+  page: **New customer** (saved straight onto the route) or **Add existing customers** (search,
+  tick several, add — a customer on another route is moved). Arrows change the visiting order;
+  the red icon takes a customer off the route (the customer is kept). **Delete** removes the
+  route only — its customers and their history stay. Everyone who sees customers can view
+  routes; only Admin can change them, unless you give another role **routes.manage** on
+  Roles & Access. Each customer's page shows their route and stop number.
+- **Vehicles** (there is no Teams page any more — each vehicle's crew is its delivery team): the
+  list opens as a **table** (switch to **Grid** for cards) with search, type, "route today" and
+  status filters. **Route** on a row (or **Assign route** on the vehicle page) puts the vehicle on
+  a route for a day — the day is added to the route if needed, and a vehicle already on another
+  route that day moves over. On the vehicle's page: **Crew** (add people, set leader / sales rep /
+  driver / helper, remove), **Route plan** (coming route days, take one off), **Trips** (every day
+  it worked: route, loaded, deliveries, POS sales, cash collected, return) — open a trip for its
+  full report: the **crew** that day, each **product** (loaded, sold, returned, price, total, with
+  a grand total), **income** (POS sales + delivered orders), **expenses** and **Total (income −
+  expenses)**. The vehicle's **crew leader** adds the trip's expenses (Fuel, Food, or Other — say
+  what it was) for today or yesterday; the office can add or remove them for any day. Print gives
+  the same on A4.
 - **Roles & Access**: what each role may do.
 - **Audit Log**: every sign-in and every change — who, what, when, from which device.
 - **Returns & refunds** (under Payments): goods returned by customers, money paid back.
@@ -204,9 +248,9 @@ Everything above, plus:
 | Afternoon / evening | Office | Assign tomorrow's orders to teams |
 | Morning | Team leaders | Request loading |
 | Morning | Inventory | Approve loadings |
-| During the day | Teams | Deliver, sell on the POS, collect money |
+| During the day | Vehicle crews | Deliver, sell on the POS, collect money |
 | During the day | Office | Verify bank transfers and cheques |
-| Evening | Teams | End-of-day return, hand over cash |
+| Evening | Vehicle crews | End-of-day return, hand over cash |
 | Evening | Inventory | Count and check returns |
 | Evening | Office | Count and confirm cash hand-overs |
 | Any time | Admin | Dashboard, reports, discrepancies |

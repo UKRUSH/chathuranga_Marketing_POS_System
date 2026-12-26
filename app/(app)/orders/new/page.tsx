@@ -22,7 +22,7 @@ export default function NewOrderPage({ searchParams }: PageProps<"/orders/new">)
       <Link href="/orders" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
         <ArrowLeft /> Orders
       </Link>
-      <PageHeader title="New phone order" description="Find the caller, add products, confirm. Confirming reserves the stock." />
+      <PageHeader title="New phone order" description="Find the caller, add products, confirm. Confirming reserves what is in stock — anything missing waits and is filled when stock arrives." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewOrder searchParams={searchParams} />
       </Suspense>

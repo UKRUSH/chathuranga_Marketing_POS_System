@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import type { CSSProperties } from "react";
 import Link from "next/link";
 import { CalendarClock, Truck } from "lucide-react";
@@ -19,6 +20,8 @@ export type OrderRow = {
   phone: string;
   areaName: string | null;
   items: number;
+  /** Lines still waiting for stock (confirmed orders). */
+  shortLines?: number;
   createdAt?: Date | string;
   teamName?: string | null;
 };
@@ -141,6 +144,11 @@ export function OrderTable({ rows, showCustomer = true, today, now }: { rows: Or
                     <span className="ord-status-dot" aria-hidden />
                     {ORDER_STATUS[r.status].label}
                   </span>
+                  {!!r.shortLines && (
+                    <Badge variant="warning" title="Confirmed with too little stock — filled automatically when stock arrives">
+                      Waiting for stock
+                    </Badge>
+                  )}
                   {step != null && (
                     <span className="ord-steps" aria-hidden>
                       {[0, 1, 2, 3].map((s) => (

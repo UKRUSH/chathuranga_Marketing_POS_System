@@ -12,6 +12,7 @@ import {
   Phone,
   Plus,
   RotateCcw,
+  Route as RouteIcon,
   Search,
   ShoppingBag,
   SlidersHorizontal,
@@ -41,8 +42,9 @@ import {
   listCustomers,
   type CustomerSort,
 } from "@/lib/data/customers";
+import { routeOptions } from "@/lib/data/routes";
 import { firstParam, parsePage } from "@/lib/data/search";
-import { formatMoney, formatRelative } from "@/lib/format";
+import { formatMoney, formatRelative, todayIso } from "@/lib/format";
 import { requestTime } from "@/lib/now";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
@@ -327,6 +329,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
   const f = {
     q: firstParam(sp.q),
     areaId: firstParam(sp.area),
+    routeId: firstParam(sp.route),
     type: typeParam === "retail" || typeParam === "wholesale" ? typeParam : "",
     status: firstParam(sp.status),
     owing: money && firstParam(sp.owing) === "1",
@@ -335,18 +338,20 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
       : "name") as CustomerSort,
   };
   const page = parsePage(sp.page);
-  const [{ rows, total }, areas, overview] = await Promise.all([
+  const [{ rows, total }, areas, routes, overview] = await Promise.all([
     listCustomers({ ...f, page }),
     areaOptions(),
+    routeOptions(todayIso()),
     getOverview(),
   ]);
-  const filtered = Boolean(f.q || f.areaId || f.type || f.status || f.owing);
+  const filtered = Boolean(f.q || f.areaId || f.routeId || f.type || f.status || f.owing);
   const now = requestTime();
 
   const href = (
     o: Partial<{
       q: string;
       area: string;
+      route: string;
       type: string;
       status: string;
       owing: boolean;
@@ -357,6 +362,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     const m = {
       q: f.q,
       area: f.areaId,
+      route: f.routeId,
       type: f.type,
       status: f.status,
       owing: f.owing,
@@ -367,6 +373,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     const params = new URLSearchParams();
     if (m.q) params.set("q", m.q);
     if (m.area) params.set("area", m.area);
+    if (m.route) params.set("route", m.route);
     if (m.type) params.set("type", m.type);
     if (m.status) params.set("status", m.status);
     if (m.owing) params.set("owing", "1");
@@ -380,11 +387,18 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     f.areaId === "none"
       ? "No area"
       : areas.find((a) => a.id === f.areaId)?.label;
+  const routeLabel =
+    f.routeId === "none"
+      ? "No route"
+      : routes.find((r) => r.id === f.routeId)?.label;
   const from = total === 0 ? 0 : (page - 1) * CUSTOMER_PAGE_SIZE + 1;
   const to = Math.min(total, page * CUSTOMER_PAGE_SIZE);
   const pills = [
     ...(f.q ? [{ label: `“${f.q}”`, clear: href({ q: "" }) }] : []),
     ...(areaLabel ? [{ label: areaLabel, clear: href({ area: "" }) }] : []),
+    ...(routeLabel
+      ? [{ label: `Route: ${routeLabel}`, clear: href({ route: "" }) }]
+      : []),
     ...(f.status
       ? [
           {
@@ -445,7 +459,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
               name="q"
               type="search"
               defaultValue={f.q}
-              placeholder="Phone, name, shop or code…"
+              placeholder="Phone, name, shop, NIC or code…"
               aria-label="Search customers"
               className="pl-11"
               autoComplete="off"
@@ -471,7 +485,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Select name="area" defaultValue={f.areaId} aria-label="Area">
             <option value="">All areas</option>
             <option value="none">No area</option>
@@ -481,12 +495,21 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
               </option>
             ))}
           </Select>
+          <Select name="route" defaultValue={f.routeId} aria-label="Route">
+            <option value="">All routes</option>
+            <option value="none">No route</option>
+            {routes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </Select>
           <Select name="status" defaultValue={f.status} aria-label="Status">
             <option value="">Active</option>
             <option value="inactive">Inactive</option>
             <option value="all">Active + inactive</option>
           </Select>
-          <div className="col-span-2 md:col-span-1">
+          <div>
             <Select name="sort" defaultValue={f.sort} aria-label="Sort by">
               {Object.entries(CUSTOMER_SORTS)
                 .filter(([k]) => money || k !== "balance")
@@ -595,11 +618,11 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
               <TR className="hover:bg-transparent">
                 <TH>Customer</TH>
                 <TH>Phone</TH>
-                <TH>Area</TH>
+                <TH>Area · route</TH>
                 <TH>Type</TH>
                 <TH className="text-right">Orders</TH>
                 <TH>Last order</TH>
-                {money && <TH className="text-right">Balance</TH>}
+                {money && <TH className="text-right">Remaining · paid</TH>}
                 {canOrder && (
                   <TH className="w-12">
                     <span className="sr-only">Actions</span>
@@ -663,6 +686,16 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
                       ) : (
                         <span className="text-destructive/80">No area</span>
                       )}
+                      {r.routeName && r.routeId && (
+                        <Link
+                          href={`/routes/${r.routeId}`}
+                          className="relative z-10 flex items-center gap-1 text-xs hover:text-primary"
+                          title={`Route: ${r.routeCode} ${r.routeName}`}
+                        >
+                          <RouteIcon className="size-3 opacity-60" aria-hidden />
+                          {r.routeCode}
+                        </Link>
+                      )}
                     </TD>
                     <TD>
                       <span className="cus-type" data-type={r.type}>
@@ -694,11 +727,16 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
                     </TD>
                     {money && (
                       <TD className="text-right">
-                        <div className="flex justify-end">
+                        <div className="grid justify-items-end gap-0.5">
                           <BalanceCell
                             balance={r.balance}
                             creditLimit={r.creditLimit}
                           />
+                          {r.billed > 0 && (
+                            <span className="text-[11px] whitespace-nowrap text-subtle tabular-nums" title="Billed to date · paid to date">
+                              billed {formatMoney(r.billed)} · paid {formatMoney(r.paid)}
+                            </span>
+                          )}
                         </div>
                       </TD>
                     )}

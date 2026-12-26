@@ -73,7 +73,7 @@ export function AssignDialogButton({
       </Button>
       <Dialog open={open} onClose={() => !pending && setOpen(false)} title={`${label} — ${orderNumber}`} description="The stock stays reserved for this order.">
         <div className="grid gap-4">
-          <Field id="assign-team" label="Team" required hint={teams.length ? "★ = covers the order's area" : "Create a team under Teams & Vehicles first."}>
+          <Field id="assign-team" label="Team" required hint={teams.length ? "★ = covers the order's area" : "Add a vehicle and its crew under Vehicles first."}>
             <Select id="assign-team" value={teamId} onChange={(e) => setTeamId(e.target.value)} autoFocus>
               <option value="">— Choose a team —</option>
               {sorted.map((t) => (

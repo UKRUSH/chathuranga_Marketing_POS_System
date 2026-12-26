@@ -32,6 +32,8 @@ export type BoardOrder = {
   phone: string;
   items: number;
   lastFailure: string | null;
+  /** Lines still waiting for stock — such an order can't be assigned yet. */
+  shortLines: number;
 };
 
 export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; teams: TeamChoice[]; date: string }) {
@@ -45,7 +47,9 @@ export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; tea
     return map;
   }, [orders, teams]);
 
-  const allChecked = orders.length > 0 && selected.size === orders.length;
+  // Orders still waiting for stock are listed but can't be picked.
+  const ready = orders.filter((o) => o.shortLines === 0);
+  const allChecked = ready.length > 0 && selected.size === ready.length;
   const toggle = (id: string) =>
     setSelected((s) => {
       const next = new Set(s);
@@ -57,7 +61,7 @@ export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; tea
 
   function pickTeamAreas() {
     if (!team) return;
-    setSelected(new Set(orders.filter((o) => o.areaId && team.areaIds.includes(o.areaId)).map((o) => o.id)));
+    setSelected(new Set(ready.filter((o) => o.areaId && team.areaIds.includes(o.areaId)).map((o) => o.id)));
   }
 
   function submit() {
@@ -82,7 +86,7 @@ export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; tea
       {teams.length === 0 && (
         <p className="border-b border-border px-5 py-3 text-sm text-subtle">
           No active teams yet —{" "}
-          <Link href="/teams/new" className="font-semibold text-primary hover:underline">
+          <Link href="/vehicles/new" className="font-semibold text-primary hover:underline">
             create one
           </Link>
           .
@@ -96,7 +100,7 @@ export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; tea
                 type="checkbox"
                 aria-label="Select all orders"
                 checked={allChecked}
-                onChange={() => setSelected(allChecked ? new Set() : new Set(orders.map((o) => o.id)))}
+                onChange={() => setSelected(allChecked ? new Set() : new Set(ready.map((o) => o.id)))}
                 className="size-4 accent-[var(--primary)]"
               />
             </TH>
@@ -112,15 +116,28 @@ export function AssignBoard({ orders, teams, date }: { orders: BoardOrder[]; tea
           {orders.map((o) => {
             const suggested = suggestions.get(o.id) ?? [];
             return (
-              <TR key={o.id} className={selected.has(o.id) ? "bg-primary/6" : undefined}>
+              <TR key={o.id} className={selected.has(o.id) ? "bg-primary/6" : o.shortLines ? "opacity-70" : undefined}>
                 <TD>
-                  <input type="checkbox" aria-label={`Select ${o.number}`} checked={selected.has(o.id)} onChange={() => toggle(o.id)} className="size-4 accent-[var(--primary)]" />
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${o.number}`}
+                    checked={selected.has(o.id)}
+                    onChange={() => toggle(o.id)}
+                    disabled={o.shortLines > 0}
+                    title={o.shortLines ? "Waiting for stock — can be assigned once the warehouse has filled it" : undefined}
+                    className="size-4 accent-[var(--primary)] disabled:cursor-not-allowed"
+                  />
                 </TD>
                 <TD>
                   <div className="grid justify-items-start gap-0.5 leading-tight">
                     <Link href={`/orders/${o.id}`} className="font-mono text-sm font-semibold whitespace-nowrap hover:text-primary">
                       {o.number}
                     </Link>
+                    {o.shortLines > 0 && (
+                      <Badge variant="warning" title="Not enough stock yet — filled automatically when stock arrives">
+                        Waiting for stock · {o.shortLines} item{o.shortLines === 1 ? "" : "s"}
+                      </Badge>
+                    )}
                     {o.status === "failed" && (
                       <Badge variant={ORDER_STATUS.failed.variant} title={o.lastFailure ? FAILURE_REASONS[o.lastFailure] : undefined}>
                         Retry{o.lastFailure ? ` · ${FAILURE_REASONS[o.lastFailure] ?? o.lastFailure}` : ""}

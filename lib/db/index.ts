@@ -30,13 +30,15 @@ async function connect(): Promise<Database> {
   const url = process.env.DATABASE_URL?.trim();
 
   if (url) {
-    // Production / shared PostgreSQL. Migrations are applied with `npm run db:migrate`.
+    // Shared PostgreSQL (Neon). Missing migrations are applied on first connect, so the database
+    // can't fall behind the code (set AUTO_MIGRATE=false to only use `npm run db:migrate`).
     const { tuneNetworkForRemoteDb } = await import("./network");
     tuneNetworkForRemoteDb();
     const { Pool } = await import("pg");
     const { drizzle } = await import("drizzle-orm/node-postgres");
     const pool = new Pool({ connectionString: url, max: 10 });
     const db = drizzle(pool, { schema });
+    if (process.env.AUTO_MIGRATE !== "false") await migrateOnConnect(db);
     await bootstrap(db);
     return db;
   }
@@ -44,17 +46,22 @@ async function connect(): Promise<Database> {
   // Local development: embedded PostgreSQL (PGlite) stored on disk. Migrations run automatically.
   const { PGlite } = await import("@electric-sql/pglite");
   const { drizzle } = await import("drizzle-orm/pglite");
-  const { migrate } = await import("drizzle-orm/pglite/migrator");
   // Runtime data, not source: keep it out of output file tracing.
   const dataDir = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.PGLITE_DATA_DIR || ".data/pglite");
   await mkdir(dataDir, { recursive: true });
   const client = await PGlite.create(dataDir);
   const pgliteDb = drizzle(client, { schema });
-  await migrate(pgliteDb, { migrationsFolder: MIGRATIONS_FOLDER });
   // Same query-builder API; the cast lets the rest of the app use one type.
   const db = pgliteDb as unknown as Database;
+  await migrateOnConnect(db);
   await bootstrap(db);
   return db;
+}
+
+async function migrateOnConnect(db: Database) {
+  const { applyPendingMigrations } = await import("./migrate");
+  const applied = await applyPendingMigrations(db as never, MIGRATIONS_FOLDER);
+  if (applied.length) console.log(`[db] Applied migrations: ${applied.join(", ")}`);
 }
 
 /**

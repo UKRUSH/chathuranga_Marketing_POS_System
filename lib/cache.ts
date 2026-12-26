@@ -53,7 +53,9 @@ export const SALES_DOMAINS: CacheDomain[] = ["catalog", "stock", "customers", "o
  * data); elsewhere (route handlers, scripts) it falls back to an immediate `revalidateTag`.
  */
 export function invalidate(...domains: CacheDomain[]) {
-  expireTags(...new Set(domains.map(cacheTags.domain)));
+  // Stock coming in fills orders waiting for it (backorders), so a stock change can change orders.
+  const all = domains.includes("stock") ? [...domains, "orders" as const] : domains;
+  expireTags(...new Set(all.map(cacheTags.domain)));
 }
 
 export function expireTags(...tags: string[]) {

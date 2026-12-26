@@ -139,7 +139,7 @@ async function Employees({ searchParams }: Pick<PageProps<"/employees">, "search
       icon: ShieldAlert,
       tone: o.locked ? "danger" : o.disabled ? "warning" : "success",
     },
-    { label: "In delivery teams", value: String(o.inTeam), hint: `${Math.max(0, o.active - o.inTeam)} active staff not in a team`, icon: Truck, tone: "muted", href: "/teams" },
+    { label: "In delivery teams", value: String(o.inTeam), hint: `${Math.max(0, o.active - o.inTeam)} active staff not in a team`, icon: Truck, tone: "muted", href: "/vehicles" },
   ];
   const roleTotal = ROLES.reduce((n, r) => n + roles[r], 0);
   const pills = [

@@ -2,13 +2,20 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { col } from "@/lib/db/sql";
-import { customerBalanceSql } from "@/lib/payments";
+import { customerBalanceSql, customerBilledSql, customerPaidSql } from "@/lib/payments";
 import { normalizePhone } from "@/lib/phone";
 import { likePattern } from "./search";
 
 export const CUSTOMER_PAGE_SIZE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const { customers: c, areas: a, orders: o, deliveries: d } = schema;
+const { customers: c, areas: a, orders: o, deliveries: d, routes: rt, users: u, employees: e } = schema;
+
+/** The customer ID the next new customer will get (the sequence's next value, not reserved). */
+export async function nextCustomerCodePreview() {
+  const db = await getDb();
+  const res = await db.execute<{ n: string }>(sql`select (case when is_called then last_value + 1 else last_value end)::text as n from customer_code_seq`);
+  return `CUS-${(res.rows[0]?.n ?? "1").padStart(5, "0")}`;
+}
 
 /* ---------------- Areas ---------------- */
 
@@ -34,10 +41,10 @@ export async function areaOptions(includeId?: string | null) {
 /* ---------------- Customers ---------------- */
 
 /** Matches name, shop, code, or phone (however the phone was typed). */
-function customerSearch(q: string): SQL {
+export function customerSearch(q: string): SQL {
   const pattern = likePattern(q);
   const digits = normalizePhone(q);
-  const conditions: SQL[] = [ilike(c.name, pattern), ilike(c.businessName, pattern), ilike(c.code, pattern)];
+  const conditions: SQL[] = [ilike(c.name, pattern), ilike(c.businessName, pattern), ilike(c.code, pattern), ilike(c.nic, pattern)];
   if (/\d{3,}/.test(digits)) conditions.push(ilike(c.phone, likePattern(digits)), ilike(c.phone2, likePattern(digits)));
   return or(...conditions)!;
 }
@@ -55,13 +62,17 @@ export const CUSTOMER_SORTS = {
 export type CustomerSort = keyof typeof CUSTOMER_SORTS;
 
 const balance = customerBalanceSql(col(c.id));
+const billed = customerBilledSql(col(c.id));
+const paid = customerPaidSql(col(c.id));
 
-export async function listCustomers(f: { q?: string; areaId?: string; type?: string; status?: string; owing?: boolean; sort?: string; page: number }) {
+export async function listCustomers(f: { q?: string; areaId?: string; routeId?: string; type?: string; status?: string; owing?: boolean; sort?: string; page: number }) {
   const db = await getDb();
   const where: SQL[] = [];
   if (f.q) where.push(customerSearch(f.q));
   if (f.areaId === "none") where.push(sql`${c.areaId} is null`);
   else if (f.areaId && UUID_RE.test(f.areaId)) where.push(eq(c.areaId, f.areaId));
+  if (f.routeId === "none") where.push(sql`${c.routeId} is null`);
+  else if (f.routeId && UUID_RE.test(f.routeId)) where.push(eq(c.routeId, f.routeId));
   if (f.type === "retail" || f.type === "wholesale") where.push(eq(c.type, f.type));
   if (f.status === "inactive") where.push(eq(c.isActive, false));
   else if (f.status !== "all") where.push(eq(c.isActive, true));
@@ -90,14 +101,20 @@ export async function listCustomers(f: { q?: string; areaId?: string; type?: str
         type: c.type,
         isActive: c.isActive,
         areaName: a.name,
+        routeId: c.routeId,
+        routeName: rt.name,
+        routeCode: rt.code,
         creditLimit: c.creditLimit,
         createdAt: c.createdAt,
         balance,
+        billed,
+        paid,
         orderCount,
         lastOrderAt,
       })
       .from(c)
       .leftJoin(a, eq(a.id, c.areaId))
+      .leftJoin(rt, eq(rt.id, c.routeId))
       .where(condition)
       .orderBy(...order)
       .limit(CUSTOMER_PAGE_SIZE)
@@ -129,7 +146,11 @@ export async function getCustomer(id: string) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();
   const [row] = await db
-    .select({ customer: c, areaName: a.name })
+    .select({
+      customer: c,
+      areaName: a.name,
+      createdByName: sql<string | null>`(select ${col(e.fullName)} from ${u} join ${e} on ${col(e.id)} = ${col(u.employeeId)} where ${col(u.id)} = ${col(c.createdById)})`,
+    })
     .from(c)
     .leftJoin(a, eq(a.id, c.areaId))
     .where(eq(c.id, id));
@@ -195,4 +216,36 @@ export async function customerStats() {
     .select({ total: count(), active: sql<number>`count(*) filter (where ${c.isActive})`.mapWith(Number) })
     .from(c);
   return row;
+}
+
+/** The customer's delivery bills, newest first: total, paid when handed over, remaining. */
+export async function customerDeliveryBills(customerId: string, limit = 10) {
+  if (!UUID_RE.test(customerId)) return [];
+  const db = await getDb();
+  return db
+    .select({
+      id: d.id,
+      number: d.number,
+      orderNumber: o.number,
+      status: d.status,
+      completedAt: d.completedAt,
+      total: d.deliveredValue,
+      paid: d.collectedAmount,
+      vehicle: schema.vehicles.registrationNo,
+    })
+    .from(d)
+    .innerJoin(o, eq(o.id, d.orderId))
+    .leftJoin(schema.vehicles, eq(schema.vehicles.id, d.vehicleId))
+    .where(and(eq(o.customerId, customerId), sql`${d.status} in ('delivered','partially_delivered')`))
+    .orderBy(desc(d.completedAt))
+    .limit(limit);
+}
+
+/** Billed and paid to date (billed − paid = balance). */
+export async function customerTotals(customerId: string) {
+  if (!UUID_RE.test(customerId)) return { billed: 0, paid: 0 };
+  const db = await getDb();
+  const res = await db.execute<{ billed: string; paid: string }>(sql`select ${customerBilledSql(customerId)} as billed, ${customerPaidSql(customerId)} as paid`);
+  const row = res.rows[0];
+  return { billed: Math.round(Number(row?.billed ?? 0) * 100) / 100, paid: Math.round(Number(row?.paid ?? 0) * 100) / 100 };
 }

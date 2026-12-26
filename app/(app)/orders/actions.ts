@@ -10,7 +10,8 @@ import { orderProductByCode, searchOrderProducts, type OrderProduct } from "@/li
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
-import { changeReservations, StockError } from "@/lib/inventory";
+import { fillBackorders, releaseOrderLines, reserveOrderLines, StockError, type OrderShortage } from "@/lib/inventory";
+import { formatQty } from "@/lib/products";
 import { notify } from "@/lib/notifications";
 import { CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
 import { parseMoney, parseQuantity } from "@/lib/products";
@@ -231,6 +232,10 @@ async function nextOrderNumber(tx: Database | Transaction) {
   return `ORD-${todayIso().slice(0, 4)}-${result.rows[0].n.padStart(6, "0")}`;
 }
 
+/** "Sugar 5 kg, Dhal 2 kg" */
+const shortText = (s: OrderShortage[]) => s.map((x) => `${x.productName} ${formatQty(x.short, x.unit)}`).join(", ");
+const reservedNote = (s: OrderShortage[]) => (s.length ? `Stock reserved — still to fill: ${shortText(s)} (filled when stock arrives)` : "Stock reserved");
+
 async function addHistory(tx: Transaction, orderId: string, from: OrderStatus | null, to: OrderStatus, user: CurrentUser, note?: string) {
   await tx.insert(schema.orderStatusHistory).values({ orderId, fromStatus: from, toStatus: to, note: note ?? null, byId: user.id, byName: user.fullName });
 }
@@ -258,8 +263,10 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
   const { header, lines, subtotal, lineDiscountTotal, orderDiscount, total } = parsed.order;
 
   let id: string;
+  let shortages: OrderShortage[] = [];
   try {
     ({ id } = await db.transaction(async (tx) => {
+      let freed: string[] = [];
       const totals = { subtotal, lineDiscountTotal, orderDiscount, total };
       let order: { id: string; number: string };
       let previous: OrderStatus | null = null;
@@ -268,17 +275,12 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
         const [locked] = await tx.select().from(schema.orders).where(eq(schema.orders.id, existing.id)).for("update");
         if (!locked || !EDITABLE_STATUSES.includes(locked.status)) throw new StockError("This order was changed by someone else. Reload and try again.");
         previous = locked.status;
-        if (RESERVING_STATUSES.includes(locked.status)) {
-          const oldItems = await tx.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, locked.id));
-          await changeReservations(tx, oldItems, "release");
-        }
+        if (RESERVING_STATUSES.includes(locked.status)) freed = await releaseOrderLines(tx, locked.id);
         await tx.update(schema.orders).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(schema.orders.id, locked.id));
         await tx.delete(schema.orderItems).where(eq(schema.orderItems.orderId, locked.id));
         order = { id: locked.id, number: locked.number };
       } else {
-        // Reserve before taking an order number: sequences never roll back, so a failed
-        // confirmation must not burn a number (order numbers stay gap-free).
-        if (willConfirm) await changeReservations(tx, lines, "reserve");
+        // Confirming no longer fails for lack of stock: what's missing becomes a backorder.
         const [created] = await tx
           .insert(schema.orders)
           .values({ ...header, ...totals, number: await nextOrderNumber(tx), createdById: user.id, createdByName: user.fullName })
@@ -288,15 +290,17 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
       await tx.insert(schema.orderItems).values(lines.map((l) => ({ ...l, orderId: order.id })));
 
       const nextStatus: OrderStatus = willConfirm ? "confirmed" : "draft";
-      if (nextStatus === "confirmed" && existing) await changeReservations(tx, lines, "reserve");
+      if (nextStatus === "confirmed") shortages = await reserveOrderLines(tx, order.id);
+      // Stock this edit gave back (and didn't take again) goes to orders waiting for it.
+      if (freed.length) await fillBackorders(tx, freed, user);
       if (nextStatus !== previous) {
         await tx
           .update(schema.orders)
           .set({ status: nextStatus, ...(nextStatus === "confirmed" ? { confirmedAt: new Date() } : {}) })
           .where(eq(schema.orders.id, order.id));
-        await addHistory(tx, order.id, previous, nextStatus, user, nextStatus === "confirmed" ? "Stock reserved" : undefined);
+        await addHistory(tx, order.id, previous, nextStatus, user, nextStatus === "confirmed" ? reservedNote(shortages) : undefined);
       } else if (previous === "confirmed") {
-        await addHistory(tx, order.id, "confirmed", "confirmed", user, "Order edited — stock re-checked and re-reserved");
+        await addHistory(tx, order.id, "confirmed", "confirmed", user, `Order edited — ${reservedNote(shortages).replace(/^Stock/, "stock")}`);
       }
 
       await audit(
@@ -308,7 +312,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
           summary: !existing
             ? `${nextStatus === "confirmed" ? "Took and confirmed" : "Saved draft"} order ${order.number} for ${formatMoney(total)} (${lines.length} product${lines.length === 1 ? "" : "s"})`
             : `Edited order ${order.number}${nextStatus === "confirmed" && previous !== "confirmed" ? " and confirmed it" : ""} — now ${formatMoney(total)}`,
-          metadata: { total, lines: lines.length, deliveryDate: header.deliveryDate },
+          metadata: { total, lines: lines.length, deliveryDate: header.deliveryDate, shortages },
         },
         tx,
       );
@@ -321,7 +325,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
   }
 
   refresh(id, header.customerId);
-  redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1`);
+  redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1${shortages.length ? "&short=1" : ""}`);
 }
 
 /* ---------------- Status changes ---------------- */
@@ -333,6 +337,7 @@ export async function confirmOrder(id: string): Promise<FormState> {
   const user = auth.user;
   const db = await getDb();
   let customerId = "";
+  let shortages: OrderShortage[] = [];
   try {
     await db.transaction(async (tx) => {
       const [order] = await tx.select().from(schema.orders).where(eq(schema.orders.id, id)).for("update");
@@ -347,9 +352,9 @@ export async function confirmOrder(id: string): Promise<FormState> {
         .where(eq(schema.orderItems.orderId, id));
       const inactive = items.filter((i) => !i.isActive).map((i) => i.name);
       if (inactive.length) throw new StockError(`No longer sold: ${inactive.join(", ")}. Edit the order first.`);
-      await changeReservations(tx, items, "reserve");
+      shortages = await reserveOrderLines(tx, id);
       await tx.update(schema.orders).set({ status: "confirmed", confirmedAt: new Date(), updatedAt: new Date() }).where(eq(schema.orders.id, id));
-      await addHistory(tx, id, "draft", "confirmed", user, "Stock reserved");
+      await addHistory(tx, id, "draft", "confirmed", user, reservedNote(shortages));
       await audit(
         { actor: actorOf(user), action: "order.confirm", entityType: "order", entityId: id, summary: `Confirmed order ${order.number} (${formatMoney(order.total)})` },
         tx,
@@ -361,7 +366,10 @@ export async function confirmOrder(id: string): Promise<FormState> {
     throw error;
   }
   refresh(id, customerId);
-  return { status: "success", message: "Order confirmed — stock reserved." };
+  return {
+    status: "success",
+    message: shortages.length ? `Order confirmed. Still to fill: ${shortText(shortages)} — reserved automatically when stock arrives.` : "Order confirmed — stock reserved.",
+  };
 }
 
 /** Cancels an order with a reason; reserved stock goes back to available. */
@@ -390,9 +398,10 @@ export async function cancelOrder(id: string, reason: string): Promise<FormState
         .where(and(eq(schema.deliveries.orderId, id), eq(schema.deliveries.onVehicle, true)));
       if (loaded) throw new StockError(`Its goods are on a vehicle (${loaded.number}). Cancel it after the vehicle's end-of-day return has been checked.`);
       if (RESERVING_STATUSES.includes(order.status)) {
-        const items = await tx.select().from(schema.orderItems).where(eq(schema.orderItems.orderId, id));
-        await changeReservations(tx, items, "release");
-        released = true;
+        const freed = await releaseOrderLines(tx, id);
+        released = freed.length > 0;
+        // The stock it held goes to orders waiting for it.
+        if (freed.length) await fillBackorders(tx, freed, user);
       }
       // An assigned order is taken back from its team (it can't be out for delivery here).
       await tx

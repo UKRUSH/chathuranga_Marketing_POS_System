@@ -30,16 +30,21 @@ function dayDiff(day: string, today: string) {
   return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000);
 }
 
-export function DeliveryTable({ rows, showTeam = true, today }: { rows: DeliveryRow[]; showTeam?: boolean; today?: string }) {
+/**
+ * `compact` (narrow cards, e.g. a vehicle's page): the date goes under the delivery number and
+ * the area and address under the customer, instead of their own columns, so everything fits
+ * without scrolling sideways.
+ */
+export function DeliveryTable({ rows, showTeam = true, today, compact = false }: { rows: DeliveryRow[]; showTeam?: boolean; today?: string; compact?: boolean }) {
   return (
     <Table>
       <THead>
         <TR className="hover:bg-transparent">
           <TH>Delivery</TH>
           <TH>Customer</TH>
-          <TH>Area</TH>
+          {!compact && <TH>Area</TH>}
           {showTeam && <TH>Team</TH>}
-          <TH>Date</TH>
+          {!compact && <TH>Date</TH>}
           <TH className="text-right">Value</TH>
           <TH>Status</TH>
         </TR>
@@ -59,6 +64,7 @@ export function DeliveryTable({ rows, showTeam = true, today }: { rows: Delivery
                     {r.number}
                   </Link>
                   <span className="font-mono text-xs whitespace-nowrap text-subtle">{r.orderNumber}</span>
+                  {compact && <span className="mt-0.5 text-xs font-medium whitespace-nowrap">{formatDate(r.deliveryDate)}</span>}
                 </div>
               </TD>
               <TD>
@@ -70,22 +76,33 @@ export function DeliveryTable({ rows, showTeam = true, today }: { rows: Delivery
                       <Phone className="size-3" aria-hidden />
                       {formatPhone(r.contactPhone)}
                     </a>
+                    {compact && (
+                      <span className="mt-0.5 inline-flex max-w-64 items-center gap-1 text-[11px] text-subtle" title={r.deliveryAddress ?? undefined}>
+                        <MapPin className="size-3 shrink-0 opacity-60" aria-hidden />
+                        <span className="truncate">
+                          {r.areaName ?? "No area"}
+                          {r.deliveryAddress ? ` · ${r.deliveryAddress}` : ""}
+                        </span>
+                      </span>
+                    )}
                   </div>
                 </div>
               </TD>
-              <TD className="text-sm text-subtle">
-                <span className="grid max-w-40 leading-tight">
-                  <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                    <MapPin className="size-3.5 opacity-60" aria-hidden />
-                    {r.areaName ?? "—"}
-                  </span>
-                  {r.deliveryAddress && (
-                    <span className="truncate text-[11px]" title={r.deliveryAddress}>
-                      {r.deliveryAddress}
+              {!compact && (
+                <TD className="text-sm text-subtle">
+                  <span className="grid max-w-40 leading-tight">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
+                      <MapPin className="size-3.5 opacity-60" aria-hidden />
+                      {r.areaName ?? "—"}
                     </span>
-                  )}
-                </span>
-              </TD>
+                    {r.deliveryAddress && (
+                      <span className="truncate text-[11px]" title={r.deliveryAddress}>
+                        {r.deliveryAddress}
+                      </span>
+                    )}
+                  </span>
+                </TD>
+              )}
               {showTeam && (
                 <TD>
                   <span className="dlv-team" style={{ "--team-hue": teamHue(r.teamName) } as CSSProperties}>
@@ -94,17 +111,19 @@ export function DeliveryTable({ rows, showTeam = true, today }: { rows: Delivery
                   </span>
                 </TD>
               )}
-              <TD>
-                <span className="grid leading-tight">
-                  <span className="text-sm whitespace-nowrap">{formatDate(r.deliveryDate)}</span>
-                  {diff != null && diff <= 1 && (
-                    <span className="dlv-when" data-when={diff < 0 ? "overdue" : diff === 0 ? "today" : "tomorrow"}>
-                      <CalendarClock className="size-3" aria-hidden />
-                      {diff < 0 ? `Overdue ${-diff}d` : diff === 0 ? "Today" : "Tomorrow"}
-                    </span>
-                  )}
-                </span>
-              </TD>
+              {!compact && (
+                <TD>
+                  <span className="grid leading-tight">
+                    <span className="text-sm whitespace-nowrap">{formatDate(r.deliveryDate)}</span>
+                    {diff != null && diff <= 1 && (
+                      <span className="dlv-when" data-when={diff < 0 ? "overdue" : diff === 0 ? "today" : "tomorrow"}>
+                        <CalendarClock className="size-3" aria-hidden />
+                        {diff < 0 ? `Overdue ${-diff}d` : diff === 0 ? "Today" : "Tomorrow"}
+                      </span>
+                    )}
+                  </span>
+                </TD>
+              )}
               <TD className="text-right whitespace-nowrap">
                 <span className="grid justify-items-end leading-tight">
                   {done ? (
@@ -115,6 +134,12 @@ export function DeliveryTable({ rows, showTeam = true, today }: { rows: Delivery
                   <span className="text-[11px] text-subtle tabular-nums">
                     {share != null ? `${share}% of ${formatMoney(r.orderTotal)}` : `${r.items} item${r.items === 1 ? "" : "s"}`}
                   </span>
+                  {done && (
+                    <span className="text-[11px] whitespace-nowrap tabular-nums">
+                      paid {formatMoney(r.collectedAmount)}
+                      {r.deliveredValue - r.collectedAmount > 0.005 && <span className="font-semibold text-destructive"> · left {formatMoney(r.deliveredValue - r.collectedAmount)}</span>}
+                    </span>
+                  )}
                 </span>
               </TD>
               <TD>

@@ -17,15 +17,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth/dal";
 import { firstParam } from "@/lib/data/search";
-import { vehicleDayCollections } from "@/lib/data/payments";
-import { vehicleDaySales } from "@/lib/data/pos";
 import { canSeeVehicle, dailyVehicleReport } from "@/lib/data/vehicle-stock";
+import { vehicleRouteOn } from "@/lib/data/fleet";
+import { canRecordTripExpenses, tripCrew, tripExpenses, tripProductSales } from "@/lib/data/trips";
+import { TEAM_ROLES } from "@/lib/delivery-labels";
+import { ActionButton } from "@/components/action-button";
+import { deleteTripExpense } from "./actions";
+import { TripExpenseForm } from "./expense-form";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
-import { formatQty, qtyTotal } from "@/lib/products";
+import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { DISCREPANCY_RESOLUTIONS } from "@/lib/vehicle-stock-labels";
-import { FileText } from "lucide-react";
+import { FileText, Trash2, Users, Wallet } from "lucide-react";
 
 export const metadata: Metadata = { title: "Daily vehicle report" };
 
@@ -41,29 +45,6 @@ export default function DailyReportPage({ params, searchParams }: Props) {
   );
 }
 
-/** Signed quantity for report cells: blank when zero. */
-function Q({ value, unit, sign = false }: { value: number; unit?: string; sign?: boolean }) {
-  if (!value) return <span className="text-subtle">—</span>;
-  return (
-    <>
-      {sign && value > 0 ? "+" : ""}
-      {value < 0 ? "−" : ""}
-      {formatQty(Math.abs(value), unit)}
-    </>
-  );
-}
-
-/** Print version of Q: plain black, dash for zero. */
-function PrintQ({ value, sign = false }: { value: number; sign?: boolean }) {
-  if (!value) return <>—</>;
-  return (
-    <>
-      {sign && value > 0 ? "+" : ""}
-      {value < 0 ? "−" : ""}
-      {formatQty(Math.abs(value))}
-    </>
-  );
-}
 
 async function DailyReport({ params, searchParams }: Props) {
   const user = await requireUser();
@@ -73,67 +54,80 @@ async function DailyReport({ params, searchParams }: Props) {
   const today = todayIso();
   const requested = firstParam(sp.date);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested <= today ? requested : today;
-  const [report, sales, collections] = await Promise.all([dailyVehicleReport(id, date), vehicleDaySales(id, date), vehicleDayCollections(id, date)]);
+  const [report, routes, productSales, crew, expenses, mayAddExpense] = await Promise.all([
+    dailyVehicleReport(id, date),
+    vehicleRouteOn(id, date),
+    tripProductSales(id, date),
+    tripCrew(id, date),
+    tripExpenses(id, date),
+    canRecordTripExpenses(user, id, date, today),
+  ]);
   if (!report) notFound();
-  const { vehicle: v, teamName, products, deliveries, discrepancies, loadings, returns } = report;
+  const { vehicle: v, products, deliveries, discrepancies, returns } = report;
   const deliveredValue = deliveries.reduce((s, d) => s + d.deliveredValue, 0);
   const completed = deliveries.filter((d) => d.status !== "failed").length;
   const shortValue = discrepancies.filter((x) => x.discrepancy.quantity < 0).reduce((s, x) => s - x.discrepancy.value, 0);
 
-  const summary = [
-    { label: "Loadings", value: loadings.length ? loadings.map((l) => l.number).join(", ") : "None" },
-    { label: "Deliveries", value: `${completed} done · ${deliveries.length - completed} not delivered` },
-    { label: "Delivered value", value: formatMoney(deliveredValue) },
-    { label: "POS sales", value: sales.count ? `${formatMoney(sales.value)} · ${sales.count} invoice${sales.count === 1 ? "" : "s"}` : "None" },
-    { label: "Cash sales", value: formatMoney(sales.cash) },
-    { label: "Credit sales", value: formatMoney(sales.credit) },
-    { label: "Cash collected", value: formatMoney(collections.cash) },
-    { label: "Card / cheque / transfer", value: formatMoney(collections.other) },
-    { label: "Shortages", value: shortValue ? formatMoney(shortValue) : "None" },
+  // Products: what went on board, what was sold or delivered, what came back — and what it earned.
+  const moved = new Map(products.map((r) => [r.productId, r]));
+  const productIds = [...new Set([...products.map((r) => r.productId), ...productSales.keys()])];
+  const productRows = productIds
+    .map((pid) => {
+      const r = moved.get(pid);
+      const sale = productSales.get(pid);
+      // Sold = delivered order lines (from the vehicle or straight from the warehouse).
+      const soldQty = sale?.quantity ?? 0;
+      const value = sale?.value ?? 0;
+      return {
+        productId: pid,
+        name: r?.name ?? sale!.name,
+        sku: r?.sku ?? sale!.sku,
+        unit: r?.unit ?? sale!.unit,
+        loaded: r?.loaded ?? 0,
+        sold: soldQty,
+        returned: r ? Math.round(-r.returned * 1000) / 1000 : 0,
+        price: soldQty > 0 ? value / soldQty : (r?.sellingPrice ?? sale?.sellingPrice ?? 0),
+        value,
+      };
+    })
+    .filter((r) => r.loaded || r.sold || r.returned)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const productTotal = Math.round(productRows.reduce((t, r) => t + r.value, 0) * 100) / 100;
+  // Income is what the customers were charged (after invoice and order discounts).
+  const income = Math.round(deliveredValue * 100) / 100;
+  const discounts = Math.round((productTotal - income) * 100) / 100;
+  // Delivery bills: paid when handed over vs. left on the customers' accounts.
+  const deliveryPaid = Math.round(deliveries.reduce((t, d) => t + d.collectedAmount, 0) * 100) / 100;
+  const deliveryRemaining = Math.round((deliveredValue - deliveryPaid) * 100) / 100;
+  const expenseBy = (c: "food" | "fuel" | "other") => expenses.filter((e) => e.category === c).reduce((t, e) => t + e.amount, 0);
+  const expenseTotal = Math.round(expenses.reduce((t, e) => t + e.amount, 0) * 100) / 100;
+  const net = Math.round((income - expenseTotal) * 100) / 100;
+  const EXPENSE_LABEL = { food: "Food", fuel: "Fuel", other: "Other" } as const;
+  const crewText = crew.length ? crew.map((c) => `${c.name} (${c.role === "seller" ? "delivered" : TEAM_ROLES[c.role as keyof typeof TEAM_ROLES]})`).join(", ") : "No crew recorded";
+  const routeText = routes.length ? routes.map((r) => `${r.code} ${r.name}`).join(", ") : "No route";
+  // The day at a glance: what was billed, paid and still owed on it, the costs and what is left.
+  const billPaid = deliveryPaid;
+  const billRemaining = Math.round(Math.max(0, income - billPaid) * 100) / 100;
+  const summary: { label: string; value: string; note?: string; tone?: "good" | "bad" | "strong" }[] = [
+    { label: "Route", value: routeText, note: crew.length ? `${crew.length} in the crew` : undefined },
+    { label: "Deliveries", value: `${completed} delivered`, note: deliveries.length - completed ? `${deliveries.length - completed} not delivered` : "none failed" },
+    { label: "Total", value: formatMoney(income), note: "of the delivery bills" },
+    { label: "Paid", value: formatMoney(billPaid), note: "paid on these bills", tone: "good" },
+    { label: "Remaining", value: formatMoney(billRemaining), note: "on the customers' accounts", tone: billRemaining > 0.005 ? "bad" : undefined },
+    { label: "Expenses", value: formatMoney(expenseTotal), note: expenses.length ? `${expenses.length} item${expenses.length === 1 ? "" : "s"}` : "none recorded" },
+    { label: "Total (income − expenses)", value: formatMoney(net), tone: "strong" },
+    ...(shortValue ? [{ label: "Shortages", value: formatMoney(shortValue), note: "missing stock at the return", tone: "bad" as const }] : []),
   ];
-
-  const table = (print: boolean) => (
-    <table className={cn("w-full border-collapse", print ? "text-[9pt]" : "text-sm")}>
-      <thead>
-        <tr className={print ? "border-y border-black text-left" : "border-b border-border text-left text-[11px] tracking-[0.06em] text-subtle uppercase"}>
-          <th className={print ? "py-1.5" : "h-10 px-4 first:pl-6"}>Product</th>
-          {["Opening", "Loaded", "Delivered", "Sold", "Returned", "Damaged", "Difference", "Closing"].map((h) => (
-            <th key={h} className={cn("text-right", !print && "h-10 px-3 last:pr-6")}>
-              {h}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {products.map((r) => (
-          <tr key={r.productId} className={print ? "border-b border-black/20" : "border-b border-border last:border-0"}>
-            <td className={print ? "py-1" : "px-4 py-3 first:pl-6"}>
-              <span className="font-semibold">{r.name}</span>
-              {!print && <span className="block font-mono text-xs text-subtle">{r.sku}</span>}
-            </td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.opening} /></td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.loaded} sign /></td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.delivered} /></td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.sold} /></td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.returned} /></td>
-            <td className={cn("text-right tabular-nums", !print && "px-3")}><Q value={r.damaged} /></td>
-            <td className={cn("text-right font-semibold tabular-nums", !print && "px-3", r.discrepancy < 0 && "text-destructive")}><Q value={r.discrepancy} sign /></td>
-            <td className={cn("text-right font-bold tabular-nums", !print && "px-3 last:pr-6")}>{formatQty(r.closing, r.unit)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
 
   return (
     <>
-      <Link href={`/vehicles/${v.id}/stock`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Stock on {v.registrationNo}
+      <Link href={`/vehicles/${v.id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
+        <ArrowLeft /> {v.registrationNo}
       </Link>
       <PageHeader
-        eyebrow={`${teamName ?? "No team"} · ${v.registrationNo}`}
-        title={`Daily vehicle report — ${formatDate(date)}`}
-        description="Opening + loaded − delivered − sold − returned ± count differences = closing."
+        eyebrow={`${v.registrationNo} · ${routeText}`}
+        title={`Trip — ${formatDate(date)}`}
+        description="The crew, what each product sold for, the delivery bills (total, paid, remaining) and the trip's expenses."
         actions={
           <>
             <Form action={`/vehicles/${v.id}/daily-report`} className="flex gap-2">
@@ -149,18 +143,190 @@ async function DailyReport({ params, searchParams }: Props) {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {summary.map((s) => (
-          <Card key={s.label} className="animate-in">
+          <Card key={s.label} className={cn("animate-in", s.tone === "strong" && "border-primary/50 bg-primary/8")}>
             <CardContent className="grid gap-0.5 p-4">
               <span className="text-xs text-subtle">{s.label}</span>
-              <span className="truncate font-bold tabular-nums">{s.value}</span>
+              <span
+                className={cn(
+                  "truncate text-lg font-extrabold tabular-nums",
+                  s.tone === "good" && "text-[color-mix(in_oklch,var(--chart-4)_70%,var(--foreground))]",
+                  s.tone === "bad" && "text-destructive",
+                  s.tone === "strong" && "text-primary",
+                )}
+                title={s.value}
+              >
+                {s.value}
+              </span>
+              {s.note && <span className="truncate text-[11px] text-subtle" title={s.note}>{s.note}</span>}
             </CardContent>
           </Card>
         ))}
       </div>
 
-      <Card className="animate-in overflow-hidden">
-        {products.length === 0 ? <EmptyState icon={FileText} title="No stock on this vehicle that day" /> : <div className="overflow-x-auto">{table(false)}</div>}
+      <Card className="animate-in">
+        <CardHeader className="pb-3 sm:pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Users className="size-4 text-primary" aria-hidden /> Crew that day
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {crew.length === 0 ? (
+            <p className="text-sm text-subtle">No crew recorded for this vehicle.</p>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {crew.map((c) => (
+                <li key={c.name} className="surface-muted grid rounded-lg px-3 py-2 text-sm leading-tight">
+                  <span className="font-semibold">{c.name}</span>
+                  <span className="text-xs text-subtle">
+                    {c.role === "seller" ? "Recorded deliveries" : TEAM_ROLES[c.role as keyof typeof TEAM_ROLES]}
+                    {c.sold ? ` · ${c.sold.invoices} deliver${c.sold.invoices === 1 ? "y" : "ies"}, ${formatMoney(c.sold.value)}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
       </Card>
+
+      <Card className="animate-in overflow-hidden">
+        <CardHeader className="pb-4 sm:pb-4">
+          <CardTitle>Products</CardTitle>
+        </CardHeader>
+        {productRows.length === 0 ? (
+          <EmptyState icon={FileText} title="Nothing loaded or sold that day" className="py-10" />
+        ) : (
+          <Table>
+            <THead>
+              <TR className="hover:bg-transparent">
+                <TH>Product</TH>
+                <TH className="text-right">Loaded</TH>
+                <TH className="text-right">Sold</TH>
+                <TH className="text-right">Returned</TH>
+                <TH className="text-right">Price</TH>
+                <TH className="text-right">Total</TH>
+              </TR>
+            </THead>
+            <TBody>
+              {productRows.map((r) => (
+                <TR key={r.productId}>
+                  <TD>
+                    <span className="font-semibold">{r.name}</span>
+                    <span className="block font-mono text-xs text-subtle">{r.sku}</span>
+                  </TD>
+                  <TD className="text-right tabular-nums">{r.loaded ? formatQty(r.loaded, r.unit) : <span className="text-subtle">—</span>}</TD>
+                  <TD className="text-right font-semibold tabular-nums">{r.sold ? formatQty(r.sold, r.unit) : <span className="font-normal text-subtle">—</span>}</TD>
+                  <TD className="text-right tabular-nums">{r.returned ? formatQty(r.returned, r.unit) : <span className="text-subtle">—</span>}</TD>
+                  <TD className="text-right whitespace-nowrap tabular-nums">{formatMoney(r.price)}</TD>
+                  <TD className="text-right font-bold whitespace-nowrap tabular-nums">{r.value ? formatMoney(r.value) : <span className="font-normal text-subtle">—</span>}</TD>
+                </TR>
+              ))}
+            </TBody>
+            <tfoot>
+              <tr className="border-t-2 border-border bg-[var(--surface-muted-bg)]">
+                <td className="px-4 py-3 font-bold first:pl-6">Total · {productRows.length} product{productRows.length === 1 ? "" : "s"}</td>
+                <td colSpan={4} />
+                <td className="px-4 py-3 text-right text-base font-extrabold whitespace-nowrap tabular-nums last:pr-6">{formatMoney(productTotal)}</td>
+              </tr>
+            </tfoot>
+          </Table>
+        )}
+      </Card>
+
+      <Card className="animate-in">
+        <CardHeader className="pb-3 sm:pb-3">
+          <CardTitle className="flex items-center gap-2">
+            <Wallet className="size-4 text-primary" aria-hidden /> Income & expenses
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <section className="grid content-start gap-2">
+              <h3 className="text-xs font-semibold tracking-[0.06em] text-subtle uppercase">Income</h3>
+              <dl className="grid gap-1.5 text-sm">
+                <div className="flex justify-between gap-3">
+                  <dt>Delivered orders · {completed}</dt>
+                  <dd className="tabular-nums">{formatMoney(deliveredValue)}</dd>
+                </div>
+                <div className="flex justify-between gap-3 pl-3 text-xs text-subtle">
+                  <dt>paid on delivery · remaining on account</dt>
+                  <dd className="tabular-nums">
+                    {formatMoney(deliveryPaid)} · <span className={deliveryRemaining > 0.005 ? "font-semibold text-destructive" : ""}>{formatMoney(deliveryRemaining)}</span>
+                  </dd>
+                </div>
+                {discounts > 0.005 && (
+                  <div className="flex justify-between gap-3 text-xs text-subtle">
+                    <dt>(after {formatMoney(discounts)} invoice / order discounts)</dt>
+                  </div>
+                )}
+                <div className="flex justify-between gap-3 border-t border-border pt-2 font-bold">
+                  <dt>Income total</dt>
+                  <dd className="tabular-nums">{formatMoney(income)}</dd>
+                </div>
+              </dl>
+            </section>
+            <section className="grid content-start gap-2">
+              <h3 className="text-xs font-semibold tracking-[0.06em] text-subtle uppercase">Expenses</h3>
+              {expenses.length === 0 ? (
+                <p className="text-sm text-subtle">No expenses recorded.</p>
+              ) : (
+                <ul className="grid gap-1.5 text-sm">
+                  {expenses.map((x) => (
+                    <li key={x.id} className="flex items-center justify-between gap-3">
+                      <span className="min-w-0">
+                        <Badge variant={x.category === "fuel" ? "default" : x.category === "food" ? "success" : "muted"}>{EXPENSE_LABEL[x.category]}</Badge>{" "}
+                        <span>{x.description ?? ""}</span>
+                        <span className="block text-xs text-subtle">by {x.createdByName}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1">
+                        <span className="tabular-nums">{formatMoney(x.amount)}</span>
+                        {mayAddExpense && (
+                          <ActionButton
+                            variant="ghost"
+                            size="icon-sm"
+                            action={deleteTripExpense.bind(null, x.id)}
+                            confirm={{ title: "Remove this expense?", description: `${EXPENSE_LABEL[x.category]} ${formatMoney(x.amount)}`, confirmLabel: "Remove", destructive: true }}
+                          >
+                            <Trash2 />
+                            <span className="sr-only">Remove expense</span>
+                          </ActionButton>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <dl className="grid gap-1 border-t border-border pt-2 text-sm">
+                <div className="flex justify-between gap-3 text-xs text-subtle">
+                  <dt>Fuel · Food · Other</dt>
+                  <dd className="tabular-nums">
+                    {formatMoney(expenseBy("fuel"))} · {formatMoney(expenseBy("food"))} · {formatMoney(expenseBy("other"))}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-3 font-bold">
+                  <dt>Expenses total</dt>
+                  <dd className="tabular-nums">{formatMoney(expenseTotal)}</dd>
+                </div>
+              </dl>
+            </section>
+          </div>
+          {mayAddExpense && (
+            <div className="grid gap-2 border-t border-border pt-4">
+              <h3 className="text-xs font-semibold tracking-[0.06em] text-subtle uppercase">Add an expense</h3>
+              <TripExpenseForm vehicleId={v.id} date={date} />
+            </div>
+          )}
+          <div className={cn("flex flex-wrap items-baseline justify-between gap-3 rounded-xl px-4 py-3", net >= 0 ? "bg-success/12" : "bg-destructive/10")}>
+            <span className="text-sm font-semibold">
+              Total (income − expenses)
+              <span className="block text-xs font-normal text-subtle">
+                {formatMoney(income)} − {formatMoney(expenseTotal)}
+              </span>
+            </span>
+            <span className={cn("text-2xl font-extrabold tabular-nums", net < 0 && "text-destructive")}>{formatMoney(net)}</span>
+          </div>
+        </CardContent>
+      </Card>
+
 
       {deliveries.length > 0 && (
         <Card className="animate-in overflow-hidden">
@@ -173,7 +339,9 @@ async function DailyReport({ params, searchParams }: Props) {
                 <TH>Delivery</TH>
                 <TH>Customer</TH>
                 <TH>Outcome</TH>
-                <TH className="text-right">Value</TH>
+                <TH className="text-right">Total</TH>
+                <TH className="text-right">Paid</TH>
+                <TH className="text-right">Remaining</TH>
               </TR>
             </THead>
             <TBody>
@@ -191,9 +359,28 @@ async function DailyReport({ params, searchParams }: Props) {
                     <span className="block text-xs text-subtle">{d.status === "failed" ? FAILURE_REASONS[d.failureReason ?? ""] : d.receiverName ? `Received by ${d.receiverName}` : ""}</span>
                   </TD>
                   <TD className="text-right tabular-nums">{formatMoney(d.deliveredValue)}</TD>
+                  <TD className="text-right tabular-nums">{d.status === "failed" ? <span className="text-subtle">—</span> : formatMoney(d.collectedAmount)}</TD>
+                  <TD className={cn("text-right font-semibold tabular-nums", d.deliveredValue - d.collectedAmount > 0.005 && "text-destructive")}>
+                    {d.status === "failed" ? <span className="font-normal text-subtle">—</span> : formatMoney(Math.max(0, d.deliveredValue - d.collectedAmount))}
+                    {d.status !== "failed" && (
+                      <Link href={`/deliveries/${d.id}/bill`} className="block text-xs font-normal text-primary hover:underline">
+                        Bill
+                      </Link>
+                    )}
+                  </TD>
                 </TR>
               ))}
             </TBody>
+            <tfoot>
+              <tr className="border-t-2 border-border bg-[var(--surface-muted-bg)] font-bold">
+                <td className="px-4 py-3 first:pl-6" colSpan={3}>
+                  {completed} delivered
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums">{formatMoney(deliveredValue)}</td>
+                <td className="px-4 py-3 text-right tabular-nums">{formatMoney(deliveryPaid)}</td>
+                <td className="px-4 py-3 text-right tabular-nums last:pr-6">{formatMoney(deliveryRemaining)}</td>
+              </tr>
+            </tfoot>
           </Table>
         </Card>
       )}
@@ -221,49 +408,107 @@ async function DailyReport({ params, searchParams }: Props) {
 
       <PrintPortal>
         <PrintPage>
-          <DocHeader title="Daily vehicle report" number={v.registrationNo} lines={[teamName ?? "No team", formatDate(date)]} />
+          <DocHeader title="Trip report" number={v.registrationNo} lines={[`${routeText} · ${formatDate(date)}`, `Crew: ${crewText}`]} />
           <DocFacts columns={3} facts={[...summary.map((x): [string, string] => [x.label, x.value]), ...(returns.length > 0 ? [["Returns", returns.map((r) => r.number).join(", ")] as [string, string]] : [])]} />
-          <p className="mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Stock movement · opening + loaded − delivered − sold − returned ± differences = closing</p>
-          <table className="doc-table text-[9pt]">
+          <p className="mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Products</p>
+          <table className="doc-table mb-5 text-[9pt]">
             <thead>
               <tr>
+                <th className="idx">#</th>
                 <th>Product</th>
-                {["Opening", "Loaded", "Delivered", "Sold", "Returned", "Damaged", "Difference", "Closing"].map((h) => (
-                  <th key={h} className="num">
-                    {h}
-                  </th>
-                ))}
+                <th className="num">Loaded</th>
+                <th className="num">Sold</th>
+                <th className="num">Returned</th>
+                <th className="num">Price</th>
+                <th className="num">Total</th>
               </tr>
             </thead>
             <tbody>
-              {products.map((r) => (
+              {productRows.map((r, i) => (
                 <tr key={r.productId}>
+                  <td className="idx">{i + 1}</td>
                   <td>
                     <span className="font-semibold">{r.name}</span>
                     <span className="sub font-mono">{r.sku}</span>
                   </td>
-                  <td className="num"><PrintQ value={r.opening} /></td>
-                  <td className="num"><PrintQ value={r.loaded} sign /></td>
-                  <td className="num"><PrintQ value={r.delivered} /></td>
-                  <td className="num"><PrintQ value={r.sold} /></td>
-                  <td className="num"><PrintQ value={r.returned} /></td>
-                  <td className="num"><PrintQ value={r.damaged} /></td>
-                  <td className="num font-bold"><PrintQ value={r.discrepancy} sign /></td>
-                  <td className="num font-bold">{formatQty(r.closing, r.unit)}</td>
+                  <td className="num">{r.loaded ? formatQty(r.loaded, r.unit) : "—"}</td>
+                  <td className="num font-semibold">{r.sold ? formatQty(r.sold, r.unit) : "—"}</td>
+                  <td className="num">{r.returned ? formatQty(r.returned, r.unit) : "—"}</td>
+                  <td className="num">{formatMoney(r.price)}</td>
+                  <td className="num font-bold">{r.value ? formatMoney(r.value) : "—"}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               <tr>
-                <td>{products.length} product{products.length === 1 ? "" : "s"}</td>
-                {(["opening", "loaded", "delivered", "sold", "returned", "damaged", "discrepancy", "closing"] as const).map((k) => (
-                  <td key={k} className="num">
-                    {qtyTotal(products, (r) => r[k], (r) => r.unit)}
-                  </td>
-                ))}
+                <td />
+                <td colSpan={5}>Total</td>
+                <td className="num">{formatMoney(productTotal)}</td>
               </tr>
             </tfoot>
           </table>
+          <div className="mb-5 grid grid-cols-2 gap-5 break-inside-avoid">
+            <table className="doc-table">
+              <thead>
+                <tr>
+                  <th>Income</th>
+                  <th className="num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    Delivered orders ({completed})
+                    <span className="sub">
+                      paid {formatMoney(deliveryPaid)} · remaining {formatMoney(deliveryRemaining)}
+                    </span>
+                  </td>
+                  <td className="num">{formatMoney(deliveredValue)}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Income total</td>
+                  <td className="num">{formatMoney(income)}</td>
+                </tr>
+              </tfoot>
+            </table>
+            <table className="doc-table">
+              <thead>
+                <tr>
+                  <th>Expenses</th>
+                  <th className="num">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {expenses.length === 0 ? (
+                  <tr>
+                    <td colSpan={2}>None recorded</td>
+                  </tr>
+                ) : (
+                  expenses.map((x) => (
+                    <tr key={x.id}>
+                      <td>
+                        {EXPENSE_LABEL[x.category]}
+                        {x.description ? ` — ${x.description}` : ""}
+                      </td>
+                      <td className="num">{formatMoney(x.amount)}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Expenses total</td>
+                  <td className="num">{formatMoney(expenseTotal)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+          <p className="mb-5 flex justify-between border-y-2 border-black py-1.5 text-[11pt] font-extrabold break-inside-avoid">
+            <span>Total (income − expenses)</span>
+            <span className="tabular-nums">{formatMoney(net)}</span>
+          </p>
           {deliveries.length > 0 && (
             <>
               <p className="mt-5 mb-1.5 text-[8pt] font-bold tracking-wider uppercase">Deliveries ({deliveries.length})</p>
@@ -275,7 +520,9 @@ async function DailyReport({ params, searchParams }: Props) {
                     <th>Order</th>
                     <th>Customer</th>
                     <th>Status</th>
-                    <th className="num">Value</th>
+                    <th className="num">Total</th>
+                    <th className="num">Paid</th>
+                    <th className="num">Remaining</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -287,14 +534,18 @@ async function DailyReport({ params, searchParams }: Props) {
                       <td>{d.businessName ?? d.customerName}</td>
                       <td>{DELIVERY_STATUS[d.status].label}</td>
                       <td className="num">{formatMoney(d.deliveredValue)}</td>
+                      <td className="num">{formatMoney(d.collectedAmount)}</td>
+                      <td className="num">{formatMoney(Math.max(0, d.deliveredValue - d.collectedAmount))}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr>
                     <td />
-                    <td colSpan={4}>Delivered value</td>
+                    <td colSpan={4}>Delivered</td>
                     <td className="num">{formatMoney(deliveredValue)}</td>
+                    <td className="num">{formatMoney(deliveryPaid)}</td>
+                    <td className="num">{formatMoney(deliveryRemaining)}</td>
                   </tr>
                 </tfoot>
               </table>

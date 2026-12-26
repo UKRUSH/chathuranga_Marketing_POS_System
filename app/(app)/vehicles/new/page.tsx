@@ -18,7 +18,7 @@ export default function NewVehiclePage() {
       <Link href="/vehicles" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
         <ArrowLeft /> Vehicles
       </Link>
-      <PageHeader title="New vehicle" description="Add a lorry, van or bike used for deliveries. Give it to a team from the team's page." />
+      <PageHeader title="New vehicle" description="Add a lorry, van or bike used for deliveries. Then add its crew and the routes it runs on its page." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewVehicle />
       </Suspense>

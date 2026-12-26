@@ -535,7 +535,7 @@ async function main() {
         .returning({ id: schema.orders.id });
       const inserted = await tx
         .insert(schema.orderItems)
-        .values(items.map((i) => ({ orderId: o.id, productId: i.p.id, productName: i.p.name, sku: i.p.sku, unit: i.p.unit, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount, lineTotal: i.lineTotal })))
+        .values(items.map((i) => ({ orderId: o.id, productId: i.p.id, productName: i.p.name, sku: i.p.sku, unit: i.p.unit, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount, lineTotal: i.lineTotal, reservedQuantity: confirmed ? i.quantity : 0 })))
         .returning();
       await history(o.id, null, confirmed ? "confirmed" : "draft", taker, created, confirmed ? "Stock reserved" : undefined);
       log(taker, "order.create", created, `Took order ${number} for ${c.label} — ${formatMoney(total)}`, { type: "order", id: o.id });

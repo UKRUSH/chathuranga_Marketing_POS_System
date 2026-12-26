@@ -273,6 +273,14 @@ export const customerSchema = z.object({
   businessName: optionalText(120),
   phone: lkPhone("phone number", true),
   phone2: lkPhone("second phone", false),
+  nic: z
+    .string()
+    .trim()
+    .transform((v) => v.replace(/\s+/g, "").toUpperCase())
+    .refine((v) => v === "" || /^(\d{9}[VX]|\d{12})$/.test(v), "Enter a valid NIC: 9 digits and V (e.g. 901234567V) or 12 digits")
+    .transform((v) => (v === "" ? null : v))
+    .optional()
+    .transform((v) => v ?? null),
   address: optionalText(300),
   areaId: optionalUuid("Choose a valid area"),
   type: z.enum(["retail", "wholesale"], { error: "Choose a customer type" }),
@@ -286,6 +294,22 @@ export const areaSchema = z.object({
   name: z.string().trim().min(2, "Enter a name").max(80, "80 characters or fewer"),
   description: optionalText(300),
 });
+
+export const routeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .min(1, "Enter a route number")
+    .max(20, "20 characters or fewer")
+    .regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/, "Letters, numbers, spaces and - . _ / only"),
+  name: z.string().trim().min(2, "Enter a route name").max(80, "80 characters or fewer"),
+  description: optionalText(300),
+  visitDates: z
+    .array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose valid dates"))
+    .max(730, "Up to 730 visit dates per route — remove some old ones"),
+});
+
+export type RouteInput = z.infer<typeof routeSchema>;
 
 export const orderHeaderSchema = z.object({
   customerId: z.uuid("Choose a customer"),
@@ -346,3 +370,15 @@ export const teamSchema = z.object({
 });
 
 export type TeamInput = z.infer<typeof teamSchema>;
+
+/* ---------------- Trip expenses (add-on) ---------------- */
+
+export const tripExpenseSchema = z
+  .object({
+    category: z.enum(["food", "fuel", "other"], { error: "Choose food, fuel or other" }),
+    description: optionalText(200),
+    amount: moneyField("amount", { required: true }),
+  })
+  .refine((v) => v.category !== "other" || !!v.description, { path: ["description"], message: "Say what the expense was" });
+
+export type TripExpenseInput = z.infer<typeof tripExpenseSchema>;

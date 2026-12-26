@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, ClipboardList, ExternalLink, MapPin, Phone, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, ClipboardList, ExternalLink, MapPin, Phone, Printer, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -178,6 +178,23 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
                   <span className="text-xl font-extrabold tabular-nums">{formatMoney(d.deliveredValue)}</span>
                 </div>
               )}
+              {completed && (
+                <div className="grid grid-cols-1 gap-3 border-t border-border px-5 py-4 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] sm:items-center sm:px-6">
+                  {[
+                    { label: "Total", value: d.deliveredValue, tone: "" },
+                    { label: "Paid on delivery", value: d.collectedAmount, tone: "" },
+                    { label: "Remaining", value: Math.max(0, Math.round((d.deliveredValue - d.collectedAmount) * 100) / 100), tone: d.deliveredValue - d.collectedAmount > 0.005 ? "text-destructive" : "" },
+                  ].map((x) => (
+                    <span key={x.label} className="surface-muted grid rounded-lg px-3 py-2">
+                      <span className="text-[11px] text-subtle">{x.label}</span>
+                      <span className={`text-base font-extrabold tabular-nums ${x.tone}`}>{formatMoney(x.value)}</span>
+                    </span>
+                  ))}
+                  <Link href={`/deliveries/${d.id}/bill`} className={buttonVariants()}>
+                    <Printer /> Print bill
+                  </Link>
+                </div>
+              )}
               {completed && d.note && <p className="border-t border-border px-5 py-3 text-sm text-subtle sm:px-6">Note: {d.note}</p>}
             </Card>
           )}
@@ -234,7 +251,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
                   <dt className="text-xs font-semibold text-subtle">Team</dt>
                   <dd>
                     {can(user.role, "delivery.view") ? (
-                      <Link href={`/teams/${team.id}`} className="font-semibold hover:text-primary hover:underline">
+                      <Link href={vehicle ? `/vehicles/${vehicle.id}#crew` : "/vehicles"} className="font-semibold hover:text-primary hover:underline">
                         {team.name}
                       </Link>
                     ) : (

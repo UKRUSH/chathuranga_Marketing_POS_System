@@ -73,6 +73,8 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
         phone: c.phone,
         areaName: a.name,
         items: sql<number>`(select count(*) from ${oi} where ${oi.orderId} = ${o.id})`.mapWith(Number),
+        /** Lines of a confirmed order still waiting for stock. */
+        shortLines: sql<number>`(case when ${o.status} = 'confirmed' then (select count(*) from ${oi} where ${oi.orderId} = ${o.id} and ${oi.quantity} > ${oi.reservedQuantity}) else 0 end)`.mapWith(Number),
         /** Delivery team of the latest delivery attempt, if the order was ever assigned. */
         teamName: sql<string | null>`(
           select ${schema.teams.name} from ${schema.deliveries}

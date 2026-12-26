@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
-import { Boxes, ChevronRight, CircleCheck, Undo2, CircleX, Flag, MapPin, Navigation, PackageCheck, Phone, Truck, Users } from "lucide-react";
+import { Boxes, ChevronRight, CircleCheck, CircleX, Flag, MapPin, Navigation, PackageCheck, Phone, Truck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -96,11 +96,11 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
           <EmptyState
             icon={Users}
             title={scoped ? "You're not in a delivery team" : "No active teams"}
-            description={scoped ? "Ask the office to add you to a team. Your deliveries will appear here." : "Create a team under Teams & Vehicles."}
+            description={scoped ? "Ask the office to add you to a vehicle's crew. Your deliveries will appear here." : "Add a vehicle and its crew under Vehicles."}
             action={
               can(user.role, "delivery.manage") ? (
-                <Link href="/teams/new" className={buttonVariants()}>
-                  New team
+                <Link href="/vehicles/new" className={buttonVariants()}>
+                  New vehicle
                 </Link>
               ) : undefined
             }
@@ -121,9 +121,7 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
   const onTrip = vehicle?.status === "on_trip";
   const total = deliveries.length;
   const doneCount = finished.length;
-  const unloaded = waiting.filter((d) => !d.onVehicle).length;
   const hasStock = vehicle ? await vehicleHasStock(vehicle.id) : false;
-  const canLoad = canAct && can(user.role, "transfers.request");
   const canReturn = canAct && (can(user.role, "transfers.request") || can(user.role, "returns.manage"));
 
   return (
@@ -190,24 +188,11 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
               </p>
             </div>
           )}
-          {canLoad && unloaded > 0 && vehicle && (
-            <Alert variant="info" title={`${unloaded} deliver${unloaded === 1 ? "y isn't" : "ies aren't"} loaded yet`}>
-              Ask Inventory for the goods before you leave.{" "}
-              <Link href="/transfers/new" className="font-semibold text-primary hover:underline">
-                Request loading
-              </Link>
-            </Alert>
-          )}
           {vehicle && (hasStock || canReturn) && (
             <div className="flex flex-wrap gap-2">
               <Link href={`/vehicles/${vehicle.id}/stock`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <Boxes /> Stock on board
               </Link>
-              {canReturn && hasStock && out.length === 0 && waiting.length === 0 && (
-                <Link href={`/returns/new?vehicle=${vehicle.id}`} className={buttonVariants({ size: "sm" })}>
-                  <Undo2 /> End-of-day return
-                </Link>
-              )}
             </div>
           )}
           {vehicle?.status === "maintenance" && waiting.length > 0 && (

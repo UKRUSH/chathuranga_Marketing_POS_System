@@ -550,6 +550,55 @@ export const areas = pgTable(
   (t) => [uniqueIndex("areas_name_key").on(sql`lower(${t.name})`)],
 );
 
+/**
+ * Sales routes (add-on): an ordered list of customers a team visits on dates picked on a calendar.
+ * Separate from areas — an area is where a customer is; a route is the round that visits them.
+ * Each customer is on at most one route (customers.route_id). Deleting a route frees its customers.
+ */
+export const routes = pgTable(
+  "routes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Route number, e.g. RT-001 — unique, shown beside the name. */
+    code: text("code").notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    /** The team that usually runs the route (optional). */
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    /** The route's own vehicle: filled into its visit days (each day can still be changed). */
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("routes_name_key").on(sql`lower(${t.name})`),
+    uniqueIndex("routes_code_key").on(sql`lower(${t.code})`),
+    index("routes_team_idx").on(t.teamId),
+  ],
+);
+
+/** The dates a route is run (picked on its calendar). One row per route per day. */
+export const routeVisits = pgTable(
+  "route_visits",
+  {
+    routeId: uuid("route_id")
+      .notNull()
+      .references(() => routes.id, { onDelete: "cascade" }),
+    visitDate: date("visit_date").notNull(),
+    /** The vehicle that runs the route that day (optional). One route per vehicle per day. */
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.routeId, t.visitDate] }),
+    index("route_visits_date_idx").on(t.visitDate),
+    uniqueIndex("route_visits_vehicle_day_key")
+      .on(t.vehicleId, t.visitDate)
+      .where(sql`${t.vehicleId} is not null`),
+  ],
+);
+
 export const customers = pgTable(
   "customers",
   {
@@ -562,8 +611,14 @@ export const customers = pgTable(
     /** Normalised local format 07XXXXXXXX — the main search key, unique. */
     phone: text("phone").notNull(),
     phone2: text("phone2"),
+    /** National identity card number (old 9 digits + V/X, or new 12 digits), upper-case. Optional, unique. */
+    nic: text("nic"),
     address: text("address"),
     areaId: uuid("area_id").references(() => areas.id, { onDelete: "restrict" }),
+    /** The sales route the customer is on, if any (add-on). */
+    routeId: uuid("route_id").references(() => routes.id, { onDelete: "set null" }),
+    /** Visiting order on the route: 1 = first stop. */
+    routeStop: integer("route_stop"),
     type: customerType("type").notNull().default("retail"),
     /** Maximum unpaid balance allowed (enforced from Part 8). 0 = cash only. */
     creditLimit: money("credit_limit").notNull().default(0),
@@ -576,8 +631,12 @@ export const customers = pgTable(
   (t) => [
     uniqueIndex("customers_code_key").on(t.code),
     uniqueIndex("customers_phone_key").on(t.phone),
+    uniqueIndex("customers_nic_key")
+      .on(t.nic)
+      .where(sql`${t.nic} is not null`),
     index("customers_name_idx").on(t.name),
     index("customers_area_idx").on(t.areaId),
+    index("customers_route_idx").on(t.routeId, t.routeStop),
   ],
 );
 
@@ -640,6 +699,12 @@ export const orderItems = pgTable(
     lineTotal: money("line_total").notNull(),
     /** Filled by deliveries (Part 5). */
     deliveredQuantity: qty("delivered_quantity").notNull().default(0),
+    /**
+     * Warehouse stock held for this line (add-on: backorders). A confirmed order may be short:
+     * quantity − reserved_quantity is still to be filled, and is topped up as stock arrives.
+     * Only a fully reserved order can go to a delivery team, so from then on it equals quantity.
+     */
+    reservedQuantity: qty("reserved_quantity").notNull().default(0),
   },
   (t) => [index("order_items_order_idx").on(t.orderId), index("order_items_product_idx").on(t.productId)],
 );
@@ -796,6 +861,8 @@ export const deliveries = pgTable(
     note: text("note"),
     /** Value of what was actually handed over (line prices less the order discount share). */
     deliveredValue: money("delivered_value").notNull().default(0),
+    /** Paid by the customer when the goods were handed over (the rest went on their account). */
+    collectedAmount: money("collected_amount").notNull().default(0),
     /**
      * True while this delivery's goods are on the vehicle (loaded, not yet delivered or returned).
      * Its order's reservation is then held in the vehicle's stock instead of the warehouse (Part 6).
@@ -1471,6 +1538,32 @@ export const notificationReads = pgTable(
   (t) => [primaryKey({ columns: [t.notificationId, t.userId] }), index("notification_reads_user_idx").on(t.userId)],
 );
 
+/* ------------------------------------------------------------------ */
+/* Trip expenses (add-on): money a vehicle's crew spends on a working day  */
+/* ------------------------------------------------------------------ */
+
+export const tripExpenseCategory = pgEnum("trip_expense_category", ["food", "fuel", "other"]);
+
+/** Food, fuel and other costs of one vehicle's trip (day), recorded by its crew leader or the office. */
+export const tripExpenses = pgTable(
+  "trip_expenses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => vehicles.id, { onDelete: "restrict" }),
+    expenseDate: date("expense_date").notNull(),
+    category: tripExpenseCategory("category").notNull(),
+    /** What it was — required for "other". */
+    description: text("description"),
+    amount: money("amount").notNull(),
+    createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdByName: text("created_by_name").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("trip_expenses_vehicle_day_idx").on(t.vehicleId, t.expenseDate), check("trip_expenses_amount_positive", sql`${t.amount} > 0`)],
+);
+
 export type Employee = typeof employees.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
@@ -1483,6 +1576,8 @@ export type StockMovement = typeof stockMovements.$inferSelect;
 export type StockMovementType = (typeof stockMovementType.enumValues)[number];
 export type AdjustmentReason = (typeof adjustmentReason.enumValues)[number];
 export type Customer = typeof customers.$inferSelect;
+export type Route = typeof routes.$inferSelect;
+export type RouteVisit = typeof routeVisits.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type OrderStatus = (typeof orderStatus.enumValues)[number];
 export type CustomerType = (typeof customerType.enumValues)[number];
@@ -1504,3 +1599,5 @@ export type PaymentSource = (typeof paymentSource.enumValues)[number];
 export type InstallmentPlan = typeof installmentPlans.$inferSelect;
 export type InstallmentFrequency = (typeof installmentFrequency.enumValues)[number];
 export type Notification = typeof notifications.$inferSelect;
+export type TripExpense = typeof tripExpenses.$inferSelect;
+export type TripExpenseCategory = (typeof tripExpenseCategory.enumValues)[number];

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Check, Plus, Printer, Share2 } from "lucide-react";
+import { Check, Printer, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { PrintPortal } from "@/components/print-portal";
 import { Receipt, receiptPageCss, type ReceiptWidth } from "@/components/receipt";
@@ -92,9 +92,6 @@ export function ReceiptView({ data, token, saleId }: { data: ReceiptData; token:
         </div>
       </div>
       <div className="flex flex-wrap justify-center gap-2 print:hidden">
-        <Link href="/pos" className={buttonVariants({ size: "lg" })}>
-          <Plus /> New sale
-        </Link>
         <Link href={`/sales/${saleId}`} className={buttonVariants({ variant: "outline", size: "lg" })}>
           Sale details
         </Link>

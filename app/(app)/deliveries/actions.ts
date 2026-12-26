@@ -6,6 +6,7 @@ import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { canWorkOnTeam } from "@/lib/data/delivery";
+import { routeDayTeam } from "@/lib/data/routes";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
@@ -106,8 +107,19 @@ export async function assignOrders(orderIds: string[], teamId: string, date: str
         .leftJoin(schema.vehicles, eq(schema.vehicles.id, schema.deliveries.vehicleId))
         .where(and(inArray(schema.deliveries.orderId, ids), eq(schema.deliveries.onVehicle, true)));
       const loadedByOrder = new Map(loaded.map((l) => [l.orderId, l.registrationNo]));
+      // Orders confirmed with too little stock wait until the warehouse can fill them.
+      const shortLines = await tx
+        .select({ orderId: schema.orderItems.orderId, name: schema.orderItems.productName, unit: schema.orderItems.unit, short: sql<number>`${schema.orderItems.quantity} - ${schema.orderItems.reservedQuantity}`.mapWith(Number) })
+        .from(schema.orderItems)
+        .where(and(inArray(schema.orderItems.orderId, ids), sql`${schema.orderItems.quantity} > ${schema.orderItems.reservedQuantity}`));
+      const shortByOrder = new Map<string, string[]>();
+      for (const l of shortLines) shortByOrder.set(l.orderId, [...(shortByOrder.get(l.orderId) ?? []), `${l.name} ${formatQty(l.short, l.unit)}`]);
       for (const o of orders) {
         const current = activeByOrder.get(o.id);
+        if (o.status === "confirmed" && shortByOrder.has(o.id)) {
+          problems.push(`${o.number} is waiting for stock (${shortByOrder.get(o.id)!.join(", ")} still to fill).`);
+          continue;
+        }
         if (loadedByOrder.has(o.id)) {
           problems.push(`${o.number}'s goods are still on ${loadedByOrder.get(o.id) ?? "a vehicle"} — send it again after that vehicle's return is checked.`);
           continue;
@@ -501,7 +513,10 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         if (!String(pay.bankName ?? "").trim()) throw new DeliveryError("Enter the cheque's bank.");
       }
       const onAccount = round2(deliveredValue - collected);
-      if (onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount);
+      // Kept on the delivery for its bill: total, paid now, remaining.
+      await tx.update(schema.deliveries).set({ collectedAmount: collected }).where(eq(schema.deliveries.id, delivery.id));
+      // The delivery is already marked delivered above, so its value is in the balance: count it once.
+      if (onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount, deliveredValue);
       if (collected > 0) {
         await createPayment(tx, {
           customerId: order.customerId,
@@ -619,4 +634,25 @@ export async function failDelivery(deliveryId: string, reason: string, noteInput
   }
   refresh({ orderIds: [orderId], deliveryId });
   return { status: "success", message };
+}
+
+/**
+ * Sends one order with a route on one of its visit days. The delivery goes to the team whose
+ * vehicle is booked for that route day — the rest is exactly `assignOrders` (stock, vehicle and
+ * status checks included).
+ */
+export async function assignOrderToRoute(orderId: string, routeId: string, date: string): Promise<FormState> {
+  const auth = await authorizeAction("delivery.manage");
+  if (!auth.ok) return { status: "error", message: auth.error };
+  if (!UUID_RE.test(orderId) || !UUID_RE.test(routeId)) return { status: "error", message: "Choose a route." };
+  if (!DATE_RE.test(date)) return { status: "error", message: "Choose the delivery date." };
+  const day = await routeDayTeam(routeId, date);
+  if (!day) return { status: "error", message: "This route no longer exists." };
+  const route = `${day.code} ${day.name}`;
+  if (!day.hasVisit) return { status: "error", message: `${route} doesn't run on ${formatDate(date)}. Pick one of its visit days.` };
+  if (!day.vehicleId) return { status: "error", message: `${route} has no vehicle on ${formatDate(date)}. Pick the vehicle for that day on the Routes page first.` };
+  if (!day.teamId) return { status: "error", message: `${day.registrationNo} (on ${route} that day) has no crew. Add its crew on the vehicle's page first.` };
+  const result = await assignOrders([orderId], day.teamId, date);
+  if (result.status === "error") return result;
+  return { status: "success", message: `Sent with ${route} on ${formatDate(date)} — ${day.teamName}, ${day.registrationNo}.${result.message?.includes("Note:") ? ` ${result.message.slice(result.message.indexOf("Note:"))}` : ""}` };
 }

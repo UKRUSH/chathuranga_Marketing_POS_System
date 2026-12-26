@@ -306,6 +306,7 @@ const deliveryRowColumns = {
   status: d.status,
   deliveryDate: d.deliveryDate,
   deliveredValue: d.deliveredValue,
+  collectedAmount: d.collectedAmount,
   completedAt: d.completedAt,
   failureReason: d.failureReason,
   orderId: o.id,
@@ -477,6 +478,8 @@ export async function assignableOrders(f: { date: string; areaId?: string }) {
       businessName: c.businessName,
       phone: o.contactPhone,
       items: sql<number>`(select count(*) from ${oi} where ${oi.orderId} = ${o.id})`.mapWith(Number),
+      /** Lines still waiting for stock (a confirmed order can't be assigned until this is 0). */
+      shortLines: sql<number>`(case when ${o.status} = 'confirmed' then (select count(*) from ${oi} where ${oi.orderId} = ${o.id} and ${oi.quantity} > ${oi.reservedQuantity}) else 0 end)`.mapWith(Number),
       lastFailure: sql<string | null>`(select ${d.failureReason} from ${d} where ${d.orderId} = ${o.id} and ${d.status} = 'failed' order by ${d.completedAt} desc limit 1)`,
     })
     .from(o)

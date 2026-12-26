@@ -543,6 +543,7 @@ export async function dailyVehicleReport(vehicleId: string, date: string) {
         customerName: c.name,
         businessName: c.businessName,
         deliveredValue: d.deliveredValue,
+        collectedAmount: d.collectedAmount,
         receiverName: d.receiverName,
         failureReason: d.failureReason,
       })

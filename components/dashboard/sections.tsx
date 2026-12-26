@@ -12,14 +12,12 @@ import {
   PackageX,
   ReceiptText,
   ScanSearch,
-  ShieldAlert,
   TrendingUp,
   Trophy,
   Users,
   BellRing,
   PackageCheck,
   Truck,
-  Undo2,
   Wallet,
   Warehouse,
   TriangleAlert,
@@ -522,7 +520,7 @@ export async function WaitingForYouCard({ user, today }: { user: CurrentUser; to
   const ordersManager = can(r, "orders.manage");
   if (!approvesStock && !vehicle && !money && !assigns && !ordersManager) return null;
 
-  const [inv, v, m, unassigned, orders] = await Promise.all([
+  const [inv, , m, unassigned, orders] = await Promise.all([
     approvesStock ? stockSummary() : null,
     vehicle ? cached.vehicleStockSummary(viewer(user)) : null,
     money ? payments(user, today) : null,
@@ -536,29 +534,6 @@ export async function WaitingForYouCard({ user, today }: { user: CurrentUser; to
       text: `${plural(inv.pendingAdjustments, "stock adjustment")} waiting for approval`,
       icon: ScanSearch,
     });
-  if (v) {
-    const approver = can(r, "transfers.approve");
-    const checker = can(r, "returns.manage");
-    if (v.pendingLoadings > 0)
-      items.push({
-        href: "/transfers?status=pending",
-        text: `${plural(v.pendingLoadings, "loading request")} ${approver ? "waiting for your approval" : "waiting for Inventory"}`,
-        icon: Truck,
-      });
-    if (v.pendingReturns > 0)
-      items.push({
-        href: "/returns?status=pending",
-        text: `${plural(v.pendingReturns, "vehicle return")} ${checker ? "to count and check" : "waiting for Inventory"}`,
-        icon: Undo2,
-      });
-    if (v.openDiscrepancies > 0)
-      items.push({
-        href: "/returns/discrepancies",
-        text: `${v.openDiscrepancies} open stock discrepanc${v.openDiscrepancies === 1 ? "y" : "ies"}${v.openShortValue ? ` — ${formatMoney(v.openShortValue)} missing` : ""}`,
-        icon: ShieldAlert,
-        accent: "red",
-      });
-  }
   if (m) {
     const office = can(r, "payments.view");
     if (office && m.awaiting > 0)

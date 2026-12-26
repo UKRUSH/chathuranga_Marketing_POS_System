@@ -1,6 +1,5 @@
 import {
   Bell,
-  Boxes,
   ClipboardList,
   CreditCard,
   FileBarChart2,
@@ -9,9 +8,9 @@ import {
   Package,
   PackageCheck,
   Receipt,
+  Route,
   ScrollText,
   ShieldCheck,
-  ShoppingCart,
   Truck,
   UserRound,
   Users,
@@ -52,23 +51,15 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Categories", href: "/categories", icon: FolderTree, permissions: ["products.view"], part: 2 },
       { label: "Inventory", href: "/inventory", icon: Warehouse, permissions: ["inventory.view"], part: 3 },
       { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
+      { label: "Routes", href: "/routes", icon: Route, permissions: ["customers.view"], part: 4 },
       { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
       { label: "Deliveries", href: "/deliveries", icon: PackageCheck, permissions: ["delivery.view", "delivery.update"], part: 5 },
-      { label: "Teams & Vehicles", href: "/teams", icon: Truck, permissions: ["delivery.view"], part: 5, match: ["/vehicles"] },
-      {
-        label: "Vehicle Stock",
-        href: "/transfers",
-        icon: Boxes,
-        permissions: ["transfers.request", "transfers.approve", "returns.manage"],
-        part: 6,
-        match: ["/returns"],
-      },
+      { label: "Vehicles", href: "/vehicles", icon: Truck, permissions: ["delivery.view"], part: 5, match: ["/teams"] },
     ],
   },
   {
     title: "Sales & Money",
     items: [
-      { label: "Field POS", href: "/pos", icon: ShoppingCart, permissions: ["pos.use"], part: 7 },
       { label: "Sales", href: "/sales", icon: Receipt, permissions: ["sales.view"], part: 7 },
       { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8, match: ["/cash-handovers", "/refunds"] },
       // The delivery team (delivery.update) sees the reports about their own vehicle.

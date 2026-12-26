@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { CircleCheck, CircleX, LoaderCircle, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Alert } from "@/components/ui/alert";
@@ -32,6 +33,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
   const [cheque, setCheque] = useState({ no: "", date: "", bank: "" });
   const [cardRef, setCardRef] = useState("");
   const [pending, start] = useTransition();
+  const router = useRouter();
 
   const parsed = lines.map((l) => ({ ...l, value: parseQuantity(delivered[l.id] ?? "", l.unit) }));
   const invalid = parsed.some((l) => Number.isNaN(l.value) || l.value > l.quantity);
@@ -66,6 +68,8 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
         return;
       }
       toast.success(result.message);
+      // Straight to the bill, ready to print for the customer.
+      router.push(`/deliveries/${deliveryId}/bill`);
     });
   }
 
@@ -161,6 +165,20 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
             </div>
           )}
           <p className={cn("text-xs", minimum > 0 && collected < minimum - 0.005 ? "font-semibold text-destructive" : "text-subtle")}>
+            <span className="mb-1 grid grid-cols-3 gap-2 text-center">
+              <span className="surface-muted grid rounded-md px-2 py-1.5">
+                <span className="text-[11px] text-subtle">Total</span>
+                <span className="text-sm font-bold text-foreground tabular-nums">{formatMoney(value)}</span>
+              </span>
+              <span className="surface-muted grid rounded-md px-2 py-1.5">
+                <span className="text-[11px] text-subtle">Paid now</span>
+                <span className="text-sm font-bold text-foreground tabular-nums">{formatMoney(Number.isNaN(collected) ? 0 : Math.min(collected, value))}</span>
+              </span>
+              <span className="surface-muted grid rounded-md px-2 py-1.5">
+                <span className="text-[11px] text-subtle">Remaining</span>
+                <span className={cn("text-sm font-bold tabular-nums", onAccount > 0.005 ? "text-destructive" : "text-foreground")}>{formatMoney(onAccount)}</span>
+              </span>
+            </span>
             {onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
             {account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
             {minimum > 0 && ` Collect at least ${formatMoney(minimum)}.`}

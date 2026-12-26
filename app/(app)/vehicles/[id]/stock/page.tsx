@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileText, PackageOpen, PackagePlus, Undo2 } from "lucide-react";
+import { ArrowLeft, FileText, PackageOpen } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -13,7 +13,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Skeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { requireUser } from "@/lib/auth/dal";
-import { can, canSeeCost } from "@/lib/auth/permissions";
+import { canSeeCost } from "@/lib/auth/permissions";
 import { getVehicle } from "@/lib/data/delivery";
 import { parsePage } from "@/lib/data/search";
 import { canSeeVehicle, STOCK_DOC_PAGE_SIZE, vehicleMovements, vehicleStockRows } from "@/lib/data/vehicle-stock";
@@ -38,8 +38,6 @@ export default function VehicleStockPage({ params, searchParams }: Props) {
 
 function referenceHref(type: string | null, id: string | null) {
   if (!type || !id) return null;
-  if (type === "transfer") return `/transfers/${id}`;
-  if (type === "return") return `/returns/${id}`;
   if (type === "delivery") return `/deliveries/${id}`;
   if (type === "sale") return `/sales/${id}`;
   return null;
@@ -73,16 +71,6 @@ async function VehicleStock({ params, searchParams }: Props) {
             <Link href={`/vehicles/${v.id}/daily-report`} className={buttonVariants({ variant: "outline" })}>
               <FileText /> Daily report
             </Link>
-            {can(user.role, "transfers.request") && (
-              <Link href="/transfers/new" className={buttonVariants({ variant: "outline" })}>
-                <PackagePlus /> Request loading
-              </Link>
-            )}
-            {stock.length > 0 && (can(user.role, "transfers.request") || can(user.role, "returns.manage")) && (
-              <Link href={`/returns/new?vehicle=${v.id}`} className={buttonVariants()}>
-                <Undo2 /> Return stock
-              </Link>
-            )}
           </>
         }
       />

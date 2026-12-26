@@ -74,6 +74,7 @@ export const PERMISSION_GROUPS = [
     permissions: {
       "customers.view": "View customers",
       "customers.manage": "Create and edit customers",
+      "routes.manage": "Create, edit and delete routes, and put customers on them",
       "orders.view": "View orders",
       "orders.create": "Enter phone orders",
       "orders.manage": "Confirm, edit and cancel orders",
