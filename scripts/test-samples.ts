@@ -126,7 +126,17 @@ async function main() {
     const options=()=>sampleOrders({customerId:customer.id});
     assert.ok((await options()).some(o=>o.id===group.id));
     await assert.rejects(db.transaction(tx=>assignSampleOrder(tx,removed.id,order.id)),/already/);
+    const {getOrder,listOrders}=await import("../lib/data/orders");
+    const viewer={...actor,role:"inventory" as const,sessionId:"test",username:"test",mustChangePassword:false,
+      employeeId:employee.id,outletOnly:false,outletId:null,employeeCode:"1",designation:"Staff"};
+    const listedSample=async()=>(await listOrders({page:1},viewer)).rows.find(r=>r.id===group.id)?.sample;
+    const linkedSample=async()=>(await getOrder(group.id,viewer))?.sample;
+    assert.equal(await linkedSample(),null);
+    assert.equal(await listedSample(),null);
     await db.transaction(tx=>assignSampleOrder(tx,removed.id,group.id));
+    assert.equal((await linkedSample())?.id,removed.id);
+    assert.equal((await linkedSample())?.status,"issued");
+    assert.deepEqual(await listedSample(),{number:removed.number,status:"issued"});
     assert.ok(!(await options()).some(o=>o.id===group.id));
     for (const amount of [4000,6000]) {
       const [collection]=await db.insert(s.payments).values({number:"PAY-"+amount,customerId:customer.id,method:"bank_transfer",status:"pending",amount,source:"office",collectedByName:"Staff"}).returning();
@@ -136,6 +146,8 @@ async function main() {
       assert.equal((await sampleOrders({ids:[group.id]}))[0].remaining,amount===4000?6000:0);
     }
     await remove();
+    assert.equal(await linkedSample(),null);
+    assert.equal(await listedSample(),null);
     await assert.rejects(remove(),/deleted/);
     await assert.rejects(resolve(removed.id,"returned"),/no longer/);
     assert.equal((await state()).issued.length,0);

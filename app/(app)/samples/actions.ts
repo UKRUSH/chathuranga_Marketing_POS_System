@@ -74,6 +74,10 @@ export async function submitSample(value:z.infer<typeof input>) {
       invalidate("stock","catalog","orders","notifications");
       revalidatePath("/inventory","layout");
     }
+    if (saved.orderId) {
+      revalidatePath("/orders");
+      revalidatePath("/orders/"+saved.orderId);
+    }
     revalidatePath("/samples");
     revalidatePath("/customers","layout");
     if (data.action==="first" || data.action==="reward") {

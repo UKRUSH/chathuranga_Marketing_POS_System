@@ -6,12 +6,14 @@ import { Avatar } from "@/components/ui/avatar";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import type { OrderStatus } from "@/lib/db/schema";
 import { formatDate, formatMoney, formatRelative } from "@/lib/format";
+import { sampleLabels } from "@/lib/sample-labels";
 import { ORDER_STATUS } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 
 export type OrderRow = {
   id: string;
   number: string;
+  sample: { number: number; status: keyof typeof sampleLabels } | null;
   status: OrderStatus;
   deliveryDate: string;
   total: number;
@@ -110,6 +112,11 @@ export function OrderTable({ rows, showCustomer = true, today, now }: { rows: Or
                   <Link href={`/orders/${r.id}`} className="font-mono text-sm font-semibold whitespace-nowrap after:absolute after:inset-0 hover:text-primary">
                     {r.number}
                   </Link>
+                  {r.sample ? (
+                    <Badge className="my-1 w-fit" variant={r.sample.status === "returned" ? "warning" : "success"}>
+                      Sample {sampleLabels[r.sample.status]} / SMP-{r.sample.number}
+                    </Badge>
+                  ) : <span className="my-1 text-xs text-subtle">No sample</span>}
                   {r.createdAt && now != null && <span className="text-[11px] whitespace-nowrap text-subtle">taken {formatRelative(r.createdAt, now)}</span>}
                 </div>
               </TD>

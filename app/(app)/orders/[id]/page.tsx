@@ -16,6 +16,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { orderDeliveries } from "@/lib/data/delivery";
+import { sampleLabels } from "@/lib/sample-labels";
 import { getOrder } from "@/lib/data/orders";
 import { firstParam } from "@/lib/data/search";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
@@ -125,7 +126,23 @@ async function OrderDetail({ params, searchParams }: Props) {
             <p className="text-xs font-bold tracking-wider text-primary uppercase">Call-center order</p>
             <h1 className="flex flex-wrap items-center gap-3 font-mono text-2xl font-extrabold tracking-tight">
               {o.number} <Badge variant={status.variant}>{status.label}</Badge>
+              {data.sample && (
+                <Badge className="font-sans" variant={data.sample.status==="returned"?"muted":"success"}>
+                  Sample {sampleLabels[data.sample.status]}
+                </Badge>
+              )}
             </h1>
+            {data.sample && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                {can(user.role,"samples.manage") ? (
+                  <Link className="font-semibold text-primary hover:underline" href={"/samples?id="+data.sample.id}>
+                    SMP-{data.sample.number}
+                  </Link>
+                ) : <strong>SMP-{data.sample.number}</strong>}
+                <span>{data.sample.packageName}</span>
+                <span className="text-subtle">Issued {formatDateTime(data.sample.issuedAt)}</span>
+              </div>
+            )}
             <p className="text-sm text-subtle">
               {toFill.length ? "Confirmed — waiting for stock before it can go to a delivery team" : status.hint} · taken by {o.createdByName ?? "—"} on {formatDateTime(o.createdAt)}
             </p>

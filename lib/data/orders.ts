@@ -63,11 +63,13 @@ function orderWhere(f: OrderFilters, user: CurrentUser): SQL | undefined {
 export async function listOrders(f: OrderFilters, user: CurrentUser) {
   const db = await getDb();
   const where = orderWhere(f, user);
+  const sm = schema.samples;
   const [rows, [{ total }]] = await Promise.all([
     db
       .select({
         id: o.id,
         number: o.number,
+        sample: { number: sm.number, status: sm.status },
         status: o.status,
         deliveryDate: o.deliveryDate,
         total: o.total, peopleCount:o.peopleCount, money:orderMoneyColumns(),
@@ -91,6 +93,7 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
       .from(o)
       .innerJoin(c, eq(c.id, o.customerId))
       .leftJoin(a, eq(a.id, o.areaId))
+      .leftJoin(sm, and(eq(sm.orderId, o.id), eq(sm.customerId, o.customerId), isNull(sm.deletedAt)))
       .where(where)
       .orderBy(desc(o.createdAt))
       .limit(ORDER_PAGE_SIZE)
@@ -139,10 +142,14 @@ export async function orderStatusCounts(user: CurrentUser): Promise<Record<strin
 export async function getOrder(id: string, user: CurrentUser) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();
+  const sm = schema.samples;
   const [row] = await db
-    .select({ order: o, monthlyChild: sql<boolean>`exists (select 1 from ${schema.monthlyOrders} where ${schema.monthlyOrders.childId}=${o.id})`, money:orderMoneyColumns(), customer: c, areaName: a.name })
+    .select({ order: o,
+      sample: { id:sm.id, number:sm.number, status:sm.status, packageName:sm.packageName, issuedAt:sm.issuedAt },
+      monthlyChild: sql<boolean>`exists (select 1 from ${schema.monthlyOrders} where ${schema.monthlyOrders.childId}=${o.id})`, money:orderMoneyColumns(), customer: c, areaName: a.name })
     .from(o)
     .innerJoin(c, eq(c.id, o.customerId))
+    .leftJoin(sm, and(eq(sm.orderId,o.id), eq(sm.customerId,o.customerId), isNull(sm.deletedAt)))
     .leftJoin(a, eq(a.id, o.areaId))
     .where(and(eq(o.id, id), scopeFor(user)));
   if (!row) return null;
