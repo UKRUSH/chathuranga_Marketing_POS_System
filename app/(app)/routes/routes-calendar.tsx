@@ -110,8 +110,8 @@ export async function RoutesCalendar({ month, today, routeOrder, manage, admin =
               <li key={date} className="grid gap-2 px-5 py-3 sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-6">
                 <span className={cn("grid content-start gap-1.5 pt-1 text-sm font-semibold", past && "text-subtle")}>
                   {describeVisit(date, today)}
-                  {/* Past days: the day's trips report — admins only. */}
-                  {past && admin && (
+                  {/* Past days and today: the day's trips report — admins only. */}
+                  {date <= today && admin && (
                     <Link href={`/routes/trips?date=${date}`} className={buttonVariants({ variant: "outline", size: "sm", className: "justify-self-start" })}>
                       <FileBarChart2 /> Trips report
                     </Link>

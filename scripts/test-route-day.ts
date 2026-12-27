@@ -126,6 +126,13 @@ async function main() {
     assert.equal(back.samples.length, 1);
     assert.equal(back.open, 2);
 
+    // A sample of a customer with no route counts on the route of their monthly plan.
+    const [noRoute] = await db.insert(s.customers).values({ name: "NoRoute", code: "NR", phone: "0775550001" }).returning();
+    await db.insert(s.orders).values({ customerId: noRoute.id, number: "PLAN-NR", peopleCount: 3, planRouteId: route.id, deliveryDate: D, deliveryAddress: "x", contactPhone: noRoute.phone, status: "draft", total: 300, subtotal: 300 });
+    await db.insert(s.samples).values({ id: crypto.randomUUID(), customerId: noRoute.id, customer: { ...cust, id: noRoute.id, routeCode: null }, packageName: "Plan sample", lines: [{ productId: soap.id, name: "Soap", unit: soap.unit, quantity: 1 }], issuedBy: user.id, issuer: "Kamal", issuedAt: new Date(D + "T07:00:00Z") });
+    assert.ok((await routeDay(route.id, D))!.samples.some((x) => x.packageName === "Plan sample"));
+    assert.ok(!(await routeDay(other.id, D))!.samples.some((x) => x.packageName === "Plan sample"));
+
     // Team leaders never get the customer list, even if the roles page grants it.
     const { applyRolePermissionOverrides, can } = await import("../lib/auth/permissions");
     applyRolePermissionOverrides({ team_leader: ["customers.view", "customers.manage", "routes.view"] });

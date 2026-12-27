@@ -33,6 +33,8 @@ import { routeDay } from "@/lib/data/route-day";
 import { dayCandidates } from "@/lib/day-crew";
 import { DayCrewEditor } from "./day-crew-editor";
 import { DayTiles, LoadTable } from "./day-sheet";
+import { TripMoneyCard } from "./trip-money";
+import type { CurrentUser } from "@/lib/auth/dal";
 import { ClipboardList, Printer } from "lucide-react";
 import { AssignCustomersButton } from "./assign-dialog";
 import { BackLink } from "@/components/back-link";
@@ -175,6 +177,7 @@ async function RouteDetail({ params, searchParams }: Props) {
         asked={firstParam(sp.day)}
         manage={manage}
         crewManage={can(user.role, "delivery.manage")}
+        user={user}
         vehicles={vehicles}
         busy={busyByDay(bookings, route.id)}
       />
@@ -368,9 +371,9 @@ async function RouteDetail({ params, searchParams }: Props) {
 
 /* ---------------- Day sheet: vehicle, crew and what to load for one visit day ---------------- */
 
-async function DaySheetCard({ routeId, visits, today, asked, manage, crewManage, vehicles, busy }: {
+async function DaySheetCard({ routeId, visits, today, asked, manage, crewManage, vehicles, busy, user }: {
   routeId: string; visits: string[]; today: string; asked: string; manage: boolean; crewManage: boolean;
-  vehicles: VehicleChoice[]; busy: Record<string, Record<string, string>>;
+  vehicles: VehicleChoice[]; busy: Record<string, Record<string, string>>; user: CurrentUser;
 }) {
   if (!visits.length) return null;
   const date = visits.includes(asked) ? asked : visits.find((d) => d >= today) ?? visits[visits.length - 1];
@@ -382,6 +385,7 @@ async function DaySheetCard({ routeId, visits, today, asked, manage, crewManage,
   if (!near.includes(date)) near.push(date);
   near.sort();
   return (
+    <>
     <Card id="day-sheet" className="animate-in overflow-hidden">
       <CardHeader className="pb-3 sm:pb-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -418,6 +422,9 @@ async function DaySheetCard({ routeId, visits, today, asked, manage, crewManage,
       </CardContent>
       <LoadTable day={day} />
     </Card>
+    {/* The day's trip money: the team leader adds fuel / food / other expenses here. */}
+    {day.vehicle && date <= today && <TripMoneyCard vehicleId={day.vehicle.id} plate={day.vehicle.registrationNo} date={date} user={user} />}
+    </>
   );
 }
 
