@@ -3,11 +3,11 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+
 import { AccessDenied } from "@/components/access-denied";
 import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocTotals } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
@@ -21,6 +21,7 @@ import { addDaysIso, formatDate, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
 import { TableLabels } from "@/components/ui/table-labels";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Customer statement" };
 
@@ -116,9 +117,7 @@ async function Statement({ params, searchParams }: Props) {
 
   return (
     <>
-      <Link href={`/customers/${c.id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> {name}
-      </Link>
+      <BackLink href={`/customers/${c.id}`} />
       <PageHeader
         eyebrow="Customer statement"
         title={name}

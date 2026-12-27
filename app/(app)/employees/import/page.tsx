@@ -1,24 +1,20 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { SpreadsheetImport } from "@/components/spreadsheet-import";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
 import { EMPLOYEE_IMPORT_COLUMNS } from "@/lib/csv";
 import { commitEmployeeImport, previewEmployeeImport } from "./actions";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Import employees" };
 
 export default function ImportEmployeesPage() {
   return (
     <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6">
-      <Link href="/employees" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Employees
-      </Link>
+      <BackLink href="/employees" />
       <PageHeader
         title="Import employees"
         description="Add your staff list from a spreadsheet. Employee codes are given automatically. System logins are then created one by one from each employee's page."

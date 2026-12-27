@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
@@ -12,6 +10,7 @@ import { categoryOptions, getProduct } from "@/lib/data/products";
 import { moneyInput } from "@/lib/format";
 import { updateProduct } from "../../actions";
 import { ProductForm } from "../../product-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Edit product" };
 
@@ -21,7 +20,7 @@ export default function EditProductPage({ params }: Props) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <Suspense fallback={<Skeleton className="h-8 w-40 rounded-lg" />}>
-        <BackLink params={params} />
+        <EditBackLink params={params} />
       </Suspense>
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <EditProduct params={params} />
@@ -30,12 +29,10 @@ export default function EditProductPage({ params }: Props) {
   );
 }
 
-async function BackLink({ params }: Pick<Props, "params">) {
+async function EditBackLink({ params }: Pick<Props, "params">) {
   const { id } = await params;
   return (
-    <Link href={`/products/${id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-      <ArrowLeft /> Back to product
-    </Link>
+    <BackLink href={`/products/${id}`} />
   );
 }
 

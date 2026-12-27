@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Undo2 } from "lucide-react";
+import { Undo2 } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { DocAmount, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
@@ -20,6 +20,7 @@ import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { HANDOVER_STATUS, PAYMENT_METHODS, PAYMENT_SOURCE, PAYMENT_STATUS } from "@/lib/payment-labels";
 import { AllocateButton, VerifyPanel, VoidPaymentButton } from "./payment-actions";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Payment" };
 
@@ -28,9 +29,7 @@ type Props = PageProps<"/payments/[id]">;
 export default function PaymentPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/payments" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Payments
-      </Link>
+      <BackLink href="/payments" />
       <Suspense
         fallback={
           <div className="grid gap-6">

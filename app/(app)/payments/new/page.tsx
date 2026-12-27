@@ -1,9 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
@@ -11,6 +8,7 @@ import { can } from "@/lib/auth/permissions";
 import { customerPick } from "@/lib/data/customers";
 import { firstParam } from "@/lib/data/search";
 import { PaymentForm } from "./payment-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Record payment" };
 
@@ -19,9 +17,7 @@ type Props = PageProps<"/payments/new">;
 export default function NewPaymentPage({ searchParams }: Props) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <Link href="/payments" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Payments
-      </Link>
+      <BackLink href="/payments" />
       <PageHeader title="Record a payment" description="Money a customer paid against their invoices and delivered orders — or in advance." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewPayment searchParams={searchParams} />

@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Barcode, History, PackagePlus, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
+import { Barcode, History, PackagePlus, Pencil, Power, PowerOff, Printer, Warehouse } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { AuditList } from "@/components/audit-list";
@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { setProductActive } from "../actions";
 import { ProductGallery } from "./product-gallery";
 import { RestockHistory } from "./restock-history";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Product" };
 
@@ -33,9 +34,7 @@ type Props = PageProps<"/products/[id]">;
 export default function ProductPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Products
-      </Link>
+      <BackLink href="/products" />
       <Suspense
         fallback={
           <div className="grid gap-6">

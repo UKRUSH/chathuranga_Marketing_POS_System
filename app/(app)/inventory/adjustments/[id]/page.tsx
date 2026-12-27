@@ -2,11 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, TriangleAlert } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -19,6 +18,7 @@ import { ADJUSTMENT_REASONS, DOCUMENT_STATUS } from "@/lib/inventory-labels";
 import { formatQty, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { DecisionPanel } from "./decision-panel";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Stock adjustment" };
 
@@ -27,9 +27,7 @@ type Props = PageProps<"/inventory/adjustments/[id]">;
 export default function AdjustmentPage({ params, searchParams }: Props) {
   return (
     <>
-      <Link href="/inventory/adjustments" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Adjustments
-      </Link>
+      <BackLink href="/inventory/adjustments" />
       <Suspense fallback={<CardSkeleton className="min-h-80" />}>
         <Adjustment params={params} searchParams={searchParams} />
       </Suspense>

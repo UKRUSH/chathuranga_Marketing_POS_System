@@ -3,12 +3,12 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+
 import { AccessDenied } from "@/components/access-denied";
 import { DocFacts, DocFooter, DocHeader, DocSignatures } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -30,6 +30,7 @@ import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { DISCREPANCY_RESOLUTIONS } from "@/lib/vehicle-stock-labels";
 import { FileText, Trash2, Users, Wallet } from "lucide-react";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Daily vehicle report" };
 
@@ -121,9 +122,7 @@ async function DailyReport({ params, searchParams }: Props) {
 
   return (
     <>
-      <Link href={`/vehicles/${v.id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> {v.registrationNo}
-      </Link>
+      <BackLink href={`/vehicles/${v.id}`} />
       <PageHeader
         eyebrow={`${v.registrationNo} · ${routeText}`}
         title={`Trip — ${formatDate(date)}`}

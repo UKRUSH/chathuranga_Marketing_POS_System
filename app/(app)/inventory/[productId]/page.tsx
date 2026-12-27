@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, History, Package } from "lucide-react";
+import { History, Package } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { formatQty, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { MovementFilters } from "../movement-filters";
 import { MovementTable } from "../movement-table";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Stock card" };
 
@@ -27,9 +28,7 @@ type Props = PageProps<"/inventory/[productId]">;
 export default function StockCardPage({ params, searchParams }: Props) {
   return (
     <>
-      <Link href="/inventory" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Warehouse stock
-      </Link>
+      <BackLink href="/inventory" />
       <Suspense
         fallback={
           <div className="grid gap-6">

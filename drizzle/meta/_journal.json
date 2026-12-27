@@ -281,6 +281,20 @@
       "when": 1798346663702,
       "tag": "0033_payment_plan_month",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798347663702,
+      "tag": "0034_inquiry_service",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798348663702,
+      "tag": "0035_inquiry_return_old",
+      "breakpoints": true
     }
   ]
 }

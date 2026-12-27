@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CircleCheck, Gift, Clock3, MapPin, Pencil, Phone, StickyNote, Store, Truck, Undo2 } from "lucide-react";
+import { CircleCheck, Gift, Clock3, MapPin, Pencil, Phone, StickyNote, Store, Truck, Undo2 } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -34,6 +34,7 @@ import { FreePackageForm } from "./free-package";
 import { freePackageState } from "@/lib/free-package";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Order" };
 
@@ -42,9 +43,7 @@ type Props = PageProps<"/orders/[id]">;
 export default function OrderPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/orders" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Orders
-      </Link>
+      <BackLink href="/orders" />
       <Suspense
         fallback={
           <div className="grid gap-6">

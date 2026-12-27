@@ -1,9 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
@@ -15,15 +12,14 @@ import { addDaysIso, todayIso } from "@/lib/format";
 import { orderPackageOptions } from "@/lib/inventory-packages";
 import { saveOrder } from "../actions";
 import { OrderForm } from "../order-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "New order" };
 
 export default function NewOrderPage({ searchParams }: PageProps<"/orders/new">) {
   return (
     <div className="grid gap-6">
-      <Link href="/orders" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Orders
-      </Link>
+      <BackLink href="/orders" />
       <PageHeader title="New phone order" description="Find the caller, add a package, then confirm. Confirming reserves what is in stock — anything missing waits and is filled when stock arrives." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewOrder searchParams={searchParams} />

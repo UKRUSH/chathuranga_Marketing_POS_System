@@ -15,6 +15,7 @@ import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { changeReservations, postMovement, StockError } from "@/lib/inventory";
 import { notify } from "@/lib/notifications";
 import { lockedDue, assertCreditLimit, createPayment, PaymentError } from "@/lib/payments";
+import { replacementDelivered } from "@/lib/inquiries";
 import { postVehicleMovement } from "@/lib/vehicle-stock";
 import { formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
@@ -29,6 +30,7 @@ class DeliveryError extends Error {}
 
 function refresh(paths: { orderIds?: string[]; deliveryId?: string; teamId?: string } = {}) {
   revalidatePath("/samples");
+  revalidatePath("/inquiries", "layout");
   revalidatePath("/routes","layout");
   invalidate("deliveries", "orders", "stock", "fleet", "customers", "money", "notifications");
   revalidatePath("/deliveries", "layout");
@@ -337,6 +339,8 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       const totalDelivered = lines.reduce((s, l) => s + l.delivered, 0);
       if (totalDelivered <= 0) throw new DeliveryError("Nothing was handed over — use “Not delivered” instead and give the reason.");
       const full = lines.every((l) => l.delivered === l.item.quantity);
+      const [service] = await tx.select({ id: schema.inquiries.id }).from(schema.inquiries).where(eq(schema.inquiries.replacementOrderId, order.id));
+      if (service && !full) throw new DeliveryError("Hand over the full replacement and collect the old product, or record a failed delivery.");
 
       const [link]=await tx.select().from(schema.monthlyOrders).where(eq(schema.monthlyOrders.childId,order.id));
       const parentId=order.total===0 ? link?.parentId : undefined;
@@ -382,6 +386,8 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         .set({ status, receiverName, note, deliveredValue, completedAt: now, completedById: user.id, completedByName: user.fullName, updatedAt: now })
         .where(eq(schema.deliveries.id, deliveryId));
       await tx.update(schema.orders).set({ status, updatedAt: now }).where(eq(schema.orders.id, order.id));
+      // A replacement for a damaged product: the old one came back with the team.
+      if (service) await replacementDelivered(tx, order.id, user);
 
       // ---- payment at the door ----
       const pay = input.payment ?? { method: "cash" as const, amount: "" };

@@ -24,6 +24,9 @@ import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { endTrip, startRun } from "../actions";
+import { serviceTasks } from "@/lib/inquiries";
+import { ServiceStepButton } from "../../inquiries/controls";
+import { Repeat, Wrench } from "lucide-react";
 
 export const metadata: Metadata = { title: "Today's run" };
 
@@ -123,6 +126,8 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
   const doneCount = finished.length;
   const hasStock = vehicle ? await vehicleHasStock(vehicle.id) : false;
   const canReturn = canAct && (can(user.role, "transfers.request") || can(user.role, "returns.manage"));
+  const service = vehicle ? await serviceTasks(vehicle.id, today) : [];
+  const replacementTrips = new Set(service.flatMap((x) => (x.trip ? [x.trip.id] : [])));
 
   return (
     <>
@@ -203,6 +208,52 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
         </CardContent>
       </Card>
 
+      {service.length > 0 && (
+        <Card className="animate-in border-[color-mix(in_oklch,var(--chart-3)_45%,var(--border))]">
+          <CardContent className="grid gap-3 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Wrench className="size-4 text-primary" aria-hidden />
+              <h2 className="font-bold">Customer service on today&apos;s route</h2>
+              <Badge variant="warning">{service.filter((x) => x.dueNow).length} to do</Badge>
+            </div>
+            <ul className="grid gap-2">
+              {service.map((x) => {
+                const q = x.inquiry;
+                const items = (q.lines ?? []).map((l) => `${l.name} × ${formatQty(l.quantity, l.unit)}`).join(", ");
+                const task =
+                  q.stage === "deliver_new" ? "Give the NEW product and take the OLD damaged one"
+                  : q.stage === "return_old" ? "Return the OLD damaged product to the warehouse"
+                  : q.stage === "collect" ? "Collect the damaged product for repair"
+                  : q.stage === "repairing" ? "At the office for repair — nothing to do yet"
+                  : "Give the FIXED product back to the customer";
+                return (
+                  <li key={q.id} className={cn("grid gap-1.5 rounded-lg border border-border p-3 text-sm", !x.dueNow && "opacity-70")}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant={q.action === "replace" ? "default" : "muted"}>{q.action === "replace" ? <><Repeat className="size-3" /> Replace</> : <><Wrench className="size-3" /> Repair</>}</Badge>
+                      <strong>{x.shop ?? x.customer}</strong>
+                      {x.stop != null && <span className="text-xs text-subtle">Stop {x.stop}</span>}
+                      <span className="font-mono text-xs text-subtle">{x.route} · {x.orderNumber}</span>
+                    </div>
+                    <p className="font-semibold">{task}</p>
+                    <p className="text-subtle">{items}</p>
+                    {x.address && <p className="flex items-start gap-1.5 text-xs text-subtle"><MapPin className="mt-0.5 size-3 shrink-0" aria-hidden />{x.address}</p>}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={`tel:${x.phone}`} className={buttonVariants({ variant: "outline", size: "sm" })}><Phone /> {formatPhone(x.phone)}</a>
+                      {q.stage === "deliver_new" && (x.trip
+                        ? <Link href={`/deliveries/${x.trip.id}`} className={buttonVariants({ size: "sm" })}>Open {x.trip.number} — mark delivered when swapped</Link>
+                        : <span className="text-xs text-destructive">Replacement not on a delivery yet — ask the office.</span>)}
+                      {canAct && q.stage === "return_old" && <ServiceStepButton id={q.id} step="warehouse" variant="primary" />}
+                      {canAct && q.stage === "collect" && <ServiceStepButton id={q.id} step="collected" variant="primary" />}
+                      {canAct && q.stage === "return" && <ServiceStepButton id={q.id} step="returned" variant="primary" />}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
       {total === 0 ? (
         <Card className="animate-in">
           <EmptyState icon={PackageCheck} title="Nothing to deliver today" description="Orders appear here when the office assigns them to this team." />
@@ -233,6 +284,7 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
                         <Badge variant={status.variant}>{status.label}</Badge>
                         {!finishedRow && d.deliveryDate < today && <Badge variant="destructive">Overdue</Badge>}
                         {d.onVehicle && <Badge variant="solid">Loaded</Badge>}
+                        {replacementTrips.has(d.id) && <Badge variant="warning">Replacement · collect old product</Badge>}
                       </div>
                       <p className="flex items-start gap-1.5 text-sm text-subtle">
                         <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden />

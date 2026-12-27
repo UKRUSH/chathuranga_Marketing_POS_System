@@ -1,10 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
@@ -12,6 +10,7 @@ import { getEmployee } from "@/lib/data/employees";
 import { todayIso } from "@/lib/format";
 import { updateEmployee } from "../../actions";
 import { EmployeeForm } from "../../employee-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Edit employee" };
 
@@ -19,7 +18,7 @@ export default function EditEmployeePage({ params }: PageProps<"/employees/[id]/
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <Suspense fallback={<Skeleton className="h-8 w-40 rounded-lg" />}>
-        <BackLink params={params} />
+        <EditBackLink params={params} />
       </Suspense>
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <EditEmployee params={params} />
@@ -28,12 +27,10 @@ export default function EditEmployeePage({ params }: PageProps<"/employees/[id]/
   );
 }
 
-async function BackLink({ params }: Pick<PageProps<"/employees/[id]/edit">, "params">) {
+async function EditBackLink({ params }: Pick<PageProps<"/employees/[id]/edit">, "params">) {
   const { id } = await params;
   return (
-    <Link href={`/employees/${id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-      <ArrowLeft /> Back to employee
-    </Link>
+    <BackLink href={`/employees/${id}`} />
   );
 }
 

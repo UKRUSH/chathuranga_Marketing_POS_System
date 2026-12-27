@@ -1,10 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
@@ -15,6 +12,7 @@ import { describeVisit } from "@/lib/route-labels";
 import { moneyInput, todayIso } from "@/lib/format";
 import { updateCustomer } from "../../actions";
 import { CustomerForm } from "../../customer-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Edit customer" };
 
@@ -23,9 +21,7 @@ type Props = PageProps<"/customers/[id]/edit">;
 export default function EditCustomerPage({ params }: Props) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <Link href="/customers" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Customers
-      </Link>
+      <BackLink href="/customers" />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <EditCustomer params={params} />
       </Suspense>

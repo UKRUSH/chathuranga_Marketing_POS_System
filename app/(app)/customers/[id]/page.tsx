@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ClipboardList, CreditCard, Hash, IdCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, Route as RouteIcon, StickyNote, Store, UserRound, Wallet } from "lucide-react";
+import { ClipboardList, CreditCard, Hash, IdCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, Route as RouteIcon, StickyNote, Store, UserRound, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { describeVisit } from "@/lib/route-labels";
 import { setCustomerActive } from "../actions";
 import { OrderTable } from "../../orders/order-table";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Customer" };
 
@@ -38,9 +39,7 @@ type Props = PageProps<"/customers/[id]">;
 export default function CustomerPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/customers" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Customers
-      </Link>
+      <BackLink href="/customers" />
       <Suspense
         fallback={
           <div className="grid gap-6">

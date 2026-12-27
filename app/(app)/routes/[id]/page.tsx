@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarDays, HandCoins, MapPin, Phone, Route as RouteIcon, Store, UserMinus, UserPlus, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarDays, HandCoins, MapPin, Phone, Route as RouteIcon, Store, UserMinus, UserPlus, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -29,6 +29,7 @@ import { RouteVisitCalendar } from "../visit-calendar";
 import { busyByDay, vehicleChoices } from "../vehicle-choices";
 import { RouteVehicleSelect } from "../visit-vehicle-select";
 import { AssignCustomersButton } from "./assign-dialog";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Route" };
 
@@ -39,9 +40,7 @@ const canSeeMoney = (role: Role) => can(role, "payments.view") || can(role, "pay
 export default function RoutePage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/routes" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Routes
-      </Link>
+      <BackLink href="/routes" />
       <Suspense
         fallback={
           <div className="grid gap-6">

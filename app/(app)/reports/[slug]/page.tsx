@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Form from "next/form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileDown, FileSpreadsheet, FileText } from "lucide-react";
+import { FileDown, FileSpreadsheet, FileText } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ReportChart } from "@/components/report-chart";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { getReport, runReport } from "@/lib/reports";
 import { formatCell, isNumeric } from "@/lib/reports/format";
 import type { FilterSpec, ReportParams, ReportTable } from "@/lib/reports/types";
 import { cn } from "@/lib/utils";
+import { BackLink } from "@/components/back-link";
 
 type Props = PageProps<"/reports/[slug]">;
 
@@ -29,9 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default function ReportPage({ params, searchParams }: Props) {
   return (
     <div className="grid grid-cols-1 gap-6">
-      <Link href="/reports" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start print:hidden" })}>
-        <ArrowLeft /> Reports
-      </Link>
+      <BackLink href="/reports" className="print:hidden" />
       <Suspense
         fallback={
           <div className="grid grid-cols-1 gap-6">

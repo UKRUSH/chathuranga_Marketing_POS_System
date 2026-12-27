@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, IdCard, Mail, MapPin, Pencil, Phone, Power, PowerOff, StickyNote, UserRound } from "lucide-react";
+import { CalendarDays, IdCard, Mail, MapPin, Pencil, Phone, Power, PowerOff, StickyNote, UserRound } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { AuditList } from "@/components/audit-list";
@@ -26,6 +26,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { setEmployeeStatus } from "../actions";
 import { AccessPanel } from "./access-panel";
 import { requestTime } from "@/lib/now";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Employee" };
 
@@ -34,9 +35,7 @@ type Props = PageProps<"/employees/[id]">;
 export default function EmployeePage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/employees" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Employees
-      </Link>
+      <BackLink href="/employees" />
       <Suspense fallback={<DetailSkeleton />}>
         <EmployeeDetail params={params} searchParams={searchParams} />
       </Suspense>

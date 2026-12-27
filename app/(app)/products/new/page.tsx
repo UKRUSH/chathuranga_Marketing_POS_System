@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, FolderPlus } from "lucide-react";
+import { FolderPlus } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,15 +15,14 @@ import { firstParam } from "@/lib/data/search";
 import { createProduct } from "../actions";
 import { EMPTY_PRODUCT } from "../form-values";
 import { ProductForm } from "../product-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "New product" };
 
 export default function NewProductPage({ searchParams }: PageProps<"/products/new">) {
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
-      <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Products
-      </Link>
+      <BackLink href="/products" />
       <PageHeader title="New product" description="You can add photos after saving. Opening stock gets its unit barcodes automatically." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewProduct searchParams={searchParams} />

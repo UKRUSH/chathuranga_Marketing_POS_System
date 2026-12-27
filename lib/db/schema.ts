@@ -1700,7 +1700,30 @@ export const inquiries = pgTable("customer_inquiries", {
   createdBy: uuid("created_by").notNull().references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
-}, t => [index("inquiries_customer").on(t.customerId), index("inquiries_created").on(t.createdAt)]);
+  /** Damaged-product service: which order and products, and whether they are replaced or repaired. */
+  orderId: uuid("order_id").references(() => orders.id),
+  routeId: uuid("route_id").references(() => routes.id),
+  action: text("action", { enum: ["replace", "repair"] }),
+  /** replace: deliver_new → return_old (team has the old one) → done · repair: collect → repairing → return → done */
+  stage: text("stage", { enum: ["deliver_new", "return_old", "collect", "repairing", "return", "done"] }),
+  lines: jsonb("lines").$type<InquiryLine[]>(),
+  replacementOrderId: uuid("replacement_order_id").references(() => orders.id),
+  /** Repairs go back from this date (the month after collection). */
+  returnAfter: date("return_after"),
+  collectedAt: timestamp("collected_at", { withTimezone: true }),
+  collectedBy: text("collected_by"),
+  repairedAt: timestamp("repaired_at", { withTimezone: true }),
+  repairedBy: text("repaired_by"),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  returnedBy: text("returned_by"),
+}, t => [
+  index("inquiries_customer").on(t.customerId), index("inquiries_created").on(t.createdAt),
+  uniqueIndex("inquiries_replacement_order").on(t.replacementOrderId).where(sql`${t.replacementOrderId} is not null`),
+  index("inquiries_route_stage").on(t.routeId, t.stage),
+  check("inquiry_action", sql`${t.action} is null or ${t.action} in ('replace','repair')`),
+  check("inquiry_stage", sql`${t.stage} is null or ${t.stage} in ('deliver_new','return_old','collect','repairing','return','done')`),
+]);
+export type InquiryLine = { orderItemId: string; productId: string; name: string; unit: string; quantity: number };
 
 export type SampleCustomer = {
   id:string; code:string; name:string; shop:string|null; phone:string; phone2:string|null; nic:string|null;

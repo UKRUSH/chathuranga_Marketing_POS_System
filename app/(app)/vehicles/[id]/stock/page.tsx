@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, FileText, PackageOpen } from "lucide-react";
+import { FileText, PackageOpen } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { formatQty, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { VEHICLE_MOVEMENT_LABELS } from "@/lib/vehicle-stock-labels";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Vehicle stock" };
 
@@ -59,9 +60,7 @@ async function VehicleStock({ params, searchParams }: Props) {
 
   return (
     <>
-      <Link href={`/vehicles/${v.id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> {v.registrationNo}
-      </Link>
+      <BackLink href={`/vehicles/${v.id}`} />
       <PageHeader
         eyebrow={data.teamName ?? "No team"}
         title={`Stock on ${v.registrationNo}`}

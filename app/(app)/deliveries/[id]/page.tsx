@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, CalendarRange, ClipboardList, ExternalLink, MapPin, Phone, Printer, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
+import { CalendarDays, CalendarRange, ClipboardList, ExternalLink, MapPin, Phone, Printer, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -17,6 +17,8 @@ import { requireUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { canWorkOnTeam, getDelivery, teamOptions } from "@/lib/data/delivery";
 import { availableCredit } from "@/lib/payments";
+import { getDb, schema } from "@/lib/db";
+import { eq } from "drizzle-orm";
 import { DELIVERY_STATUS, FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
@@ -27,6 +29,7 @@ import { AssignDialogButton } from "../assign-dialog";
 import { OutcomeForm } from "./outcome-form";
 import { PlanPayments } from "./plan-payments";
 import { planMonths, planRootOf } from "@/lib/data/plan-months";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Delivery" };
 
@@ -35,9 +38,7 @@ type Props = PageProps<"/deliveries/[id]">;
 export default function DeliveryPage({ params }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/deliveries/today" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Today&apos;s run
-      </Link>
+      <BackLink href="/deliveries/today" />
       <Suspense
         fallback={
           <div className="grid gap-6">
@@ -70,6 +71,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
   const today = todayIso();
   const teams = manage && d.status === "assigned" ? await teamOptions() : [];
   const shortTotal = roundQty(items.reduce((sum, { item }) => sum + Math.max(0, item.quantity - item.deliveredQuantity), 0));
+  const [service] = await (await getDb()).select({ lines: schema.inquiries.lines, stage: schema.inquiries.stage }).from(schema.inquiries).where(eq(schema.inquiries.replacementOrderId, o.id));
   const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(o.deliveryAddress)}`;
 
   return (
@@ -80,6 +82,11 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
         </Alert>
       )}
       {d.status === "cancelled" && <Alert variant="info" title="Withdrawn from the team">{d.note ?? "This delivery was taken back before it left."}</Alert>}
+      {service && (
+        <Alert variant={service.stage === "done" ? "success" : "warning"} title={service.stage === "done" ? "Replacement done — old product back at the warehouse" : service.stage === "return_old" ? "Old product taken — return it to the warehouse" : "Replacement: take the old product"}>
+          Hand over the new {(service.lines ?? []).map((l) => `${l.name} × ${formatQty(l.quantity, l.unit)}`).join(", ")} and take the damaged one. Then press “Returned to warehouse” (Today&apos;s run or Inquiries → Damage) when it is handed in — that puts it in damaged stock.
+        </Alert>
+      )}
       {open && d.deliveryDate < today && <Alert variant="warning" title="Overdue">This was due on {formatDate(d.deliveryDate)}.</Alert>}
 
       <Card className="animate-in">

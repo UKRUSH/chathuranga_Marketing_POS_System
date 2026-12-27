@@ -2,14 +2,13 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Ban } from "lucide-react";
+import { Ban } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocAmount, DocFacts, DocFooter, DocHeader, DocNote, DocSignatures, DocStamp } from "@/components/print-document";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
@@ -22,6 +21,7 @@ import { HANDOVER_STATUS, PAYMENT_SOURCE } from "@/lib/payment-labels";
 import { cn } from "@/lib/utils";
 import { cancelHandover } from "../actions";
 import { ConfirmHandoverForm } from "../handover-forms";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Cash hand-over" };
 
@@ -30,9 +30,7 @@ type Props = PageProps<"/cash-handovers/[id]">;
 export default function HandoverPage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/cash-handovers" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Cash hand-overs
-      </Link>
+      <BackLink href="/cash-handovers" />
       <Suspense fallback={<CardSkeleton className="min-h-64" />}>
         <Handover params={params} searchParams={searchParams} />
       </Suspense>

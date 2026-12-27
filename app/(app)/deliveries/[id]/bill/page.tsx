@@ -1,17 +1,16 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+
 import { AccessDenied } from "@/components/access-denied";
 import { Alert } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDeliveryBill } from "@/lib/data/delivery-bill";
 import { BillView } from "./bill-view";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Delivery bill" };
 
@@ -35,9 +34,7 @@ async function Bill({ params }: Pick<Props, "params">) {
   if (!data) notFound();
   return (
     <>
-      <Link href={`/deliveries/${id}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> {data.number}
-      </Link>
+      <BackLink href={`/deliveries/${id}`} />
       <PageHeader title={`Bill — ${data.number}`} description={data.ready ? `${data.customer.name} · order ${data.orderNumber}` : undefined} />
       {data.ready ? <BillView data={data} deliveryId={id} /> : <Alert variant="info">Record the delivery first — the bill is ready once the goods are handed over.</Alert>}
     </>

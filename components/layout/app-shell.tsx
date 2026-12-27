@@ -1,5 +1,6 @@
 import { cache, Suspense, type ReactNode } from "react";
 import { Brand } from "@/components/layout/brand";
+import { NavigationTrail } from "@/components/back-link";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { NavLinks } from "@/components/layout/nav-links";
@@ -57,6 +58,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </Suspense>
       </header>
 
+      <Suspense fallback={null}>
+        <NavigationTrail />
+      </Suspense>
       <main id="main" className="mx-auto w-full max-w-7xl px-3 pt-6 pb-16 sm:px-6 lg:px-8 lg:pt-8">
         {children}
       </main>

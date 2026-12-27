@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CircleCheck, Pencil, Printer, XCircle } from "lucide-react";
+import { CircleCheck, Pencil, Printer, XCircle } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -23,6 +23,7 @@ import { DOCUMENT_STATUS } from "@/lib/inventory-labels";
 import { formatQty, qtyTotal } from "@/lib/products";
 import { formatSerialRange, tracksUnitBarcodes, unitBarcode } from "@/lib/unit-barcodes";
 import { cancelReceipt, postReceipt } from "../actions";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Goods received note" };
 
@@ -31,9 +32,7 @@ type Props = PageProps<"/inventory/receipts/[id]">;
 export default function ReceiptPage({ params, searchParams }: Props) {
   return (
     <>
-      <Link href="/inventory/receipts" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Goods received
-      </Link>
+      <BackLink href="/inventory/receipts" />
       <Suspense fallback={<CardSkeleton className="min-h-80" />}>
         <Receipt params={params} searchParams={searchParams} />
       </Suspense>

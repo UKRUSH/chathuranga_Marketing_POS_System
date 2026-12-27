@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Printer, ShieldCheck, Store, Truck, UserRound, Wallet } from "lucide-react";
+import { Printer, ShieldCheck, Store, Truck, UserRound, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +20,7 @@ import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { DocumentPayments } from "@/components/document-payments";
 import { VoidButton } from "./void-button";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Sale" };
 
@@ -28,9 +29,7 @@ type Props = PageProps<"/sales/[id]">;
 export default function SalePage({ params }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/sales" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Sales
-      </Link>
+      <BackLink href="/sales" />
       <Suspense
         fallback={
           <div className="grid gap-6">

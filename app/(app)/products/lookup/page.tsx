@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, PackageX, Plus } from "lucide-react";
+import { PackageX, Plus } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,15 +12,14 @@ import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { findProductByCode } from "@/lib/data/products";
 import { firstParam } from "@/lib/data/search";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Find product" };
 
 export default function LookupPage({ searchParams }: PageProps<"/products/lookup">) {
   return (
     <div className="mx-auto grid w-full max-w-xl gap-6">
-      <Link href="/products" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Products
-      </Link>
+      <BackLink href="/products" />
       <Suspense fallback={<CardSkeleton />}>
         <Lookup searchParams={searchParams} />
       </Suspense>

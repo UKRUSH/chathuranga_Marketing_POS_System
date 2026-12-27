@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Boxes, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, Gauge, Pencil, Power, PowerOff, Route as RouteIcon, ShieldCheck, StickyNote, Truck, UserMinus, Users, Wrench } from "lucide-react";
+import { Boxes, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, Gauge, Pencil, Power, PowerOff, Route as RouteIcon, ShieldCheck, StickyNote, Truck, UserMinus, Users, Wrench } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -29,6 +29,7 @@ import { removeRouteFromVehicle } from "../../routes/actions";
 import { AssignRouteButton } from "../assign-route-button";
 import { AddCrewMember } from "./crew-controls";
 import { ExpiryDate } from "../expiry-badge";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Vehicle" };
 
@@ -37,9 +38,7 @@ type Props = PageProps<"/vehicles/[id]">;
 export default function VehiclePage({ params, searchParams }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/vehicles" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Vehicles
-      </Link>
+      <BackLink href="/vehicles" />
       <Suspense
         fallback={
           <div className="grid gap-6">

@@ -1,10 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
-import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
@@ -15,6 +12,7 @@ import { EDITABLE_STATUSES } from "@/lib/order-labels";
 import { roundQty } from "@/lib/products";
 import { saveOrder } from "../../actions";
 import { OrderForm } from "../../order-form";
+import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Edit order" };
 
@@ -23,9 +21,7 @@ type Props = PageProps<"/orders/[id]/edit">;
 export default function EditOrderPage({ params }: Props) {
   return (
     <div className="grid gap-6">
-      <Link href="/orders" className={buttonVariants({ variant: "ghost", size: "sm", className: "justify-self-start" })}>
-        <ArrowLeft /> Orders
-      </Link>
+      <BackLink href="/orders" />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <EditOrder params={params} />
       </Suspense>
