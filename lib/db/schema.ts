@@ -644,6 +644,7 @@ export const customers = pgTable(
 export const orders = pgTable(
   "orders",
   {
+    peopleCount: integer("people_count").notNull().default(1),
     id: uuid("id").primaryKey().defaultRandom(),
     /** ORD-2026-000123 */
     number: text("number").notNull(),
@@ -671,6 +672,7 @@ export const orders = pgTable(
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   },
   (t) => [
+    check("orders_people_positive",sql`${t.peopleCount} > 0`),
     uniqueIndex("orders_number_key").on(t.number),
     index("orders_status_idx").on(t.status, t.deliveryDate),
     index("orders_customer_idx").on(t.customerId, t.createdAt),
@@ -1675,3 +1677,40 @@ export const inquiries = pgTable("customer_inquiries", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
 }, t => [index("inquiries_customer").on(t.customerId), index("inquiries_created").on(t.createdAt)]);
+
+export type SampleCustomer = {
+  id:string; code:string; name:string; shop:string|null; phone:string; phone2:string|null; nic:string|null;
+  address:string|null; area:string|null; route:string|null; routeCode:string|null; stop:number|null; type:string;
+};
+export const samples = pgTable("samples", {
+  deletedAt: timestamp("deleted_at",{withTimezone:true}),
+  id: uuid("id").primaryKey(),
+  number: bigserial("number",{mode:"number"}).unique().notNull(),
+  customerId: uuid("customer_id").notNull().references(()=>customers.id),
+  customer: jsonb("customer").$type<SampleCustomer>().notNull(),
+  packageId: uuid("package_id").references(()=>inventoryPackages.id,{onDelete:"set null"}),
+  packageName: text("package_name").notNull(),
+  lines: jsonb("lines").$type<PackageLine[]>().notNull(),
+  planId: uuid("plan_id").references(()=>installmentPlans.id),
+  saleId: uuid("sale_id").references(()=>sales.id),
+  orderId: uuid("order_id").references(()=>orders.id),
+  status: text("status",{enum:["issued","returned","first","free"]}).default("issued").notNull(),
+  issuedAt: timestamp("issued_at",{withTimezone:true}).defaultNow().notNull(),
+  issuedBy: uuid("issued_by").notNull().references(()=>users.id),
+  issuer: text("issuer").notNull(),
+  completedAt: timestamp("completed_at",{withTimezone:true}),
+  completedBy: uuid("completed_by").references(()=>users.id),
+  handler: text("handler"),
+},t=>[
+  uniqueIndex("samples_active_order").on(t.orderId).where(sql`${t.orderId} is not null and ${t.deletedAt} is null`),
+  index("samples_customer").on(t.customerId),
+  index("samples_issued").on(t.issuedAt),
+  check("sample_status",sql`${t.status} in ('issued','returned','first','free') and (${t.status} <> 'free' or ${t.planId} is not null)`),
+]);
+
+export const sampleRewards = pgTable("sample_rewards", {
+  orderId: uuid("order_id").primaryKey().references(()=>orders.id),
+  sampleId: uuid("sample_id").notNull().unique().references(()=>samples.id),
+  releasedAt: timestamp("released_at",{withTimezone:true}),
+  releasedBy: uuid("released_by").references(()=>users.id),
+}, t=>[check("sample_reward_release_pair",sql`(${t.releasedAt} is null) = (${t.releasedBy} is null)`)]);

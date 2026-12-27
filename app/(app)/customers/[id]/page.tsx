@@ -1,3 +1,5 @@
+import { customerPackageStates } from "@/lib/sample-rewards";
+import { PackageHistory } from "../free-packages";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -81,6 +83,7 @@ async function Customer({ params, searchParams }: Props) {
 
   // Money figures only for roles that see or collect payments.
   const money = can(user.role, "payments.view") || can(user.role, "payments.collect");
+  const [packages] = await customerPackageStates([c.id]);
   const totals = money ? await customerTotals(c.id) : null;
   const remaining = totals ? Math.round((totals.billed - totals.paid) * 100) / 100 : 0;
   const tiles: { label: string; value: string; icon: typeof Phone; tone?: "bad" | "good" }[] = [
@@ -144,6 +147,8 @@ async function Customer({ params, searchParams }: Props) {
           </div>
         </CardContent>
       </Card>
+
+      <PackageHistory state={packages} manage={can(user.role,"samples.manage")}/>
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {tiles.map(({ label, value, icon: Icon, tone }) => (

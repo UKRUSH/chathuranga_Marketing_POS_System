@@ -1,13 +1,15 @@
 "use server";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
+import { nextOrderNumber } from "@/lib/order-number";
+import { groupPrice, peopleValue } from "@/lib/order-amounts";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { orderProductByCode, searchOrderProducts, type OrderProduct } from "@/lib/data/orders";
-import { getDb, schema, type Database, type Transaction } from "@/lib/db";
+import { getDb, schema, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { fillBackorders, releaseOrderLines, reserveOrderLines, StockError, type OrderShortage } from "@/lib/inventory";
@@ -22,6 +24,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function refresh(id?: string, customerId?: string) {
   invalidate("orders", "stock", "customers", "deliveries", "notifications");
+  revalidatePath("/samples");
   revalidatePath("/orders", "layout");
   revalidatePath("/inventory", "layout");
   revalidatePath("/dashboard");
@@ -63,6 +66,7 @@ type RawLine = { productId?: unknown; quantity?: unknown; unitPrice?: unknown; d
 
 type ParsedOrder = {
   header: {
+    peopleCount: number;
     customerId: string;
     deliveryDate: string;
     deliveryAddress: string;
@@ -106,6 +110,9 @@ async function parseOrder(
   });
   if (!header.success) return { ok: false, state: validationError(header.error) };
   const h = header.data;
+  const peopleCount = Number(formData.get("peopleCount") ?? 1);
+  if (!Number.isSafeInteger(peopleCount) || peopleCount<1 || peopleCount>2147483647)
+    return {ok:false,state:{status:"error",message:"Enter a positive whole number of people."}};
   if (opts.requireFutureDate && h.deliveryDate < todayIso()) {
     return { ok: false, state: { status: "error", fieldErrors: { deliveryDate: ["The delivery date can't be in the past"] } } };
   }
@@ -202,7 +209,7 @@ async function parseOrder(
   }
   if (errors.length) return { ok: false, state: { status: "error", message: errors.join(" ") } };
 
-  const subtotal = round2(lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0));
+  const subtotal = round2(lines.reduce((s,l)=>s+l.lineTotal+l.discount,0));
   const lineDiscountTotal = round2(lines.reduce((s, l) => s + l.discount, 0));
   const orderDiscount = round2(h.orderDiscount ?? 0);
   const total = round2(subtotal - lineDiscountTotal - orderDiscount);
@@ -216,7 +223,11 @@ async function parseOrder(
     };
   }
 
+  const billed = lines.map(l=>groupPrice(l,peopleCount));
+  if (![subtotal,orderDiscount,...lines.map(l=>l.unitPrice)].every(n=>Number.isFinite(n) && peopleValue(n,peopleCount)<1e12))
+    return {ok:false,state:{status:"error",message:"The group amount is too large."}};
   const headerData = {
+    peopleCount,
     customerId: h.customerId,
     deliveryDate: h.deliveryDate,
     deliveryAddress: h.deliveryAddress,
@@ -224,12 +235,7 @@ async function parseOrder(
     contactPhone: h.contactPhone!, // required by the schema
     notes: h.notes,
   };
-  return { ok: true, order: { header: headerData, lines, subtotal, lineDiscountTotal, orderDiscount, total } };
-}
-
-async function nextOrderNumber(tx: Database | Transaction) {
-  const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('order_seq')::text as n`));
-  return `ORD-${todayIso().slice(0, 4)}-${result.rows[0].n.padStart(6, "0")}`;
+  return { ok: true, order: { header: headerData, lines:billed, subtotal:peopleValue(subtotal,peopleCount), lineDiscountTotal:peopleValue(lineDiscountTotal,peopleCount), orderDiscount:peopleValue(orderDiscount,peopleCount), total:peopleValue(total,peopleCount) } };
 }
 
 /** "Sugar 5 kg, Dhal 2 kg" */
@@ -274,6 +280,11 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
       if (existing) {
         const [locked] = await tx.select().from(schema.orders).where(eq(schema.orders.id, existing.id)).for("update");
         if (!locked || !EDITABLE_STATUSES.includes(locked.status)) throw new StockError("This order was changed by someone else. Reload and try again.");
+        if (locked.customerId!==header.customerId) {
+          const [assigned] = await tx.select({id:schema.samples.id}).from(schema.samples)
+            .where(and(eq(schema.samples.orderId,locked.id),isNull(schema.samples.deletedAt)));
+          if (assigned) throw new StockError("This order has a sample. Its customer cannot be changed.");
+        }
         previous = locked.status;
         if (RESERVING_STATUSES.includes(locked.status)) freed = await releaseOrderLines(tx, locked.id);
         await tx.update(schema.orders).set({ ...header, ...totals, updatedAt: new Date() }).where(eq(schema.orders.id, locked.id));

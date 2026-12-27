@@ -1,3 +1,5 @@
+import { PackageSummary } from "./free-packages";
+import { customerPackageStates } from "@/lib/sample-rewards";
 import { cache, Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
 import Form from "next/form";
@@ -344,6 +346,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
     routeOptions(todayIso()),
     getOverview(),
   ]);
+  const packages = await customerPackageStates(rows.map(r=>r.id));
   const filtered = Boolean(f.q || f.areaId || f.routeId || f.type || f.status || f.owing);
   const now = requestTime();
 
@@ -617,6 +620,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
             <THead>
               <TR className="hover:bg-transparent">
                 <TH>Customer</TH>
+                <TH>Free Package Status / Order ID</TH>
                 <TH>Phone</TH>
                 <TH>Area · route</TH>
                 <TH>Type</TH>
@@ -667,6 +671,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
                         </div>
                       </div>
                     </TD>
+                    <TD><PackageSummary state={packages[i]}/></TD>
                     <TD className="whitespace-nowrap">
                       <a
                         href={`tel:${r.phone}`}

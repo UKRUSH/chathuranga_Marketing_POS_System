@@ -211,6 +211,34 @@
       "when": 1798313826867,
       "tag": "0023_customer_inquiries",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798315021405,
+      "tag": "0024_samples",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798316118086,
+      "tag": "0025_sample_rewards",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798318856461,
+      "tag": "0026_sample_delete",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798320321752,
+      "tag": "0027_order_people",
+      "breakpoints": true
     }
   ]
 }

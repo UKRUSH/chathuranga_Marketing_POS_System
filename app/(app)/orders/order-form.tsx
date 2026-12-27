@@ -13,6 +13,7 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { CustomerPick } from "@/lib/data/customers";
 import type { OrderProduct } from "@/lib/data/orders";
+import { peopleValue } from "@/lib/order-amounts";
 import { formatMoney } from "@/lib/format";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
@@ -27,6 +28,7 @@ import { findOrderProductByCode, findOrderProducts } from "./actions";
 export type OrderLine = { product: OrderProduct; quantity: string; unitPrice: string; discount: string };
 
 export type OrderFormInitial = {
+  peopleCount?: number;
   customer: CustomerPick | null;
   deliveryDate: string;
   deliveryAddress: string;
@@ -82,6 +84,9 @@ export function OrderForm({
   const [areaId, setAreaId] = useState(initial.areaId);
   const [contactPhone, setContactPhone] = useState(initial.contactPhone);
   const [notes, setNotes] = useState(initial.notes);
+  const [people,setPeople] = useState(String(initial.peopleCount ?? 1));
+  const count = Number(people);
+  const validCount = Number.isInteger(count) && count>0 && count<=2147483647;
   const [orderDiscount, setOrderDiscount] = useState(initial.orderDiscount);
   const [packageBusy, startPackage] = useTransition();
   const [lines, setLines] = useState<OrderLine[]>(initial.lines);
@@ -141,6 +146,11 @@ export function OrderForm({
               <CardDescription>{isEdit ? "Scan or search. Available = warehouse stock not already reserved for other orders." : "Select a saved package or create a new one for this order."}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
+              <Field id="peopleCount" label="Number of people">
+                <Input type="number" min={1} step={1} required name="peopleCount" id="peopleCount"
+                  value={people} onChange={e=>setPeople(e.target.value)} aria-invalid={!validCount}/>
+                <p className="mt-1 text-xs text-subtle">Prices and discounts are per person. Product quantities stay the same.</p>
+              </Field>
               {packages && <PackagePicker options={packages} lines={lines} onChange={setLines}
                 busy={packageBusy || pending} start={startPackage} />}
               {isEdit && <ProductAdder
@@ -226,12 +236,16 @@ export function OrderForm({
                   <span className="text-destructive tabular-nums">−{formatMoney(totals.discount)}</span>
                 </div>
               )}
-              <Field id="orderDiscount" label="Order discount (Rs)" error={errors.orderDiscount}>
+              <Field id="orderDiscount" label="Discount per person (Rs)" error={errors.orderDiscount}>
                 <Input id="orderDiscount" name="orderDiscount" inputMode="decimal" value={orderDiscount} onChange={(e) => setOrderDiscount(e.target.value)} placeholder="0.00" aria-invalid={!!errors.orderDiscount} />
               </Field>
               <div className="flex items-baseline justify-between border-t border-border pt-3">
-                <span className="font-semibold">Total</span>
-                <span className={cn("text-2xl font-extrabold tabular-nums", belowFloor && "text-destructive")}>{formatMoney(Math.max(total, 0))}</span>
+                <span>Package per person</span>
+                <span>{formatMoney(Math.max(total,0))}</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-semibold">Total {validCount && "(x "+count+")"}</span>
+                <span className={cn("text-2xl font-extrabold tabular-nums", belowFloor && "text-destructive")}>{validCount?formatMoney(peopleValue(Math.max(total,0),count)):"Enter people count"}</span>
               </div>
               {belowFloor && <p className="text-xs font-semibold text-destructive">Below the lowest allowed prices ({formatMoney(totals.floor)}). Reduce the discount.</p>}
               {short.length > 0 && (
@@ -241,11 +255,11 @@ export function OrderForm({
                 </p>
               )}
               <div className="mt-2 grid gap-2">
-                <SubmitButton name="intent" value="confirm" size="lg" disabled={packageBusy} pending={pending} pendingText="Saving…">
+                <SubmitButton name="intent" value="confirm" size="lg" disabled={packageBusy || !validCount} pending={pending} pendingText="Saving…">
                   <CircleCheck /> {isConfirmed ? "Save changes" : "Confirm order"}
                 </SubmitButton>
                 {!isConfirmed && (
-                  <SubmitButton name="intent" value="draft" variant="outline" disabled={packageBusy} pending={pending} pendingText="Saving…">
+                  <SubmitButton name="intent" value="draft" variant="outline" disabled={packageBusy || !validCount} pending={pending} pendingText="Saving…">
                     <Save /> Save as draft
                   </SubmitButton>
                 )}
