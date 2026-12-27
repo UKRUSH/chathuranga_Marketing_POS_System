@@ -1677,7 +1677,7 @@ export const outletAssets = pgTable("outlet_assets", {
   fixed: boolean("fixed").notNull().default(false),
 }, t => [uniqueIndex("outlet_asset_name").on(t.outletId,t.name), check("asset_nonnegative",sql`${t.balance} >= 0`)]);
 
-export type OutletLine = { id: string; name: string; qty: number; price: number; unit: string };
+export type OutletLine = { id: string; name: string; qty: number; price: number; unit: string; costPrice?: number };
 export const outletEvents = pgTable("outlet_events", {
   id: uuid("id").defaultRandom().primaryKey(),
   number: bigserial("number",{mode:"number"}).unique().notNull(),

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { PrintPortal } from "@/components/print-portal";
 import JsBarcode from "jsbarcode";
+import Link from "next/link";
 import { Boxes, LoaderCircle, Minus, Plus, Printer, Search, Trash2, TriangleAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import type { LabelProduct } from "@/lib/data/products";
 import type { LabelBatch } from "@/lib/data/unit-barcodes";
 import { formatMoney } from "@/lib/format";
 import { barcodeFormat } from "@/lib/products";
-import { formatSerial, formatSerialRange, MAX_LABELS_PER_PRINT, unitBarcode } from "@/lib/unit-barcodes";
+import { formatSerial, formatSerialRange, labelSerials, MAX_LABELS_PER_PRINT, tracksUnitBarcodes, unitBarcode } from "@/lib/unit-barcodes";
 import { searchLabelProducts } from "./actions";
 
 /** One print page is one roll row or one A4 sheet. Sizes in millimetres. */
@@ -25,6 +26,7 @@ const LAYOUTS = {
 type LayoutKey = keyof typeof LAYOUTS;
 
 type Line = LabelProduct & { qty: number };
+const usesUnits = (line: Line) => line.qty > 1 && tracksUnitBarcodes(line.unit);
 /** A block of unit barcodes: one label per serial from `from` to `to` (within the block). */
 type UnitLine = LabelBatch & { from: number; to: number };
 /** What one printed label shows. */
@@ -111,21 +113,37 @@ export function LabelDesigner({
     : { width: 210, height: 297, gap: 0 };
   const perSheet = layout.cols * layout.rows;
   const unitCount = unitLines.reduce((sum, u) => sum + (u.to - u.from + 1), 0);
-  const tooMany = unitCount > MAX_LABELS_PER_PRINT;
-  const cells: (Cell | null)[] = [
-    ...Array.from({ length: Math.min(skipCells, perSheet - 1) }, () => null),
-    ...lines.flatMap((l) => Array.from({ length: l.qty }, () => ({ name: l.name, code: l.barcode ?? l.sku, price: l.sellingPrice }))),
-    // Each unit label carries its own code; nothing is rendered past the print limit.
-    ...(tooMany
-      ? []
-      : unitLines.flatMap((u) =>
-          Array.from({ length: u.to - u.from + 1 }, (_, k) => ({ name: u.name, code: unitBarcode(u.from + k), price: u.sellingPrice, serial: u.from + k })),
-        )),
-  ];
+  const totalLabels = lines.reduce((sum, l) => sum + l.qty, unitCount);
+  const tooMany = totalLabels > MAX_LABELS_PER_PRINT;
+  const selected = new Set<number>();
+  const shortages = new Map<string, number>();
+  const cells: (Cell | null)[] = [];
+  if (!tooMany && totalLabels) {
+    for (const u of unitLines) {
+      for (let serial = u.from; serial <= u.to; serial++) selected.add(serial);
+    }
+    for (let i = 0; i < Math.min(skipCells, perSheet - 1); i++) cells.push(null);
+    for (const line of lines) {
+      const label = { name: line.name, price: line.sellingPrice };
+      if (usesUnits(line)) {
+        const serials = labelSerials(line.ranges, line.qty, selected);
+        if (serials.length < line.qty) shortages.set(line.id, serials.length);
+        for (const serial of serials) cells.push({ ...label, code: unitBarcode(serial) });
+      } else {
+        for (let i = 0; i < line.qty; i++) cells.push({ ...label, code: line.barcode ?? line.sku });
+      }
+    }
+    for (const u of unitLines) {
+      for (let serial = u.from; serial <= u.to; serial++) {
+        cells.push({ name: u.name, code: unitBarcode(serial), price: u.sellingPrice, serial });
+      }
+    }
+  }
   const sheets: (Cell | null)[][] = [];
-  for (let i = 0; i < cells.length; i += perSheet) sheets.push(cells.slice(i, i + perSheet));
-  const totalLabels = lines.reduce((sum, l) => sum + l.qty, 0) + (tooMany ? 0 : unitCount);
-  const usesSku = lines.filter((l) => !l.barcode);
+  if (!shortages.size) {
+    for (let i = 0; i < cells.length; i += perSheet) sheets.push(cells.slice(i, i + perSheet));
+  }
+  const usesSku = lines.filter((l) => !usesUnits(l) && !l.barcode);
   const setRange = (id: string, edge: "from" | "to", value: number) =>
     setUnitLines((prev) =>
       prev.map((u) => {
@@ -141,7 +159,7 @@ export function LabelDesigner({
     setResults([]);
   }
   const setQty = (id: string, qty: number) =>
-    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, qty: Math.max(1, Math.min(500, qty || 1)) } : l)));
+    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, qty: Math.max(1, Math.min(500, Math.round(qty) || 1)) } : l)));
 
 
   return (
@@ -194,7 +212,7 @@ export function LabelDesigner({
 
             {lines.length === 0 ? (
               <p className="py-4 text-center text-sm text-subtle">
-                {unitLines.length ? "Add products here for pack labels (same code on every label)." : "Search above to add products."}
+                Search above to add products.
               </p>
             ) : (
               <ul className="grid gap-2">
@@ -202,7 +220,13 @@ export function LabelDesigner({
                   <li key={l.id} className="surface-muted flex items-center gap-2 rounded-lg p-2.5 pl-3.5">
                     <div className="grid min-w-0 flex-1">
                       <span className="truncate text-sm font-semibold">{l.name}</span>
-                      <span className="font-mono text-[11px] text-subtle">{l.barcode ?? `${l.sku} (SKU)`}</span>
+                      <span className="font-mono text-[11px] text-subtle">{usesUnits(l) ? "Unique unit barcodes" : l.barcode ?? `${l.sku} (SKU)`}</span>
+                      {shortages.has(l.id) && (
+                        <span className="text-xs text-destructive">
+                          Only {shortages.get(l.id)} distinct unit codes available. Reduce quantity or{" "}
+                          <Link className="underline" href={`/products/${l.id}`}>check restocks and unit barcodes</Link>.
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-1">
                       <Button variant="ghost" size="icon-sm" onClick={() => setQty(l.id, l.qty - 1)} aria-label={`Fewer ${l.name} labels`}>
@@ -291,12 +315,6 @@ export function LabelDesigner({
                   </li>
                 ))}
               </ul>
-              {tooMany && (
-                <Alert variant="warning">
-                  {unitCount.toLocaleString("en-US")} unit labels is more than one print run can take ({MAX_LABELS_PER_PRINT.toLocaleString("en-US")}). Narrow the
-                  numbers and print in parts.
-                </Alert>
-              )}
             </CardContent>
           </Card>
         )}
@@ -367,7 +385,8 @@ export function LabelDesigner({
                 barcode. Scanners will still find it.
               </Alert>
             )}
-            <Button size="lg" onClick={() => window.print()} disabled={totalLabels === 0 || invalidRoll}>
+            {tooMany && <Alert variant="warning">Print at most {MAX_LABELS_PER_PRINT} labels at a time. Reduce quantities or narrow the serial range.</Alert>}
+            <Button size="lg" onClick={() => window.print()} disabled={!sheets.length || invalidRoll}>
               <Printer /> Print {totalLabels} label{totalLabels === 1 ? "" : "s"} ({sheets.length} {roll ? "row" : "sheet"}{sheets.length === 1 ? "" : "s"})
             </Button>
             <p className="flex items-start gap-2 text-xs text-subtle">

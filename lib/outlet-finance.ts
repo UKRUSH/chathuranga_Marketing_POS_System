@@ -46,6 +46,71 @@ export function outletTotals(events: Entry[]) {
   return { bills, income: income/100, expenses: expenses/100, discounts: discounts/100, net: (income-expenses)/100 };
 }
 
+export function outletProfit(events: Entry[], legacyCosts: Record<string,number>) {
+  const costs = new Map<string,number | null>();
+  let estimated = false, zeroCost = false;
+  for (const event of events) {
+    if (event.kind !== "sale") continue;
+    for (const line of event.lines) {
+      const price = line.costPrice ?? legacyCosts[line.id];
+      if (line.costPrice == null && price != null) estimated = true;
+      if (price === 0) zeroCost = true;
+      const previous = costs.get(line.id);
+      costs.set(line.id, price == null || previous === null ? null :
+        (previous ?? 0) + Math.round(Math.round(price * 100) * line.qty));
+    }
+  }
+  const rows = productIncome(events).map(row => {
+    const cents = costs.get(row.id);
+    return {...row, cost:cents == null ? null : cents/100,
+      profit:cents == null ? null : (Math.round(row.income*100)-cents)/100};
+  });
+  const {income, expenses} = outletTotals(events);
+  const missing = rows.some(row=>row.cost === null);
+  const cost = [...costs.values()].reduce<number>((sum,c)=>sum+(c ?? 0),0);
+  const gross = Math.round(income*100)-cost;
+  const summary = [
+    ["Sales after discounts",income],["Cost of goods sold",missing ? null : cost/100],
+    ["Gross profit",missing ? null : gross/100],["Outlet expenses",expenses],
+    ["Net profit",missing ? null : (gross-Math.round(expenses*100))/100],
+  ] as const;
+  const notes = [
+    estimated && "Estimated using current product costs for older sales without a saved cost.",
+    zeroCost && "Some sales have a zero cost. Check product costs before relying on these totals.",
+    missing && "Missing product costs prevent a complete profit calculation.",
+  ].filter(Boolean).join(" ");
+  return {rows,summary,notes};
+}
+
+export function profitReport(name:string, from:string, to:string, events:Entry[], legacyCosts:Record<string,number>): ReportResult {
+  const {rows,summary,notes} = outletProfit(events,legacyCosts);
+  return {
+    title:"Outlet net profit",
+    subtitle:`${name} · ${from || "Beginning"} to ${to || "Latest"} · Sri Lanka time · LKR`,
+    figures:summary.map(([label,value])=>({label,value:value===null ? "Unavailable" : formatMoney(value)})),
+    tables:[{
+      title:"Gross profit by product",
+      columns:[
+        {key:"name",label:"Product",width:2.3},
+        {key:"qty",label:"Qty",format:"qty",width:0.7},
+        {key:"unit",label:"Unit",width:0.6},
+        {key:"gross",label:"Selling total",format:"money",width:1.4},
+        {key:"discount",label:"Discount",format:"money",width:1.2},
+        {key:"income",label:"Net sales",format:"money",width:1.4},
+        {key:"cost",label:"Actual cost",format:"money",width:1.4},
+        {key:"profit",label:"Gross profit",format:"money",width:1.4},
+      ],
+      rows, empty:"No sales in this period.",
+    },{
+      title:"Outlet expenses",
+      columns:[{key:"date",label:"Date",format:"date"},{key:"note",label:"Description",width:3},{key:"total",label:"Amount",format:"money"}],
+      rows:events.filter(e=>e.kind==="expense").map(e=>({date:e.created.toISOString(),note:e.note,total:e.total})),
+      empty:"No expenses in this period.",
+    }],
+    notes:[notes,"Net profit = sales after discounts less cost of goods sold and recorded outlet expenses."].filter(Boolean),
+  };
+}
+
 export function outletReport(name: string, from: string, to: string, events: Entry[]): ReportResult {
   const totals = outletTotals(events);
   return {

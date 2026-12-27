@@ -1,6 +1,6 @@
 import "server-only";
 import { alias } from "drizzle-orm/pg-core";
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database, Transaction } from "@/lib/db";
 import type { CurrentUser } from "@/lib/auth/dal";
@@ -26,6 +26,13 @@ const command = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("classify"), outletId: id, assetId: id, fixed: z.boolean() }),
   z.object({ kind: z.literal("use"), outletId: id, assetId: id, qty: quantity, note: name }),
 ]);
+
+export async function legacyOutletCosts(db: Database, history: (typeof outletEvents.$inferSelect)[]) {
+  const ids = new Set(history.flatMap(e=>e.kind==="sale" ? e.lines.filter(l=>l.costPrice==null).map(l=>l.id) : []));
+  if (!ids.size) return {};
+  const costs = await db.select({id:products.id,cost:products.costPrice}).from(products).where(inArray(products.id,[...ids]));
+  return Object.fromEntries(costs.map(p=>[p.id,p.cost]));
+}
 
 export async function pendingOutletRequests(db: Database, user: CurrentUser) {
   if (user.role !== "admin" || user.outletOnly) return [];
@@ -85,7 +92,8 @@ export async function recordOutlet(tx: Transaction, user: CurrentUser, input: un
           throw new StockError("Check the product and quantity. Combine repeated items.");
         }
         seen.add(item.id);
-        lines.push({id:p.id,name:p.name,qty,price:p.sellingPrice,unit:p.unit});
+        lines.push({id:p.id,name:p.name,qty,price:p.sellingPrice,unit:p.unit,
+          ...(data.kind==="sale" ? {costPrice:p.costPrice} : {})});
         if (data.kind === "request") {
           const [stock] = await tx.select().from(outletStock).where(and(eq(outletStock.outletId,outletId),eq(outletStock.productId,p.id)));
           if (!stock) throw new StockError("Choose products from this outlet's inventory.");

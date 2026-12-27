@@ -18,7 +18,7 @@ export default function LabelsPage({ searchParams }: PageProps<"/products/labels
       <BackLink href="/products" />
       <PageHeader
         title="Barcode labels"
-        description="Print barcode stickers on a 38 × 25 mm two-column roll or A4 sheets. Pack labels repeat a product's barcode. Unit labels give each unit its own number."
+        description="Print one pack barcode or increase the quantity to reprint distinct unit barcodes from the newest batches first. Products sold by weight or volume use pack barcodes."
       />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <Labels searchParams={searchParams} />
@@ -32,7 +32,7 @@ async function Labels({ searchParams }: Pick<PageProps<"/products/labels">, "sea
   if (!allowed) return <AccessDenied />;
   const sp = await searchParams;
   const ids = firstParam(sp.ids).split(",").filter(Boolean);
-  const batchIds = firstParam(sp.batch).split(",").filter(Boolean).slice(0, 20);
+  const batchIds = [...new Set(firstParam(sp.batch).toLowerCase().split(",").filter(Boolean))].slice(0, 20);
   const [initial, batches] = await Promise.all([productsForLabels(ids), Promise.all(batchIds.map(unitBatchForLabels))]);
   const serial = (v: string) => (/^\d{1,10}$/.test(v) ? Number(v) : undefined);
   return (

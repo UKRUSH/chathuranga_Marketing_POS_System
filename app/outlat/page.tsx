@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import AppShell from "@/components/layout/app-shell";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
-import { pendingOutletRequests } from "@/lib/outlets";
+import { legacyOutletCosts, pendingOutletRequests } from "@/lib/outlets";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { requireUser } from "@/lib/auth/dal";
 import { logout } from "@/app/actions/auth";
@@ -53,7 +53,14 @@ async function Content({searchParams}: Props) {
       .innerJoin(outletAssignments,eq(employees.id,outletAssignments.employeeId)).where(eq(outletAssignments.outletId,current.id)) : [],
     pendingOutletRequests(db,user),
   ]) : [[],[],[],[],[],[]];
-  const workspace = <Workspace now={requestTime()} key={current?.id ?? "new"} {...{admin,locations,current,stock,warehouse,assets,history,staff,requests}} />;
+  const legacyCosts = admin ? await legacyOutletCosts(db,history) : {};
+  if (!admin) {
+    // Only public receipt fields may cross the server boundary for outlet staff.
+    for (const event of history) {
+      event.lines = event.lines.map(({id,name,qty,price,unit})=>({id,name,qty,price,unit}));
+    }
+  }
+  const workspace = <Workspace now={requestTime()} key={current?.id ?? "new"} {...{admin,locations,current,stock,warehouse,assets,history,staff,requests,legacyCosts}} />;
   if (admin) {
     return (
       <AppShell>

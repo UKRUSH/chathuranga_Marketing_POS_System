@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
-import { outletTotals } from "@/lib/outlet-finance";
+import { outletProfit, outletTotals } from "@/lib/outlet-finance";
+import { toCsv } from "@/lib/csv";
 import { FinancePrint } from "./finance-print";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { PrintPortal } from "@/components/print-portal";
 import { formatMoney as money, formatDateTime } from "@/lib/format";
@@ -23,6 +24,7 @@ type Event = typeof outletEvents.$inferSelect;
 type Location = { id:string; name:string; address:string; income:number; bills:number };
 type Item = Omit<OutletLine,"qty"> & { sku:string; barcode:string|null; balance:number; minimum:number|null; reorder:number; active:boolean };
 type Props = {
+  legacyCosts:Record<string,number>;
   requests:{request:Event;location:string}[];
   now:number; admin:boolean; locations:Location[]; current?:Location; stock:Item[]; warehouse:Item[];
   assets:(typeof outletAssets.$inferSelect)[]; history:Event[]; staff:{id:string;name:string}[];
@@ -37,10 +39,75 @@ function summarize(event:Event) {
   return event.lines.map(l=>l.name+" × "+l.qty+" "+l.unit).join(", ");
 }
 
-export function Workspace({now,requests,admin,locations,current,stock,warehouse,assets,history,staff}:Props) {
-  const [printing,setPrinting] = useState<{finance:boolean;at:Date}|null>(null);
-  async function printReport(finance:boolean) {
-    flushSync(()=>setPrinting({finance,at:new Date()}));
+function downloadCsv(filename:string, rows:(string|number|null)[][]) {
+  // Keep user-entered text from being interpreted as spreadsheet formulas.
+  const csv = toCsv(rows.map(row=>row.map(value=>
+    typeof value==="string" && /^\s*[=+@-]/.test(value) ? "'"+value : value)));
+  const url = URL.createObjectURL(new Blob(["\uFEFF",csv], {type:"text/csv;charset=utf-8"}));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url), 1000);
+}
+
+function exportActivity(outlet:string, events:Event[], filename:string) {
+  downloadCsv(filename,[
+    ["Outlet","Reference","Date and time (Sri Lanka)","Activity","Recorded by","Items","Note","Discount (LKR)","Income (LKR)","Expense (LKR)"],
+    ...events.map(e=>[
+      outlet, e.number, formatDateTime(e.created), labels[e.kind], e.actor,
+      summarize(e), e.note, e.kind==="sale" ? e.discount : null,
+      e.kind==="sale" ? e.total : null, e.kind==="expense" ? e.total : null,
+    ]),
+  ]);
+}
+
+function ProfitReport({profit,outlet,from,to,onPrint,printing}:{
+  profit:ReturnType<typeof outletProfit>;outlet:Location;from:string;to:string;onPrint:()=>void;printing:boolean;
+}) {
+  const amount = (value:number|null)=>value===null ? "Unavailable" : money(value);
+  const {summary,notes} = profit;
+  const columns = ["Product","Qty","Unit","Selling total","Discount","Sales after discounts","Actual cost","Gross profit"];
+  const range = (from || "Beginning")+" to "+(to || "Latest");
+  return <section className={panel}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div><h2 className={heading}>Net profit · Admin</h2>
+        <p className="text-sm text-subtle">{outlet.name} · {range} · Date filters only</p></div>
+      <div className="flex flex-wrap gap-2">
+      <Button disabled={printing} onClick={onPrint}>Net Profit · Print / Save PDF</Button>
+      <a className={buttonVariants({variant:"outline"})} download href={`/outlat/financial-report?${new URLSearchParams({id:outlet.id,from,to,type:"profit"})}`}>Download PDF</a>
+      <Button variant="outline" onClick={()=>downloadCsv(`profit-${outlet.id.slice(0,8)}-${from || "start"}-${to || "latest"}.csv`,[
+        ["Outlet profit (LKR)",outlet.name,range],[notes],...summary.map(([label,value])=>[label,value ?? "Unavailable"]),
+        [],columns,...profit.rows.map(r=>[r.name,r.qty,r.unit,r.gross,r.discount,r.income,r.cost,r.profit]),
+      ])}>Export profit CSV</Button>
+      </div>
+    </div>
+    <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      {summary.map(([label,value])=><div key={label} className={label==="Net profit"?"rounded-lg bg-primary/10 p-3":"p-3"}>
+        <dt className="text-sm text-subtle">{label}</dt>
+        <dd className={"font-semibold "+(value!==null && value<0?"text-destructive":"")}>{amount(value)}</dd>
+      </div>)}
+    </dl>
+    {notes && <p className="text-sm font-medium">{notes}</p>}
+    {profit.rows.length ? <details>
+      <summary className="cursor-pointer font-semibold text-primary">Profit by product ({profit.rows.length})</summary>
+      <div className="mt-3 overflow-x-auto"><table className="w-full text-right text-sm">
+        <thead><tr>{columns.map(c=><th className="whitespace-nowrap p-2 first:text-left" key={c}>{c}</th>)}</tr></thead>
+        <tbody>{profit.rows.map(r=><tr key={r.id} className="border-t border-border [&>td]:whitespace-nowrap [&>td]:p-2">
+          <td className="text-left">{r.name}</td><td>{r.qty}</td><td>{r.unit}</td>
+          <td>{money(r.gross)}</td><td>{money(r.discount)}</td><td>{money(r.income)}</td>
+          <td>{amount(r.cost)}</td><td className="font-semibold">{amount(r.profit)}</td>
+        </tr>)}</tbody>
+      </table></div>
+    </details> : <p className="text-sm text-subtle">No sales in this period.</p>}
+  </section>;
+}
+
+export function Workspace({now,requests,admin,locations,current,stock,warehouse,assets,history,staff,legacyCosts}:Props) {
+  type ReportKind = "activity" | "finance" | "profit";
+  const [printing,setPrinting] = useState<{kind:ReportKind;at:Date}|null>(null);
+  async function printReport(kind:ReportKind) {
+    flushSync(()=>setPrinting({kind,at:new Date()}));
     try {
       const sheet=document.querySelector<HTMLImageElement>(".print-root .letterhead-sheet");
       if(!sheet) throw new Error("Missing letterhead");
@@ -85,6 +152,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
   const [from,setFrom] = useState("");
   const [to,setTo] = useState("");
   const [filter,setFilter] = useState("");
+  const [activitySearch,setActivitySearch] = useState("");
   const [showCreate,setShowCreate] = useState(!current);
   const received = new Set(history.filter(e=>e.kind==="receive").map(e=>e.dispatchId));
   const sent = new Map(history.filter(e=>e.kind==="dispatch").map(e=>[e.dispatchId,e]));
@@ -104,7 +172,11 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
     const day = date.format(e.created);
     return (!from || day>=from) && (!to || day<=to);
   }) : [];
-  const events = period.filter(e=>e.kind!=="sale" && (!filter || e.kind===filter));
+  const activityQuery = activitySearch.trim().toLowerCase();
+  const events = period.filter(e=>(!filter || e.kind===filter) &&
+    (!activityQuery || [`#${e.number}`,e.actor,e.note,summarize(e)].some(value=>value.toLowerCase().includes(activityQuery))));
+  const activityLabel = [filter ? labels[filter as Event["kind"]] : "All activity", activitySearch.trim()].filter(Boolean).join(" · ");
+  const invalidRange = Boolean(from && to && from>to);
   const search = billSearch.trim().toLowerCase().replace(/^#/, "");
   const bills = tab==="Bill History" && !bill ? history.filter(e=>{
     if (e.kind!=="sale") return false;
@@ -114,11 +186,17 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         e.actor.toLowerCase().includes(search) || e.lines.some(l=>l.name.toLowerCase().includes(search)));
   }) : [];
   const totals = outletTotals(period);
+  const profit = admin && tab==="Reports" && !invalidRange ? outletProfit(period,legacyCosts) : undefined;
+  const printActivity = !printing || printing.kind==="activity";
 
 
+
+  function clearFilters() {
+    setFrom(""); setTo(""); setFilter(""); setActivitySearch("");
+  }
 
   function open(tab:string, receiptId = "") {
-    if (tab === "Reports") { setFrom(""); setTo(""); setFilter(""); }
+    if (tab === "Reports") clearFilters();
     setAssetAction(null);
     setTab(tab);
     setBillId(receiptId);
@@ -187,7 +265,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
 
   const report = <div className="grid min-w-0 gap-3">
     <h2 className={heading}>{current.name} · Activity report</h2>
-    <p>{from || "Beginning"} – {to || "Latest"} · {filter ? labels[filter as Event["kind"]] : "All activity"}</p>
+    <p>{from || "Beginning"} – {to || "Latest"} · {activityLabel}</p>
 
     {!events.length && <p>No matching activity.</p>}
     {events.map(e=><div key={e.id} className={row+" break-inside-avoid"}>
@@ -196,6 +274,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         <p>{summarize(e)} {e.note}</p>
         <small>{formatDateTime(e.created)} · {e.actor}</small>
       </div>
+      {e.kind==="sale" && <strong>{money(e.total)}</strong>}
       {e.kind==="expense" && <strong>−{money(e.total)}</strong>}
     </div>)}
     <h3 className={heading}>Current balances</h3>
@@ -266,9 +345,10 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
       {receipt ? <>
         <style>{`@media print { @page { size: ${paperSize} !important; margin: 0 } }`}</style>
         {receipt}
-      </> : <FinancePrint outlet={current} from={from} to={to} events={printing?.finance?period:events}
+      </> : <FinancePrint outlet={current} from={from} to={to} events={printActivity?events:period}
           totals={totals} printed={printing?.at}
-          activity={printing?.finance?undefined:{stock,assets,labels,filter:filter?labels[filter as Event["kind"]]:"All activity"}}/>}
+          profit={printing?.kind==="profit"?profit:undefined}
+          activity={printActivity?{stock,assets,labels,filter:activityLabel}:undefined}/>}
     </PrintPortal>}
     <section className="surface min-w-0 rounded-xl">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
@@ -549,18 +629,31 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           <label>To<Input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
           <Select aria-label="Activity" value={filter} onChange={e=>setFilter(e.target.value)}>
             <option value="">All activity</option>
-            {Object.entries(labels).filter(([key])=>key!=="sale").map(([key,value])=><option key={key} value={key}>{value}</option>)}
+            {Object.entries(labels).map(([key,value])=><option key={key} value={key}>{value}</option>)}
           </Select>
-          <Button variant="outline" disabled={!!printing} onClick={()=>printReport(false)}>Print activity</Button>
+          <label className="min-w-0 grow">Search activity
+            <Input type="search" placeholder="Reference, item, staff or note" value={activitySearch} onChange={e=>setActivitySearch(e.target.value)}/>
+          </label>
+          <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>
+          <div className="flex w-full flex-wrap items-center gap-3">
+            <span className="mr-auto text-sm" aria-live="polite">{events.length} matching {events.length===1?"entry":"entries"}</span>
+            <Button variant="outline" disabled={!!printing || invalidRange} onClick={()=>printReport("activity")}>Print activity</Button>
+            <Button disabled={invalidRange || !events.length} onClick={()=>exportActivity(current.name,events,
+              `outlet-${current.id.slice(0,8)}-${filter || "activity"}-${from || "start"}-${to || "latest"}.csv`)}>
+              Export activity CSV
+            </Button>
+          </div>
         </div>
         <section className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className={heading}>{current.name} · {from || to ? "Selected period" : "All time"}</h2>
-            {from && to && from>to ? <p role="alert">Check the date range.</p> :
-              <Button disabled={!!printing} onClick={()=>printReport(true)}>Income &amp; expenses · Print / Save PDF</Button>}
+            {invalidRange ? <p role="alert">Check the date range.</p> :
+              <Button disabled={!!printing} onClick={()=>printReport("finance")}>Income &amp; expenses · Print / Save PDF</Button>}
           </div>
           {statistics}
-          {filter && <p className="text-xs text-subtle">The activity filter applies to the list below. Cards show all sales and expenses for these dates.</p>}
+          {profit && <ProfitReport profit={profit} outlet={current} from={from} to={to}
+            printing={!!printing} onPrint={()=>printReport("profit")}/>}
+          {(filter || activityQuery) && <p className="text-xs text-subtle">Activity and search filters apply to the activity list, printout and CSV. Financial totals and the income and expenses PDF use dates only.</p>}
           <details className="surface rounded-xl p-4">
             <summary className="cursor-pointer font-semibold text-primary">Record an expense today</summary>
             <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={e=>{

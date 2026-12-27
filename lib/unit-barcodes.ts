@@ -57,6 +57,18 @@ export function formatSerialRange(first: number, last: number): string {
 /** Blocks of serials as [first, last] pairs (compact, for shipping to the POS). */
 export type SerialRanges = [number, number][];
 
+/** Reprint newest batches first, skipping units already selected for explicit reprints. */
+export function labelSerials(ranges: SerialRanges, quantity: number, selected: Set<number>): number[] {
+  const serials: number[] = [];
+  for (let i = ranges.length - 1; i >= 0 && serials.length < quantity; i--) {
+    const [first, last] = ranges[i];
+    for (let serial = first; serial <= last && serials.length < quantity; serial++) {
+      if (!selected.has(serial)) serials.push(serial);
+    }
+  }
+  return serials;
+}
+
 export function rangesContain(ranges: SerialRanges, serial: number): boolean {
   return ranges.some(([first, last]) => serial >= first && serial <= last);
 }

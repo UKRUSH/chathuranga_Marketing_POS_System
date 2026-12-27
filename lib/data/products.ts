@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { likePattern } from "./search";
-import { productIdForUnitCode } from "./unit-barcodes";
+import { productIdForUnitCode, unitRangesFor } from "./unit-barcodes";
+import type { SerialRanges } from "@/lib/unit-barcodes";
 
 export const PRODUCT_PAGE_SIZE = 24;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -239,6 +240,7 @@ export async function findProductByCode(code: string) {
 }
 
 export type LabelProduct = {
+  ranges: SerialRanges;
   id: string;
   name: string;
   sku: string;
@@ -246,6 +248,11 @@ export type LabelProduct = {
   sellingPrice: number;
   unit: string;
 };
+
+async function withLabelRanges(rows: Omit<LabelProduct, "ranges">[]): Promise<LabelProduct[]> {
+  const ranges = await unitRangesFor(rows.map((row) => row.id));
+  return rows.map((row) => ({ ...row, ranges: ranges.get(row.id) ?? [] }));
+}
 
 export async function productsForLabels(ids: string[]): Promise<LabelProduct[]> {
   const valid = ids.filter((id) => UUID_RE.test(id)).slice(0, 200);
@@ -257,19 +264,21 @@ export async function productsForLabels(ids: string[]): Promise<LabelProduct[]> 
     .from(p)
     .where(inArray(p.id, valid));
   // Keep the order the ids were given in.
-  return valid.map((id) => rows.find((r) => r.id === id)).filter((r): r is LabelProduct => !!r);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return withLabelRanges([...new Set(valid)].flatMap((id) => byId.get(id) ?? []));
 }
 
 export async function searchProductsForLabels(q: string): Promise<LabelProduct[]> {
   const db = await getDb();
   const p = schema.products;
   const pattern = likePattern(q.trim());
-  return db
+  const rows = await db
     .select({ id: p.id, name: p.name, sku: p.sku, barcode: p.barcode, sellingPrice: p.sellingPrice, unit: p.unit })
     .from(p)
     .where(and(eq(p.isActive, true), or(ilike(p.name, pattern), ilike(p.sku, pattern), ilike(p.barcode, pattern))))
     .orderBy(asc(p.name))
     .limit(12);
+  return withLabelRanges(rows);
 }
 
 export async function productStats() {
