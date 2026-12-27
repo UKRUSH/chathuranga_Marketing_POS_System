@@ -84,11 +84,17 @@ async function main() {
     const [u] = await db.insert(s.users).values({ employeeId: l2.id, username: "lead2", passwordHash: "x", role: "team_leader" }).returning();
     const [cust] = await db.insert(s.customers).values({ name: "C", code: "C1", phone: "0779999999" }).returning();
     const [ord] = await db.insert(s.orders).values({ customerId: cust.id, number: "O-1", deliveryDate: D, deliveryAddress: "x", contactPhone: cust.phone, status: "delivered", total: 1000, subtotal: 1000 }).returning();
-    await db.insert(s.deliveries).values({ number: "DL-1", orderId: ord.id, teamId: t1.id, vehicleId: v1.id, deliveryDate: D, status: "delivered", deliveredValue: 1000, collectedAmount: 600, assignedByName: "T" });
+    await db.insert(s.deliveries).values({ number: "DL-1", orderId: ord.id, teamId: t1.id, vehicleId: v1.id, deliveryDate: D, status: "delivered", deliveredValue: 1000, collectedAmount: 600, assignedByName: "T", completedAt: new Date(D + "T06:00:00Z") });
     await db.insert(s.payments).values({ number: "PAY-1", customerId: cust.id, method: "cash", status: "confirmed", amount: 600, source: "delivery", collectedByName: "Lead2", vehicleId: v1.id });
     await db.insert(s.tripExpenses).values([{ vehicleId: v1.id, expenseDate: D, category: "fuel", amount: 250, createdById: u.id, createdByName: "Lead2" }, { vehicleId: v1.id, expenseDate: D, category: "food", amount: 50, createdById: u.id, createdByName: "Lead2" }]);
     const money = await tripMoney(v1.id, D);
     assert.deepEqual([money?.delivered, money?.income, money?.collected, money?.expenses, money?.net, money?.cashLeft], [1000, 1000, 600, 300, 700, 300]);
+    // The admin trips report uses the vehicle's full trip (as its daily report).
+    const { fullTripReport } = await import("../lib/data/trip-report");
+    const full = await fullTripReport(v1.id, D);
+    assert.deepEqual([full?.deliveredValue, full?.paid, full?.remaining, full?.expenseTotal, full?.expenseBy.fuel, full?.expenseBy.food, full?.net],
+      [1000, 600, 400, 300, 250, 50, 700]);
+    assert.deepEqual(full?.crew.map((c) => c.name).sort(), ["Driv2", "Help1", "Lead2"], "the day's crew");
     // Team leaders see routes by default (their own permission, without the customer list).
     const { can } = await import("../lib/auth/permissions");
     assert.equal(can("team_leader", "routes.view"), true);

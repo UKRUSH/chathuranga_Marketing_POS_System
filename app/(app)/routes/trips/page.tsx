@@ -5,7 +5,9 @@ import { asc, eq } from "drizzle-orm";
 import { ClipboardList, PackageOpen, Truck, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { BackLink } from "@/components/back-link";
-import { DocFooter, DocHeader, DocPanels } from "@/components/print-document";
+import { DocFooter, DocHeader, DocPanels, DocSignatures } from "@/components/print-document";
+import { fullTripReport, type FullTripReport } from "@/lib/data/trip-report";
+import { TripDetail, TripDetailPrint } from "./trip-detail";
 import { PrintButton, PrintPage, PrintPortal } from "@/components/print-portal";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +20,8 @@ import { routeDay, type RouteDay } from "@/lib/data/route-day";
 import { firstParam } from "@/lib/data/search";
 import { tripMoney } from "@/lib/data/trips";
 import { getDb, schema } from "@/lib/db";
-import { TEAM_ROLES } from "@/lib/delivery-labels";
+import { DELIVERY_STATUS, TEAM_ROLES } from "@/lib/delivery-labels";
+import { Badge } from "@/components/ui/badge";
 import { addDaysIso, formatDate, formatMoney, todayIso } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Trips report" };
@@ -43,7 +46,7 @@ async function TripsReport({ searchParams }: Props) {
   const sp = await searchParams;
   const today = todayIso();
   const asked = firstParam(sp.date);
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked < today ? asked : addDaysIso(today, -1);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(asked) && asked <= today ? asked : today;
   const db = await getDb();
   const visits = await db
     .select({ routeId: schema.routeVisits.routeId })
@@ -59,6 +62,8 @@ async function TripsReport({ searchParams }: Props) {
     const m = await tripMoney(id, date);
     if (m) money.set(id, m);
   }
+  // The full trip of each vehicle (as on its daily report).
+  const trips = (await Promise.all(vehicleIds.map((id) => fullTripReport(id, date)))).filter((x): x is FullTripReport => !!x);
   const shown = new Set<string>();
   const rows = days.map((d) => {
     const done = d.deliveries.filter((x) => x.status === "delivered" || x.status === "partially_delivered").length;
@@ -87,16 +92,16 @@ async function TripsReport({ searchParams }: Props) {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="grid gap-1">
               <p className="text-xs font-bold tracking-wider text-primary uppercase">Trips report · admin</p>
-              <CardTitle className="text-2xl">{formatDate(date)}</CardTitle>
+              <CardTitle className="text-2xl">{formatDate(date)}{date === today ? " (today — still running)" : ""}</CardTitle>
               <CardDescription>Every route that ran that day: its vehicle and crew, deliveries, samples, money taken and the trip expenses.</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <form action="/routes/trips" className="flex gap-2">
-                <Input type="date" name="date" defaultValue={date} max={addDaysIso(today, -1)} key={date} aria-label="Day" />
+                <Input type="date" name="date" defaultValue={date} max={today} key={date} aria-label="Day" />
                 <Button type="submit" variant="outline" size="sm">Show</Button>
               </form>
               <Link href={`/routes/trips?date=${addDaysIso(date, -1)}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>← Day before</Link>
-              {addDaysIso(date, 1) < today && <Link href={`/routes/trips?date=${addDaysIso(date, 1)}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>Day after →</Link>}
+              {addDaysIso(date, 1) <= today && <Link href={`/routes/trips?date=${addDaysIso(date, 1)}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>Day after →</Link>}
               <PrintButton label="Print report" variant="primary" />
             </div>
           </div>
@@ -126,6 +131,7 @@ async function TripsReport({ searchParams }: Props) {
             <THead>
               <TR>
                 <TH>Route · vehicle · crew</TH>
+                <TH className="text-right">Orders</TH>
                 <TH className="text-right">Deliveries</TH>
                 <TH className="text-right">Samples</TH>
                 <TH className="text-right">Delivered value</TH>
@@ -143,6 +149,10 @@ async function TripsReport({ searchParams }: Props) {
                     <Link href={`/routes/${d.route.id}`} className="font-semibold hover:text-primary"><span className="font-mono text-xs text-subtle">{d.route.code}</span> {d.route.name}</Link>
                     <span className="block font-mono text-xs">{d.vehicle?.registrationNo ?? "No vehicle"}</span>
                     <span className="block max-w-72 text-xs text-subtle">{crewText(d)}</span>
+                  </TD>
+                  <TD className="text-right whitespace-nowrap tabular-nums">
+                    <strong>{d.deliveries.length + d.waiting.length}</strong>
+                    {d.waiting.length > 0 && <span className="block text-xs text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">{d.waiting.length} not on a delivery yet</span>}
                   </TD>
                   <TD className="text-right whitespace-nowrap tabular-nums">
                     <strong>{done} / {d.deliveries.length}</strong>
@@ -174,6 +184,7 @@ async function TripsReport({ searchParams }: Props) {
             <tfoot className="border-t-2 border-border bg-[var(--surface-muted-bg)]">
               <TR>
                 <TD className="font-bold">Total</TD>
+                <TD className="text-right font-bold tabular-nums">{rows.reduce((s, r) => s + r.d.deliveries.length + r.d.waiting.length, 0)}</TD>
                 <TD className="text-right font-bold tabular-nums">{totals.done} / {totals.deliveries}</TD>
                 <TD className="text-right font-bold tabular-nums">{totals.samples}</TD>
                 <TD className="text-right font-bold tabular-nums">{formatMoney(totals.delivered)}</TD>
@@ -186,6 +197,66 @@ async function TripsReport({ searchParams }: Props) {
             </tfoot>
           </Table>
         </Card>
+      )}
+
+      {rows.some((r) => r.d.deliveries.length + r.d.waiting.length + r.d.samples.length > 0) && (
+        <>
+          <h2 className="mt-2 text-lg font-extrabold">Orders and samples per route</h2>
+          {rows.filter((r) => r.d.deliveries.length + r.d.waiting.length + r.d.samples.length > 0).map(({ d }) => (
+            <Card key={d.route.id} className="animate-in overflow-hidden">
+              <CardHeader className="pb-3 sm:pb-3">
+                <CardTitle className="text-base"><span className="font-mono text-xs text-subtle">{d.route.code}</span> {d.route.name} · <span className="font-mono">{d.vehicle?.registrationNo ?? "No vehicle"}</span></CardTitle>
+              </CardHeader>
+              {d.deliveries.length + d.waiting.length > 0 && (
+                <Table aria-label={`Orders · ${d.route.code}`}>
+                  <THead><TR><TH>Order</TH><TH>Customer</TH><TH>Products</TH><TH>Status</TH><TH className="text-right">Collect / collected</TH></TR></THead>
+                  <TBody>
+                    {d.deliveries.map((x) => (
+                      <TR key={x.id}>
+                        <TD><Link href={`/orders/${x.orderId}`} className="font-mono text-primary">{x.orderNumber}</Link><span className="block font-mono text-xs text-subtle">{x.number}</span></TD>
+                        <TD>{x.shop ?? x.customer}</TD>
+                        <TD className="text-xs">{x.packageLabel && <div className="font-semibold">{x.packageLabel}</div>}{x.items.map((i, n) => <div key={n}>{i.name} × {i.quantity} {i.unit}</div>)}</TD>
+                        <TD><Badge variant={DELIVERY_STATUS[x.status].variant}>{DELIVERY_STATUS[x.status].label}</Badge></TD>
+                        <TD className="text-right tabular-nums">{formatMoney(x.status === "delivered" || x.status === "partially_delivered" ? x.collected : x.payment.toCollect)}</TD>
+                      </TR>
+                    ))}
+                    {d.waiting.map((w) => (
+                      <TR key={w.orderId}>
+                        <TD><Link href={`/orders/${w.orderId}`} className="font-mono text-primary">{w.number}</Link></TD>
+                        <TD>{w.shop ?? w.customer}</TD>
+                        <TD className="text-xs">{w.items.map((i, n) => <div key={n}>{i.name} × {i.quantity} {i.unit}</div>)}</TD>
+                        <TD><Badge variant="warning">Not on a delivery yet</Badge></TD>
+                        <TD />
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              )}
+              {d.samples.length > 0 && (
+                <Table aria-label={`Samples · ${d.route.code}`}>
+                  <THead><TR><TH>Sample</TH><TH>Customer</TH><TH>Package &amp; products</TH><TH>Delivered</TH></TR></THead>
+                  <TBody>
+                    {d.samples.map((x) => (
+                      <TR key={x.id}>
+                        <TD className="font-mono font-semibold">SMP-{x.number}</TD>
+                        <TD>{x.customer.shop || x.customer.name}</TD>
+                        <TD className="text-xs"><div className="font-semibold">{x.packageName}</div>{x.lines.map((l) => <div key={l.productId}>{l.name} × {l.quantity} {l.unit}</div>)}</TD>
+                        <TD>{x.deliveredAt ? <Badge variant="success">Delivered</Badge> : <Badge variant="warning">Not yet</Badge>}</TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              )}
+            </Card>
+          ))}
+        </>
+      )}
+
+      {trips.length > 0 && (
+        <>
+          <h2 className="mt-2 text-lg font-extrabold">Full report per vehicle</h2>
+          {trips.map((t) => <TripDetail key={t.vehicle.id} trip={t} date={date} />)}
+        </>
       )}
 
       <PrintPortal>
@@ -212,6 +283,8 @@ async function TripsReport({ searchParams }: Props) {
             </tbody>
             <tfoot><tr><td>Total</td><td className="num">{totals.done} / {totals.deliveries}</td><td className="num">{totals.samples}</td><td className="num">{formatMoney(totals.income)}</td><td className="num">{formatMoney(totals.collected)}</td><td className="num">{formatMoney(totals.expenses)}</td><td className="num font-extrabold">{formatMoney(totals.net)}</td></tr></tfoot>
           </table>
+          {trips.map((t) => <TripDetailPrint key={t.vehicle.id} trip={t} />)}
+          <DocSignatures items={["Team leaders", "Checked by (admin)"]} />
           <DocFooter />
         </PrintPage>
       </PrintPortal>

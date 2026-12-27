@@ -20,6 +20,8 @@ import { DeleteRouteButton, RouteFormButton } from "./route-controls";
 import { RoutesCalendar } from "./routes-calendar";
 import { vehicleChoices } from "./vehicle-choices";
 import { RouteVehicleSelect } from "./visit-vehicle-select";
+import { isTeamScoped } from "@/lib/data/delivery";
+import { mySheets } from "@/lib/day-crew";
 
 export const metadata: Metadata = { title: "Routes" };
 
@@ -70,7 +72,11 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
   const today = todayIso();
   const monthParam = firstParam(sp.month);
   const month = isMonth(monthParam) ? monthParam : monthOf(today);
-  const [routes, coverage, vehicleRows] = await Promise.all([listRoutes(today), routeCoverage(), routeVehicleOptions()]);
+  const [allRoutes, coverage, vehicleRows] = await Promise.all([listRoutes(today), routeCoverage(), routeVehicleOptions()]);
+  // A crew member (team leader, sales rep) only sees the routes they run today.
+  const crewView = isTeamScoped(user) && !manage;
+  const mine = crewView ? new Set((await mySheets(user.employeeId, today, 0)).filter((x) => x.date === today).map((x) => x.routeId)) : null;
+  const routes = mine ? allRoutes.filter((r) => mine.has(r.id)) : allRoutes;
   const vehicles = vehicleChoices(vehicleRows);
   const suggestedCode = manage && routes.length === 0 ? await nextRouteCode() : undefined;
   const runningToday = routes.filter((r) => r.nextVisit === today);
@@ -95,7 +101,7 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
           {kept ? `Its ${kept} customer${kept === 1 ? " was" : "s were"} kept and can be added to another route.` : "It had no customers."}
         </Alert>
       )}
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-4 lg:grid-cols-4", crewView && "hidden")}>
         {tiles.map(({ label, value, icon: Icon, href, danger }) => {
           const body = (
             <CardContent className="flex items-center gap-3 p-4">
@@ -126,8 +132,8 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
         <Card className="animate-in">
           <EmptyState
             icon={RouteIcon}
-            title="No routes yet"
-            description={manage ? "Create a route, then add the customers it visits — new ones or customers you already have." : "An administrator hasn't set up any routes yet."}
+            title={crewView ? "No route for you today" : "No routes yet"}
+            description={crewView ? "You aren't on a vehicle that runs a route today. Your coming days are on Today's run." : manage ? "Create a route, then add the customers it visits — new ones or customers you already have." : "An administrator hasn't set up any routes yet."}
             action={manage ? <RouteFormButton today={today} suggestedCode={suggestedCode} size="sm" /> : undefined}
           />
         </Card>
@@ -213,7 +219,7 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
         </div>
       )}
 
-      {routes.length > 0 && <RoutesCalendar month={month} today={today} routeOrder={routes.map((r) => r.id)} manage={manage} admin={user.role === "admin"} />}
+      {routes.length > 0 && !crewView && <RoutesCalendar month={month} today={today} routeOrder={routes.map((r) => r.id)} manage={manage} admin={user.role === "admin"} />}
     </>
   );
 }

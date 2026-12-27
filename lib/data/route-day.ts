@@ -87,7 +87,9 @@ export async function routeDay(routeId: string, date: string) {
     .leftJoin(c, eq(c.id, sm.customerId))
     .where(and(isNull(sm.deletedAt),
       sql`(${sm.issuedAt} at time zone 'Asia/Colombo')::date = ${date}::date`,
-      sql`(${c.routeId} = ${routeId} or ${sm.customer}->>'routeCode' = ${route.code})`))
+      // On the route: the customer's route, the route saved with the sample, or (customers with no route) their plan's route.
+      sql`(${c.routeId} = ${routeId} or ${sm.customer}->>'routeCode' = ${route.code}
+        or (${c.routeId} is null and exists (select 1 from orders po where po.customer_id = ${sm.customerId} and po.plan_route_id = ${routeId} and po.status <> 'cancelled')))`))
     .orderBy(asc(sm.number));
   const skus = issued.length
     ? await db.select({ id: p.id, sku: p.sku }).from(p).where(inArray(p.id, [...new Set(issued.flatMap((s) => s.lines.map((l) => l.productId)))]))
