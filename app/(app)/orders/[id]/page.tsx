@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CircleCheck, Clock3, MapPin, Pencil, Phone, StickyNote, Store, Truck, Undo2 } from "lucide-react";
+import { ArrowLeft, CircleCheck, Gift, Clock3, MapPin, Pencil, Phone, StickyNote, Store, Truck, Undo2 } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocAmountWords, DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -30,6 +30,8 @@ import { routeAssignOptions } from "@/lib/data/routes";
 import { AssignRouteButton } from "./assign-route-dialog";
 import { DocumentPayments } from "@/components/document-payments";
 import { MonthlyOrders } from "./monthly-orders";
+import { FreePackageForm } from "./free-package";
+import { freePackageState } from "@/lib/free-package";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
 
@@ -128,7 +130,7 @@ async function OrderDetail({ params, searchParams }: Props) {
               {o.number} <Badge variant={status.variant}>{status.label}</Badge>
               {data.sample && (
                 <Badge className="font-sans" variant={data.sample.status==="returned"?"muted":"success"}>
-                  Sample {sampleLabels[data.sample.status]}
+                  Sample {data.sample.status==="issued"?"not used yet":sampleLabels[data.sample.status]}
                 </Badge>
               )}
             </h1>
@@ -141,6 +143,9 @@ async function OrderDetail({ params, searchParams }: Props) {
                 ) : <strong>SMP-{data.sample.number}</strong>}
                 <span>{data.sample.packageName}</span>
                 <span className="text-subtle">Issued {formatDateTime(data.sample.issuedAt)}</span>
+                {data.sample.usedMonth && <a href={"#month-"+data.sample.usedMonth.slice(0,7)} className="font-semibold text-success">
+                  Used for {new Date(data.sample.usedMonth+"T00:00:00Z").toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"})}
+                </a>}
               </div>
             )}
             <p className="text-sm text-subtle">
@@ -183,6 +188,7 @@ async function OrderDetail({ params, searchParams }: Props) {
       </Card>
 
       <MonthlyOrders order={o} user={user}/>
+      {data.sample && <FreePackageCard orderId={o.id} manage={can(user.role,"samples.manage")}/>}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           <Card className="animate-in overflow-hidden">
@@ -456,5 +462,50 @@ async function OrderDetail({ params, searchParams }: Props) {
         </PrintPage>
       </PrintPortal>
     </>
+  );
+}
+
+/* ---------------- Free package at the end of the plan ---------------- */
+
+async function FreePackageCard({ orderId, manage }: { orderId: string; manage: boolean }) {
+  const state = await freePackageState(orderId);
+  if (!state) return null;
+  const { sample } = state;
+  return (
+    <Card id="free-package" className="animate-in">
+      <CardHeader className="pb-3 sm:pb-3">
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <Gift className="size-4 text-primary" aria-hidden /> Free package
+          <Badge variant={state.stage === "done" ? "success" : state.stage === "ready" ? "default" : "muted"}>
+            {state.stage === "done" ? "Given" : state.stage === "ready" ? "Available now" : "Not yet"}
+          </Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <p className="text-subtle">
+          Sample SMP-{sample.number} / {sample.packageName} · {sample.status === "issued" ? "not used yet" : sampleLabels[sample.status].toLowerCase()}
+        </p>
+        {state.stage === "waiting" && (
+          <div className="grid gap-1">
+            <span>Available when the outstanding is zero.</span>
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              <span>Outstanding <strong className={state.outstanding > 0 ? "text-destructive" : undefined}>{formatMoney(state.outstanding)}</strong></span>
+              {state.pending > 0 && <span>Unverified payments <strong>{formatMoney(state.pending)}</strong></span>}
+            </span>
+          </div>
+        )}
+        {state.stage === "done" && (
+          state.freeOrder ? (
+            <p>
+              Sent as <Link className="font-semibold text-primary" href={"/orders/" + state.freeOrder.id}>{state.freeOrder.number}</Link>
+              {state.freeOrder.packageName ? ` · ${state.freeOrder.packageName}` : ""} · {state.freeOrder.total > 0 ? `customer pays ${formatMoney(state.freeOrder.total)}` : "no charge"} · {ORDER_STATUS[state.freeOrder.status].label}
+            </p>
+          ) : <p>The customer kept SMP-{sample.number} as the free package.</p>
+        )}
+        {state.stage === "ready" && (manage
+          ? <FreePackageForm orderId={orderId} sample={sample} sampleValue={state.sampleValue} packages={state.packages} />
+          : <p>Ask someone who manages samples to give the free package.</p>)}
+      </CardContent>
+    </Card>
   );
 }

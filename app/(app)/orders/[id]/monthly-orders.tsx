@@ -14,6 +14,8 @@ import { orderPackageOptions } from "@/lib/inventory-packages";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 import { MonthlyCall } from "./monthly-call";
+import { usableSamples } from "@/lib/monthly-orders";
+import { planMonths } from "@/lib/data/plan-months";
 
 export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$inferSelect;user:CurrentUser}) {
   const db=await getDb();
@@ -24,8 +26,11 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
     href={"/orders/"+parent.id+"#monthly"}>{parent.number} / View monthly history</Link></CardContent></Card>;
   if(order.peopleCount<2 || order.status==="draft" || order.status==="cancelled") return null;
   const manage=can(user.role,"delivery.manage");
+  const sm=schema.samples;
   const calls=await db.select({month:m.month,calledBy:m.calledBy,calledAt:m.calledAt,childId:m.childId,
+    sampleId:m.sampleId,sampleNumber:sm.number,sampleName:sm.packageName,
     id:o.id,shipmentPackage:o.shipmentPackage,number:o.number,status:o.status,date:o.deliveryDate}).from(m).leftJoin(o,and(eq(o.id,m.childId),scopeFor(user)))
+    .leftJoin(sm,eq(sm.id,m.sampleId))
     .where(eq(m.parentId,order.id)).orderBy(asc(m.calledAt),asc(m.childId));
   const [customer]=await db.select({routeId:schema.customers.routeId}).from(schema.customers).where(eq(schema.customers.id,order.customerId));
   const route=order.planRouteId??customer.routeId;
@@ -37,23 +42,37 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
   const vehicles=manage?await db.select({id:v.id,name:v.registrationNo,team:t.name}).from(v)
     .innerJoin(t,eq(t.vehicleId,v.id)).where(and(eq(v.isActive,true),eq(t.isActive,true),ne(v.status,"maintenance")))
     .orderBy(asc(v.registrationNo)):[];
-  const [trips,items,packs]=await Promise.all([
+  const [trips,items,packs,samples,plan]=await Promise.all([
     db.select({orderId:d.orderId,date:d.deliveryDate,sent:d.dispatchedAt,done:d.completedAt,status:d.status,
       vehicle:d.vehicleId,loaded:d.onVehicle,id:d.id,paid:d.collectedAmount,remaining:d.planRemaining})
       .from(d).where(inArray(d.orderId,ids)).orderBy(asc(d.assignedAt)),
     db.select({orderId:schema.orderItems.orderId,name:schema.orderItems.productName,unit:schema.orderItems.unit,
       quantity:schema.orderItems.quantity}).from(schema.orderItems).where(inArray(schema.orderItems.orderId,ids)),
     manage?orderPackageOptions():[],
+    manage?usableSamples(order.id,order.customerId):[],
+    planMonths(order.id),
   ]);
+  // What the customer paid for each month (door collections and payments added for that month).
+  const monthPaid=(month:string)=>plan?.rows.find(r=>r.month===month);
+  const paidCell=(month:string,skip=false)=>{
+    const r=monthPaid(month);
+    if(!r || skip || (r.paid===0 && r.pending===0)) return <span className="text-subtle">{r && !skip?"Not paid":"-"}</span>;
+    return <><strong className={r.paid+r.pending+0.005>=r.expected?"text-success":undefined}>{formatMoney(r.paid)}</strong>
+      {r.pending>0 && <div className="text-xs text-subtle">+ {formatMoney(r.pending)} to verify</div>}
+      <div className="text-xs text-subtle">of {formatMoney(r.expected)}</div></>;
+  };
+  const showSamples=can(user.role,"samples.manage");
+  const collect=can(user.role,"payments.manage")?"/payments/new?customer="+order.customerId+"&order="+order.id:null;
   const originalVehicle=trips.findLast(trip=>trip.orderId===order.id && trip.status!=="cancelled")?.vehicle;
   const contents=(lines:{name:string;quantity:number;unit:string}[])=>lines.map(l=>l.name+" x "+l.quantity+" "+l.unit).join(", ");
   const packages=[{key:"",name:"Original package",contents:contents(items.filter(l=>l.orderId===order.id))},
     ...packs.map(p=>({key:p.id+":"+p.version,name:p.name,contents:contents(p.lines)}))];
   const delivered=trips.filter(t=>t.status==="delivered").length;
-  const skipped=calls.filter(c=>!c.childId).length;
+  const skipped=calls.filter(c=>!c.childId && !c.sampleId).length;
+  const sampleMonths=calls.filter(c=>c.sampleId).length;
   const children=calls.filter(c=>c.childId);
   const dates=scheduleDates(order,skipped);
-  const skippedMonths=new Set(calls.filter(c=>!c.childId).map(c=>c.month.slice(0,7)));
+  const skippedMonths=new Set(calls.filter(c=>!c.childId && !c.sampleId).map(c=>c.month.slice(0,7)));
   const sequence=new Map(dates.filter(d=>!skippedMonths.has(d.slice(0,7))).map((d,i)=>[d,i+1]));
   return <Card id="monthly" className="overflow-hidden">
     <CardHeader>
@@ -63,8 +82,10 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
       </div>
       <div className="flex flex-wrap items-center gap-4 text-sm">
         {route?<Link href={"/routes/"+route} className="font-semibold text-primary">{fixed?fixed.code+" / "+fixed.name:"Route calendar"}</Link>:"Choose a route on first assignment"}
-        <span>{delivered} of {order.peopleCount} delivered</span><span>{skipped} skipped</span><span>Ends {formatDate(dates[dates.length-1])}</span>
+        <span>{delivered} of {order.peopleCount} delivered</span><span>{skipped} skipped</span>{sampleMonths>0 && <span>{sampleMonths} on sample</span>}<span>Ends {formatDate(dates[dates.length-1])}</span>
         <span>Plan total <strong>{formatMoney(order.total)}</strong></span>
+        {plan && <span>Paid <strong>{formatMoney(plan.paid)}</strong>{plan.pending>0 && <> (+{formatMoney(plan.pending)} to verify)</>}</span>}
+        {plan && <span>Remaining <strong className={plan.remaining>0?"text-destructive":"text-success"}>{formatMoney(plan.remaining)}</strong></span>}
         {manage && <Link className="text-primary" href="/orders/calendar">Calendar</Link>}
       </div>
     </CardHeader>
@@ -80,10 +101,23 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
         const attempts=trips.filter(t=>t.orderId===row?.id && t.status!=="cancelled");
         const waiting=!call && (!original || order.status==="confirmed");
         const canCall=waiting && manage && (original || order.status!=="confirmed");
-        const skipped=!!call&&!call.childId;
+        const sampleUsed=!!call?.sampleId;
+        const skipped=!!call&&!call.childId&&!sampleUsed;
         const name=row?.shipmentPackage??"Original package";
         const products=contents(items.filter(l=>l.orderId===(row?.id??order.id)));
         const routes=options.map(r=>({id:r.id,name:r.code+" / "+r.name,booked:r.days.some(d=>d.vehicleId && d.date===date)}));
+        if(sampleUsed && call) return <TR id={"month-"+month} key={month}>
+          <TD className="whitespace-nowrap"><strong>{formatDate(date)}</strong><div className="text-xs text-subtle">Month {sequence.get(date)} / {order.peopleCount} · sample</div></TD>
+          <TD><span className="font-medium">Sample used</span>
+            <div className="text-xs">{showSamples?<Link className="font-semibold text-primary" href={"/samples?id="+call.sampleId}>SMP-{call.sampleNumber}</Link>:<strong>SMP-{call.sampleNumber}</strong>}
+              {call.sampleName && <span className="block max-w-56 text-subtle">{call.sampleName}</span>}</div></TD>
+          <TD className="whitespace-nowrap">No delivery<div className="text-xs text-subtle">Collect payment only</div></TD>
+          <TD><Badge variant="success">Sample used</Badge>
+            <div className="mt-1 text-xs text-subtle" title={call.calledBy}>{formatDateTime(call.calledAt)}</div></TD>
+          <TD className="whitespace-nowrap">{paidCell(month)}
+            {collect && <Link className="block text-xs font-semibold text-primary" href={collect}>Record payment</Link>}</TD>
+          <TD className="text-right">-</TD>
+        </TR>;
         return (attempts.length?attempts:[null]).map((trip,i)=>{
           const completed=trip && ["delivered","partially_delivered"].includes(trip.status);
           const change=manage && !!call?.id && trip?.status==="assigned" && !trip.loaded && !trip.sent;
@@ -102,10 +136,9 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
               {completed && <div className="text-xs text-subtle">Delivered {formatDate(trip.done)}</div>}</TD>
             <TD><Badge variant={skipped?"muted":waiting?"warning":status?.variant??"muted"}>{skipped?"Skipped":waiting?"Awaiting call":status?.label??"Scheduled"}</Badge>
               {call && <div className="mt-1 text-xs text-subtle" title={call.calledBy}>{formatDateTime(call.calledAt)}</div>}</TD>
-            <TD className="whitespace-nowrap">{completed?<><strong>{formatMoney(trip.paid)}</strong>
-              {trip.remaining!=null && <div className="text-xs text-subtle">Left {formatMoney(trip.remaining)}</div>}</>:"-"}</TD>
+            <TD className="whitespace-nowrap">{i===0?paidCell(month,skipped):null}</TD>
             <TD className="text-right">{canCall || change?<MonthlyCall id={order.id} date={date} routes={routes} vehicles={vehicles} originalVehicle={originalVehicle} phone={order.contactPhone}
-              first={original} packages={packages} current={name} childId={change?call?.id??undefined:undefined}/>:
+              first={original} packages={packages} current={name} childId={change?call?.id??undefined:undefined} samples={original?[]:samples}/>:
               completed?<Link className="font-semibold text-primary" href={"/deliveries/"+trip.id+"/bill"}>View bill</Link>:
               trip?<Link className="text-primary" href={"/deliveries/"+trip.id}>View</Link>:"-"}</TD>
           </TR>;

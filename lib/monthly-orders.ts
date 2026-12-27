@@ -1,6 +1,6 @@
 import "server-only";
-import { and, eq, or, inArray, sql, desc, ne, isNotNull, lt } from "drizzle-orm";
-import { schema, type Transaction } from "@/lib/db";
+import { and, eq, or, inArray, sql, desc, ne, isNotNull, isNull, lt } from "drizzle-orm";
+import { getDb, schema, type Transaction } from "@/lib/db";
 import { assignInTransaction } from "./assign-delivery";
 import type { CurrentUser } from "./auth/dal";
 import { scheduleDates, subOrderNumber } from "./order-month";
@@ -8,7 +8,7 @@ import { packageLocked, packageVersion } from "./inventory-packages";
 import { releaseOrderLines, fillBackorders, reserveOrderLines, StockError } from "./inventory";
 import { todayIso } from "./format";
 
-export async function recordMonthlyCall(tx:Transaction,id:string,date:string,decision:"included"|"skip",user:CurrentUser,selectedRoute?:string,choice?:Choice,vehicleId?:string) {
+export async function recordMonthlyCall(tx:Transaction,id:string,date:string,decision:"included"|"skip"|"sample",user:CurrentUser,selectedRoute?:string,choice?:Choice,vehicleId?:string,sampleId?:string) {
   const {orders:o,monthlyOrders:m,orderItems:i,customers:c}=schema;
   const [root]=await tx.select().from(o).where(eq(o.id,id)).for("update");
   if (!root || ["cancelled","draft"].includes(root.status)) throw new StockError("Choose a confirmed original order.");
@@ -16,11 +16,13 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
   if(parent) throw new StockError("Schedule from the original order.");
   if (root.peopleCount<2) throw new StockError("This order has no monthly schedule.");
   // The parent lock serializes suffix allocation and concurrent skips.
-  const calls=await tx.select({child:m.childId,month:m.month}).from(m).where(eq(m.parentId,id));
-  const skipped=calls.filter(call=>!call.child).length;
+  const calls=await tx.select({child:m.childId,month:m.month,sample:m.sampleId}).from(m).where(eq(m.parentId,id));
+  // A sample month counts as a month of the plan; only a skip adds a replacement month.
+  const skipped=calls.filter(call=>!call.child && !call.sample).length;
+  const shipped=calls.filter(call=>call.child).length;
   const dates=scheduleDates(root,skipped);
   const index=dates.findIndex(d=>d.slice(0,7)===date.slice(0,7));
-  if(index<0 || (date<todayIso() && decision!=="skip")) throw new StockError("Choose an upcoming route date within the scheduled month.");
+  if(index<0 || (date<todayIso() && decision==="included")) throw new StockError("Choose an upcoming route date within the scheduled month.");
   const month=date.slice(0,7)+"-01";
   const existing=calls.find(call=>call.month===month);
   if(existing) throw new StockError("This month has already been recorded.");
@@ -29,6 +31,12 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
   if(first && root.status!=="confirmed") throw new StockError("The first shipment is already scheduled.");
   if(!first && (index===0 || root.status==="confirmed")) throw new StockError("Confirm the first delivery before later months.");
   if(!root.planStart) await tx.update(o).set({planStart:root.deliveryDate}).where(eq(o.id,id));
+  if(decision==="sample"){
+    if(first) throw new StockError("The first month is the original delivery. Use the sample as the first package from the Samples page instead.");
+    await applySample(tx,root,sampleId,month,user);
+    await tx.insert(m).values({...call,sampleId});
+    return null;
+  }
   if(decision==="skip"){
     if(first) {
       const next=dates[index+1];
@@ -50,7 +58,7 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
   }
   const {lines,name}=await shipmentLines(tx,id,choice);
   const [child]=await tx.insert(o).values({
-    number:subOrderNumber(root.number,calls.length-skipped+1),customerId:root.customerId,peopleCount:1,planRouteId:routeId,shipmentPackage:name,
+    number:subOrderNumber(root.number,shipped+1),customerId:root.customerId,peopleCount:1,planRouteId:routeId,shipmentPackage:name,
     deliveryDate:date,deliveryAddress:root.deliveryAddress,areaId:root.areaId,contactPhone:root.contactPhone,
     status:"confirmed",confirmedAt:new Date(),createdById:user.id,createdByName:user.fullName,
     notes:"Monthly delivery for "+root.number+" / Included in original order",
@@ -67,6 +75,37 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
   await tx.insert(schema.orderStatusHistory).values({orderId:child.id,fromStatus:null,toStatus:"confirmed",byId:user.id,byName:user.fullName,note:child.notes});
   await assignInTransaction(tx,[child.id],visit.teamId,date,user);
   return {child,first:false};
+}
+
+// The customer keeps a sample they hold for this month: no goods go out (they left the warehouse when the
+// sample was issued); the rep only collects the month's payment. The sample becomes "used".
+async function applySample(tx:Transaction,root:typeof schema.orders.$inferSelect,sampleId:string|undefined,month:string,user:CurrentUser) {
+  const {samples:s,installmentPlans:p}=schema;
+  if(!sampleId) throw new StockError("Choose the sample the customer is using.");
+  const [sample]=await tx.select().from(s).where(and(eq(s.id,sampleId),isNull(s.deletedAt))).for("update");
+  if(!sample || sample.customerId!==root.customerId) throw new StockError("Choose a sample issued to this customer.");
+  if(sample.status!=="issued") throw new StockError("SMP-"+sample.number+" is no longer with the customer. Refresh the order.");
+  if(sample.orderId && sample.orderId!==root.id) throw new StockError("SMP-"+sample.number+" belongs to another order.");
+  if(!sample.orderId){
+    if(sample.saleId || sample.planId) throw new StockError("SMP-"+sample.number+" belongs to another bill.");
+    const [other]=await tx.select({number:s.number}).from(s).where(and(eq(s.orderId,root.id),isNull(s.deletedAt)));
+    if(other) throw new StockError("This order already has sample SMP-"+other.number+".");
+  }
+  const [plan]=await tx.select({id:p.id}).from(p).where(and(eq(p.orderId,root.id),eq(p.status,"active")));
+  await tx.update(s).set({status:"used",orderId:root.id,planId:sample.planId??plan?.id??null,completedAt:new Date(),
+    completedBy:user.id,handler:user.fullName}).where(eq(s.id,sample.id));
+  await tx.insert(schema.orderStatusHistory).values({orderId:root.id,fromStatus:root.status,toStatus:root.status,byId:user.id,byName:user.fullName,
+    note:"Sample SMP-"+sample.number+" used for "+month.slice(0,7)+" — no delivery, collect payment only"});
+}
+
+/** Samples the customer holds that can stand in for a month of this order. */
+export async function usableSamples(orderId:string,customerId:string) {
+  const {samples:s}=schema;
+  const db=await getDb();
+  return db.select({id:s.id,number:s.number,name:s.packageName,orderId:s.orderId}).from(s)
+    .where(and(eq(s.customerId,customerId),eq(s.status,"issued"),isNull(s.deletedAt),
+      or(eq(s.orderId,orderId),and(isNull(s.orderId),isNull(s.saleId),isNull(s.planId)))))
+    .orderBy(desc(s.issuedAt));
 }
 
 // A monthly shipment must remain tied to the customer and package agreed on the call.

@@ -14,7 +14,7 @@ import type { SampleCustomer } from "@/lib/db/schema";
 import { documents, findCustomers, submitSample } from "./actions";
 
 export function SampleRow({id,settled,status,number,initialOpen,cells,children}:{
-  id:string; settled:boolean; status:"issued"|"returned"|"free"|"first"; number:number; initialOpen:boolean; cells:React.ReactNode; children:React.ReactNode;
+  id:string; settled:boolean; status:"issued"|"returned"|"free"|"first"|"used"; number:number; initialOpen:boolean; cells:React.ReactNode; children:React.ReactNode;
 }) {
   const [open,setOpen] = useState(initialOpen);
   const {busy,submit} = useSubmission();
@@ -28,7 +28,7 @@ export function SampleRow({id,settled,status,number,initialOpen,cells,children}:
           aria-label={(open?"Close":"View")+" details for SMP-"+number} onClick={()=>setOpen(!open)}>
           {open?"Close":"Details"} <ChevronDown className={open?"rotate-180":undefined}/>
         </Button>
-        {status!=="first" && <Button variant="destructive-outline" size="sm" disabled={busy || !settled} title={settled?undefined:"Assign a delivered order and settle all payments first."}
+        {status!=="first" && status!=="used" && <Button variant="destructive-outline" size="sm" disabled={busy || !settled} title={settled?undefined:"Assign a delivered order and settle all payments first."}
           aria-label={"Delete sample SMP-"+number} onClick={()=>submit({action:"delete",id,status},
             "Delete SMP-"+number+"? This will remove the sample without returning any products to inventory.")}>
           <Trash2/> Delete

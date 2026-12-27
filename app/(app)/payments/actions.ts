@@ -8,6 +8,7 @@ import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getMyTeam } from "@/lib/data/delivery";
+import { planMonths } from "@/lib/data/plan-months";
 import { customerAccount, type OpenDocument } from "@/lib/data/payments";
 import { getDb, schema } from "@/lib/db";
 import type { PaymentMethod } from "@/lib/db/schema";
@@ -291,4 +292,76 @@ export async function voidPayment(id: string, reasonInput: string): Promise<Form
   });
   if (result.status === "success") refresh(id, customerId);
   return result;
+}
+
+/* ------------------------------------------------------------------ */
+/* Monthly plans: a payment for one month                              */
+/* ------------------------------------------------------------------ */
+
+export type MonthPaymentInput = { method: string; amount: string; chequeNo?: string; chequeDate?: string; bankName?: string; reference?: string };
+
+/** The customer pays for one month of a monthly plan; the money goes to the plan's original order. */
+export async function recordMonthPayment(rootId: string, month: string, input: MonthPaymentInput): Promise<FormState> {
+  const auth = await authorizeAction();
+  if (!auth.ok) return { status: "error", message: auth.error };
+  const user = auth.user;
+  if (!canTakePayments(user)) return { status: "error", message: "You don't have permission to do this." };
+  if (!UUID_RE.test(rootId) || !/^\d{4}-\d{2}$/.test(month)) return { status: "error", message: "Choose a month of the plan." };
+  const method = input.method as PaymentMethod;
+  if (!["cash", "card", "cheque", "bank_transfer"].includes(method)) return { status: "error", message: "Choose how they paid." };
+  const amount = parseMoney(String(input.amount ?? ""));
+  if (Number.isNaN(amount) || amount <= 0) return { status: "error", message: "Enter the amount received." };
+  const chequeNo = String(input.chequeNo ?? "").trim();
+  const chequeDate = String(input.chequeDate ?? "").trim();
+  const bankName = String(input.bankName ?? "").trim().slice(0, 80);
+  const reference = String(input.reference ?? "").trim().slice(0, 60);
+  if (method === "cheque" && (!/^\d{4,12}$/.test(chequeNo) || !/^\d{4}-\d{2}-\d{2}$/.test(chequeDate) || !bankName)) return { status: "error", message: "Enter the cheque number, date and bank." };
+  if (method === "bank_transfer" && (!bankName || !reference)) return { status: "error", message: "Enter the bank and the transfer reference." };
+
+  const plan = await planMonths(rootId);
+  if (!plan) return { status: "error", message: "This order has no monthly plan." };
+  const row = plan.rows.find((r) => r.month === month);
+  if (!row || row.kind === "skipped") return { status: "error", message: "Choose a month of the plan that wasn't skipped." };
+  if (amount > plan.remaining + 0.005) return { status: "error", message: `Only ${formatMoney(plan.remaining)} is left to pay on ${plan.number}.` };
+
+  const db = await getDb();
+  const office = can(user.role, "payments.manage");
+  const mine = office ? null : await getMyTeam(user);
+  let teamVehicle: string | null = null;
+  if (mine) {
+    const [team] = await db.select({ vehicleId: schema.teams.vehicleId }).from(schema.teams).where(eq(schema.teams.id, mine.teamId));
+    teamVehicle = team?.vehicleId ?? null;
+  }
+  let number = "";
+  try {
+    number = await db.transaction(async (tx) => {
+      const payment = await createPayment(tx, {
+        customerId: plan.customerId,
+        method,
+        amount,
+        source: office ? "office" : "field",
+        collector: user,
+        teamId: mine?.teamId ?? null,
+        vehicleId: teamVehicle,
+        bankName: bankName || null,
+        referenceNo: reference || null,
+        chequeNo: method === "cheque" ? chequeNo : null,
+        chequeDate: method === "cheque" ? chequeDate : null,
+        notes: `${plan.number} · month ${row.seq} of ${plan.months} (${month})`,
+        planMonth: month + "-01",
+        allocations: [{ orderId: rootId, amount, advance: true }],
+      });
+      await audit(
+        { actor: actorOf(user), action: "payment.create", entityType: "payment", entityId: payment.id, summary: `Recorded ${payment.number}: ${formatMoney(amount)} for ${plan.number} month ${month}${payment.status === "pending" ? " — awaiting verification" : ""}`, metadata: { amount, method, orderId: rootId, planMonth: month } },
+        tx,
+      );
+      return payment.number + (payment.status === "pending" ? " (awaiting verification)" : "");
+    });
+  } catch (error) {
+    if (error instanceof PaymentError) return { status: "error", message: error.message };
+    throw error;
+  }
+  refresh(undefined, plan.customerId);
+  revalidatePath("/deliveries", "layout");
+  return { status: "success", message: `${formatMoney(amount)} recorded for ${month} — ${number}.` };
 }

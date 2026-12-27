@@ -74,3 +74,17 @@ export function expiryState(date: string | null, today: string, soonDays = 30): 
   d.setUTCDate(d.getUTCDate() + soonDays);
   return date <= d.toISOString().slice(0, 10) ? "soon" : "ok";
 }
+
+/**
+ * The crew role an employee's designation stands for (Team Leader → leader, Sales Representative →
+ * sales rep, Driver → driver, Helper → helper). Other designations can't join a crew.
+ */
+export function crewRoleOf(designation: string | null | undefined): TeamMemberRole | null {
+  const d = (designation ?? "").trim().toLowerCase().replace(/[\s._-]+/g, " ");
+  if (!d) return null;
+  if (/\b(team )?leader\b|\blead\b/.test(d)) return "leader";
+  if (/\bsales\b|\brep\b|\brepresentative\b/.test(d)) return "sales_rep";
+  if (/\bdriver\b/.test(d)) return "driver";
+  if (/\bhelper\b/.test(d)) return "helper";
+  return null;
+}

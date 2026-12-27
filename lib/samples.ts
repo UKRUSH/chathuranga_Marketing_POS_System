@@ -188,11 +188,11 @@ export async function sampleDocuments(customerIds:string[]) {
     });
 }
 
-export async function listSamples(filters:{q?:string;id?:string;status?:string;from?:string;to?:string},page?:number) {
-  const db = await getDb();
-  const {id,q,status,from,to} = filters;
+type SampleFilters = {q?:string;id?:string;status?:string;from?:string;to?:string};
+
+function sampleWhere({id,q,status,from,to}:SampleFilters,page?:number) {
   const pattern = q ? likePattern(q) : "";
-  const where = and(
+  return and(
     isNull(samples.deletedAt),
     page && !id ? sql`${samples.status} <> 'first'` : undefined,
     id ? eq(samples.id,id):undefined,
@@ -203,8 +203,25 @@ export async function listSamples(filters:{q?:string;id?:string;status?:string;f
     from ? sql`${samples.issuedAt} >= (${from}::date::timestamp at time zone 'Asia/Colombo')`:undefined,
     to ? sql`${samples.issuedAt} < ((${to}::date+1)::timestamp at time zone 'Asia/Colombo')`:undefined,
   );
-  const query = db.select({sample:samples,plan:plans.number,bill:sql<string|null>`coalesce(${sales.number},${orders.number})`})
+}
+
+/** How many listed samples are in each status, under the same search and dates (status ignored). */
+export async function sampleStatusCounts(filters:SampleFilters) {
+  const db = await getDb();
+  const rows = await db.select({status:samples.status,n:sql<number>`count(*)`.mapWith(Number)})
     .from(samples).leftJoin(plans,eq(plans.id,samples.planId)).leftJoin(sales,eq(sales.id,samples.saleId))
+    .leftJoin(orders,eq(orders.id,samples.orderId)).where(sampleWhere({...filters,status:undefined,id:undefined},1))
+    .groupBy(samples.status);
+  return Object.fromEntries(rows.map(r=>[r.status,r.n])) as Partial<Record<typeof samples.$inferSelect.status,number>>;
+}
+
+export async function listSamples(filters:SampleFilters,page?:number) {
+  const db = await getDb();
+  const where = sampleWhere(filters,page);
+  const query = db.select({sample:samples,plan:plans.number,bill:sql<string|null>`coalesce(${sales.number},${orders.number})`,
+    usedMonth:sql<string|null>`to_char(${monthlyOrders.month},'YYYY-MM-DD')`})
+    .from(samples).leftJoin(plans,eq(plans.id,samples.planId)).leftJoin(sales,eq(sales.id,samples.saleId))
+    .leftJoin(monthlyOrders,eq(monthlyOrders.sampleId,samples.id))
     .leftJoin(orders,eq(orders.id,samples.orderId)).where(where).orderBy(desc(samples.number));
   return page ? query.limit(21).offset((page-1)*20) : query;
 }

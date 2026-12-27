@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, ClipboardList, ExternalLink, MapPin, Phone, Printer, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, CalendarRange, ClipboardList, ExternalLink, MapPin, Phone, Printer, StickyNote, Store, Truck, Undo2, UserCheck, Users } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { DocFooter, DocHeader, DocNote, DocPanels, DocSignatures, DocStamp, DocTotals } from "@/components/print-document";
@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../actions";
 import { AssignDialogButton } from "../assign-dialog";
 import { OutcomeForm } from "./outcome-form";
+import { PlanPayments } from "./plan-payments";
+import { planMonths, planRootOf } from "@/lib/data/plan-months";
 
 export const metadata: Metadata = { title: "Delivery" };
 
@@ -129,7 +131,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           {canRecord ? (
-            <OutcomeForm plan={data.plan} months={o.peopleCount}
+            <OutcomeForm plan={data.plan} months={o.peopleCount} paidAhead={data.paidAhead}
               deliveryId={d.id}
               lines={items.map(({ item, sku, lineTotal, orderQuantity }) => ({
                 id: item.id,
@@ -198,6 +200,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
               {completed && d.note && <p className="border-t border-border px-5 py-3 text-sm text-subtle sm:px-6">Note: {d.note}</p>}
             </Card>
           )}
+          <PlanPaymentsCard orderId={o.id} deliveryDate={d.deliveryDate} canPay={can(user.role, "payments.manage") || can(user.role, "payments.collect")} linkPayments={can(user.role, "payments.view") || can(user.role, "payments.manage")} />
         </div>
 
         <Card className="animate-in content-start">
@@ -368,5 +371,25 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
         </PrintPage>
       </PrintPortal>
     </>
+  );
+}
+
+/* ---------------- Monthly plan: months and their payments ---------------- */
+
+async function PlanPaymentsCard({ orderId, deliveryDate, canPay, linkPayments }: { orderId: string; deliveryDate: string; canPay: boolean; linkPayments: boolean }) {
+  const rootId = await planRootOf(orderId);
+  const plan = rootId ? await planMonths(rootId) : null;
+  if (!plan) return null;
+  const current = plan.rows.find((r) => r.trip && r.trip.date === deliveryDate)?.month ?? deliveryDate.slice(0, 7);
+  return (
+    <Card className="animate-in overflow-hidden" id="plan-payments">
+      <CardHeader className="pb-3 sm:pb-3">
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <CalendarRange className="size-4 text-primary" aria-hidden /> Monthly payments
+          <span className="font-mono text-sm font-semibold text-subtle">{plan.number} · {plan.months} months</span>
+        </CardTitle>
+      </CardHeader>
+      <PlanPayments plan={plan} currentMonth={current} canPay={canPay} linkPayments={linkPayments} />
+    </Card>
   );
 }

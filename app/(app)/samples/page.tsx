@@ -6,18 +6,19 @@ import { AccessDenied } from "@/components/access-denied";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/auth/dal";
 import { parsePage } from "@/lib/data/search";
 import { formatMoney, formatDateTime } from "@/lib/format";
 import { formatQty } from "@/lib/products";
 import { sampleFilter, sampleLabels } from "@/lib/sample-labels";
-import { sampleOrders, listSamples } from "@/lib/samples";
+import { sampleOrders, listSamples, sampleStatusCounts } from "@/lib/samples";
 import { orderPackageOptions } from "@/lib/inventory-packages";
 import { AssignOrder, IssueForm, SampleActions, SampleRow } from "./controls";
 
 export const metadata = {title:"Sample"};
+const monthName=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"});
 type Props = {searchParams:Promise<Record<string,string|string[]|undefined>>};
 export default function Page(props:Props) {
   return <div className="grid min-w-0 gap-5">
@@ -35,7 +36,21 @@ async function List({searchParams}:Props) {
   const f = result.data;
   const page = Math.min(1000000,parsePage(params.page));
   const query = new URLSearchParams(f).toString();
-  const [packages,rows] = await Promise.all([orderPackageOptions(),listSamples(f,page)]);
+  const [packages,rows,counts] = await Promise.all([orderPackageOptions(),listSamples(f,page),sampleStatusCounts(f)]);
+  const total = Object.values(counts).reduce((a,b)=>a+(b??0),0)-(counts.first??0);
+  const chips:{value:""|"issued"|"used"|"returned"|"free";label:string}[] = [
+    {value:"",label:"All"},{value:"issued",label:"Not used yet"},{value:"used",label:"Used for a month"},
+    {value:"returned",label:"Returned"},{value:"free",label:"Released free"},
+  ];
+  const chipHref = (status:string) => {
+    const next = new URLSearchParams();
+    if (f.q) next.set("q",f.q);
+    if (f.from) next.set("from",f.from);
+    if (f.to) next.set("to",f.to);
+    if (status) next.set("status",status);
+    const qs = next.toString();
+    return "/samples"+(qs?"?"+qs:"");
+  };
   const balances=await sampleOrders({ids:rows.flatMap(({sample})=>sample.orderId?[sample.orderId]:[])});
   if (f.id && rows[0]?.sample.status==="first") redirect("/customers/"+rows[0].sample.customerId+"#free-packages");
   return <>
@@ -44,15 +59,21 @@ async function List({searchParams}:Props) {
       <label className="grid min-w-44 flex-1 gap-1">Search<Input name="q" maxLength={100} defaultValue={f.q} placeholder="Customer, route, package or bill"/></label>
       <label className="grid gap-1">From<Input type="date" name="from" defaultValue={f.from}/></label>
       <label className="grid gap-1">To<Input type="date" name="to" defaultValue={f.to}/></label>
-      <label className="grid gap-1">Status<Select name="status" defaultValue={f.status}>
-        <option value="">All statuses</option>
-        {Object.entries(sampleLabels).filter(([key])=>key!=="first").map(([key,label])=><option key={key} value={key}>{label}</option>)}
-      </Select></label>
+      {f.status && <input type="hidden" name="status" value={f.status}/>}
       <Button type="submit" variant="outline"><Search/> Apply</Button>
       <Link href="/samples" className={buttonVariants({variant:"ghost"})}>{f.id?"All samples":"Clear"}</Link>
       <a href={"/samples/report?"+query} className={buttonVariants()}><Download/> Sample PDF</a>
     </form>
     <section className="surface min-w-0 overflow-hidden rounded-xl">
+      <nav aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+        {chips.map(c=>{
+          const active=(f.status??"")===c.value && !f.id;
+          return <Link key={c.value||"all"} href={chipHref(c.value)} className="prod-chip" scroll={false}
+            aria-current={active?"page":undefined} data-active={active?"":undefined}>
+            {c.label}<span className="prod-chip-count">{c.value?counts[c.value]??0:total}</span>
+          </Link>;
+        })}
+      </nav>
       <Table aria-label="Samples">
         <THead>
           <TR>
@@ -69,7 +90,7 @@ async function List({searchParams}:Props) {
           {!rows.length && <TR><TD colSpan={7}>
             <div className="grid justify-items-center gap-2 p-8 text-subtle"><Gift/>No samples found.</div>
           </TD></TR>}
-          {rows.slice(0,20).map(({sample:s,plan,bill})=>{
+          {rows.slice(0,20).map(({sample:s,plan,bill,usedMonth})=>{
             const c = s.customer;
             const order=balances.find(o=>o.id===s.orderId);
             return <SampleRow settled={!!order?.settled} id={s.id} status={s.status} key={s.id} number={s.number} initialOpen={f.id===s.id} cells={<>
@@ -103,7 +124,10 @@ async function List({searchParams}:Props) {
                   <span className="text-xs text-subtle">{s.issuer}</span>
                 </div>
               </TD>
-              <TD><Badge variant={s.status==="issued"?"warning":s.status==="returned"?"muted":"success"}>{sampleLabels[s.status]}</Badge></TD>
+              <TD><Badge variant={s.status==="issued"?"warning":s.status==="returned"?"muted":"success"}>{s.status==="issued"?"Not used yet":sampleLabels[s.status]}</Badge>
+                {s.status==="used" && usedMonth && <div className="mt-1 text-xs whitespace-nowrap text-subtle">
+                  {monthName(usedMonth)}{order && <> / <Link className="text-primary" href={"/orders/"+order.id+"#month-"+usedMonth.slice(0,7)}>{order.number}</Link></>}</div>}
+                {s.freeOrderId && <Link className="mt-1 block text-xs font-semibold whitespace-nowrap text-primary" href={"/orders/"+s.freeOrderId}>Free package sent</Link>}</TD>
             </>}>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="surface-muted grid content-start gap-1 rounded-lg p-4 wrap-anywhere">
@@ -125,7 +149,7 @@ async function List({searchParams}:Props) {
               </div>
               {!s.orderId && !s.saleId && <AssignOrder id={s.id} customerId={s.customerId}/>}
               {s.status==="issued" ? <SampleActions id={s.id}/> :
-                <p className="text-subtle">{sampleLabels[s.status]} / {formatDateTime(s.completedAt)} by {s.handler}</p>}
+                <p className="text-subtle">{sampleLabels[s.status]}{s.status==="used" && usedMonth ? " ("+monthName(usedMonth)+(order?" / "+order.number:"")+")" : ""} / {formatDateTime(s.completedAt)} by {s.handler}</p>}
             </SampleRow>;
           })}
         </TBody>

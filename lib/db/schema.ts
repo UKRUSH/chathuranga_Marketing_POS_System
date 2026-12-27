@@ -689,12 +689,16 @@ export const monthlyOrders = pgTable("monthly_orders", {
   parentId: uuid("parent_id").notNull().references(()=>orders.id),
   month: date("month").notNull(),
   childId: uuid("child_id").references(()=>orders.id).unique(),
+  /** The customer used this sample for the month: no delivery, the rep only collects the payment. */
+  sampleId: uuid("sample_id").references(():AnyPgColumn=>samples.id),
   calledBy: text("called_by").notNull(),
   calledAt: timestamp("called_at",{withTimezone:true}).notNull().defaultNow(),
 }, t=>[
   primaryKey({columns:[t.parentId,t.month]}),
   check("monthly_order_month",sql`extract(day from ${t.month}) = 1`),
   check("monthly_order_distinct",sql`${t.childId} <> ${t.parentId}`),
+  uniqueIndex("monthly_orders_sample_key").on(t.sampleId).where(sql`${t.sampleId} is not null`),
+  check("monthly_order_sample",sql`${t.sampleId} is null or ${t.childId} is null`),
 ]);
 
 export const orderItems = pgTable(
@@ -1362,6 +1366,8 @@ export const payments = pgTable(
     chequeDate: date("cheque_date"),
     slipFileId: uuid("slip_file_id").references(() => files.id, { onDelete: "set null" }),
     notes: text("notes"),
+    /** For a monthly plan: the plan month (1st of the month) this payment is for. */
+    planMonth: date("plan_month"),
     verifiedById: uuid("verified_by_id").references(() => users.id, { onDelete: "set null" }),
     verifiedByName: text("verified_by_name"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
@@ -1375,6 +1381,7 @@ export const payments = pgTable(
     index("payments_collector_idx").on(t.collectedById, t.handoverId),
     index("payments_received_idx").on(t.receivedAt),
     check("payments_amount_positive", sql`${t.amount} > 0`),
+    check("payments_plan_month", sql`${t.planMonth} is null or extract(day from ${t.planMonth}) = 1`),
   ],
 );
 
@@ -1711,7 +1718,9 @@ export const samples = pgTable("samples", {
   planId: uuid("plan_id").references(()=>installmentPlans.id),
   saleId: uuid("sale_id").references(()=>sales.id),
   orderId: uuid("order_id").references(()=>orders.id),
-  status: text("status",{enum:["issued","returned","first","free"]}).default("issued").notNull(),
+  /** The order that carried the free / replacement package given at the end of orderId's plan. */
+  freeOrderId: uuid("free_order_id").references(()=>orders.id).unique(),
+  status: text("status",{enum:["issued","returned","first","free","used"]}).default("issued").notNull(),
   issuedAt: timestamp("issued_at",{withTimezone:true}).defaultNow().notNull(),
   issuedBy: uuid("issued_by").notNull().references(()=>users.id),
   issuer: text("issuer").notNull(),
@@ -1722,7 +1731,7 @@ export const samples = pgTable("samples", {
   uniqueIndex("samples_active_order").on(t.orderId).where(sql`${t.orderId} is not null and ${t.deletedAt} is null`),
   index("samples_customer").on(t.customerId),
   index("samples_issued").on(t.issuedAt),
-  check("sample_status",sql`${t.status} in ('issued','returned','first','free') and (${t.status} <> 'free' or ${t.planId} is not null)`),
+  check("sample_status",sql`${t.status} in ('issued','returned','first','free','used') and (${t.status} <> 'free' or ${t.planId} is not null or ${t.orderId} is not null)`),
 ]);
 
 export const sampleRewards = pgTable("sample_rewards", {

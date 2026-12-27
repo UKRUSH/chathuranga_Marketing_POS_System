@@ -387,7 +387,9 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       const pay = input.payment ?? { method: "cash" as const, amount: "" };
       const payMethod = pay.method === "card" || pay.method === "cheque" || pay.method === "none" ? pay.method : "cash";
       const amountText = String(pay.amount ?? "").trim();
-      const limit=parent?Math.max(0,parent.due):deliveredValue;
+      // Money already paid on this order (a monthly plan paid in advance) comes off what is collected now.
+      const own=parent?null:await lockedDue(tx,{orderId:order.id});
+      const limit=parent?Math.max(0,parent.due):Math.max(0,Math.min(deliveredValue,round2(own!.due)));
       const collected = payMethod === "none" ? 0 : amountText === "" ? limit : parseMoney(amountText);
       if (Number.isNaN(collected) || collected < 0) throw new DeliveryError("Enter the amount collected (0 if nothing).");
       if (collected > limit + 0.005) throw new DeliveryError(`Collect at most ${formatMoney(limit)} for this delivery. Older balances are collected with "Record payment".`);
@@ -416,6 +418,7 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
           referenceNo: payMethod === "card" ? String(pay.reference ?? "").trim().slice(0, 60) || null : null,
           notes: `Collected on delivery ${delivery.number}`,
           receivedAt: now,
+          planMonth: link?.month ?? (order.peopleCount > 1 ? delivery.deliveryDate.slice(0, 7) + "-01" : null),
           allocations: [{ orderId: parentId ?? order.id, amount: collected }],
         });
       }

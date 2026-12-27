@@ -145,7 +145,8 @@ export async function getOrder(id: string, user: CurrentUser) {
   const sm = schema.samples;
   const [row] = await db
     .select({ order: o,
-      sample: { id:sm.id, number:sm.number, status:sm.status, packageName:sm.packageName, issuedAt:sm.issuedAt },
+      sample: { id:sm.id, number:sm.number, status:sm.status, packageName:sm.packageName, issuedAt:sm.issuedAt,
+        usedMonth:sql<string|null>`(select to_char(mo.month,'YYYY-MM-DD') from monthly_orders mo where mo.sample_id=${sm.id})` },
       monthlyChild: sql<boolean>`exists (select 1 from ${schema.monthlyOrders} where ${schema.monthlyOrders.childId}=${o.id})`, money:orderMoneyColumns(), customer: c, areaName: a.name })
     .from(o)
     .innerJoin(c, eq(c.id, o.customerId))
@@ -262,7 +263,7 @@ export async function routeOrders(route: {id:string; code:string}, user:CurrentU
     id:o.id, number:o.number, date:o.deliveryDate, status:o.status, total:o.total,
     months:o.peopleCount, start:o.planStart, customerId:o.customerId, parentId:m.parentId, month:m.month,
     skippedBefore:sql<number>`(select count(*) from monthly_orders s where s.parent_id=coalesce(${m.parentId},${o.id})
-      and s.child_id is null and s.month < date_trunc('month',coalesce(${m.month},${o.deliveryDate})))`.mapWith(Number),
+      and s.child_id is null and s.sample_id is null and s.month < date_trunc('month',coalesce(${m.month},${o.deliveryDate})))`.mapWith(Number),
     money:orderMoneyColumns(), customer:c.name, shop:c.businessName,
     sampleId:sm.id, sample:sm.number, packageName:sm.packageName, issued:sm.issuedAt,
   }).from(o).innerJoin(c,eq(c.id,o.customerId))

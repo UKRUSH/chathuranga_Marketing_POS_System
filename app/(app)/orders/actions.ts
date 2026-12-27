@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { replaceShipment, recordMonthlyCall, checkMonthlyEdit } from "@/lib/monthly-orders";
+import { keepSampleFree, sendFreePackage } from "@/lib/free-package";
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
@@ -474,19 +475,21 @@ export async function monthlyCall(id:string,_prev:FormState,form:FormData):Promi
   if(choice && (!z.string().uuid().safeParse(packageId).success || !/^\d+$/.test(version)))
     return {status:"error",message:"Select an available package."};
   const childId=z.string().uuid().safeParse(form.get("childId"));
+  const sample=z.string().uuid().safeParse(form.get("sample"));
+  if(decision==="sample" && !sample.success) return {status:"error",message:"Choose the sample the customer is using."};
   if(!z.string().uuid().safeParse(id).success || !z.string().date().safeParse(date).success ||
-     (decision!=="skip" && decision!=="included" && !(decision==="replace" && childId.success)))
+     (decision!=="skip" && decision!=="included" && decision!=="sample" && !(decision==="replace" && childId.success)))
     return {status:"error",message:"Select the customer's answer and a valid delivery date."};
   const db=await getDb();
   const user=auth.user;
   try {
     await db.transaction(async tx=>{
       const result=decision==="replace" ? await replaceShipment(tx,id,childId.data!,user,choice)
-        : await recordMonthlyCall(tx,id,date,decision,user,route.data,choice,vehicle.data);
+        : await recordMonthlyCall(tx,id,date,decision,user,route.data,choice,vehicle.data,sample.data);
 
       await audit({actor:actorOf(user),action:"order.monthly",entityType:"order",entityId:id,
-        summary:decision==="replace"?"Monthly package changed":result?"Customer confirmed "+result.child.number:"Customer skipped "+date.slice(0,7),
-        metadata:{date,decision,vehicleId:vehicle.data,packageId,routeId:route.data,childId:result?.child.id}},tx);
+        summary:decision==="replace"?"Monthly package changed":result?"Customer confirmed "+result.child.number:decision==="sample"?"Customer used a sample for "+date.slice(0,7):"Customer skipped "+date.slice(0,7),
+        metadata:{date,decision,vehicleId:vehicle.data,packageId,routeId:route.data,childId:result?.child.id,sampleId:sample.data}},tx);
     });
   } catch(e) {
     if(e instanceof StockError) return {status:"error",message:e.message};
@@ -497,5 +500,45 @@ export async function monthlyCall(id:string,_prev:FormState,form:FormData):Promi
   revalidatePath("/vehicles","layout");
   revalidatePath("/deliveries","layout");
   revalidatePath("/routes","layout");
+  if(decision==="sample") revalidatePath("/samples");
   return {status:"success",message:"Call saved."};
+}
+
+/* ---------------- Free package at the end of a plan that came with a sample ---------------- */
+
+export async function giveFreePackage(id:string,input:{mode:"keep"}|{mode:"send";packageId:string;version:string;difference:number}):Promise<FormState> {
+  const auth=await authorizeAction("samples.manage");
+  if(!auth.ok) return {status:"error",message:auth.error};
+  const user=auth.user;
+  const uuid=z.string().uuid();
+  if(!uuid.safeParse(id).success) return {status:"error",message:"This order no longer exists."};
+  if(input.mode==="send" && (!uuid.safeParse(input.packageId).success || !/^\d+$/.test(String(input.version)) || !Number.isFinite(input.difference) || input.difference<0))
+    return {status:"error",message:"Select an available package."};
+  if(input.mode!=="keep" && input.mode!=="send") return {status:"error",message:"Choose how to give the free package."};
+  const db=await getDb();
+  let message="";
+  let customerId="";
+  try {
+    await db.transaction(async tx=>{
+      if(input.mode==="keep"){
+        const sample=await keepSampleFree(tx,id,user);
+        customerId=sample.customerId;
+        message="SMP-"+sample.number+" kept by the customer as the free package.";
+        await audit({actor:actorOf(user),action:"sample.free",entityType:"order",entityId:id,summary:message,metadata:{sampleId:sample.id}},tx);
+      } else {
+        const result=await sendFreePackage(tx,id,{id:input.packageId,version:input.version,difference:input.difference},user);
+        customerId=result.order.customerId;
+        message=result.order.number+" created for the free package"+(result.difference>0?` — customer pays ${formatMoney(result.difference)}`:" — no charge")+"."
+          +(result.shortages.length?" Waiting for stock before it can be assigned.":" Assign it to a route to deliver.");
+        await audit({actor:actorOf(user),action:"sample.free",entityType:"order",entityId:id,summary:message,
+          metadata:{freeOrderId:result.order.id,packageId:input.packageId,difference:result.difference}},tx);
+        await notifyNewOrder(tx,user,result.order,result.order.customerId,result.order.total,result.order.deliveryDate);
+      }
+    });
+  } catch(e) {
+    if(e instanceof StockError) return {status:"error",message:e.message};
+    throw e;
+  }
+  refresh(id,customerId);
+  return {status:"success",message};
 }

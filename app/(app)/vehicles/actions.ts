@@ -10,7 +10,7 @@ import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { ensureVehicleTeam } from "@/lib/crew";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import type { TeamMemberRole } from "@/lib/db/schema";
-import { TEAM_ROLES, VEHICLE_STATUS } from "@/lib/delivery-labels";
+import { crewRoleOf, TEAM_ROLES, VEHICLE_STATUS } from "@/lib/delivery-labels";
 import { formValues, validationError, vehicleSchema, type FormState, type VehicleInput } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
@@ -179,9 +179,8 @@ export async function setVehicleActive(id: string, active: boolean): Promise<For
       .update(schema.vehicles)
       .set({ isActive: active, ...(active ? {} : { status: "available" as const }), updatedAt: new Date() })
       .where(eq(schema.vehicles.id, id));
-    // The crew goes with the vehicle: deactivating frees its people for other vehicles.
+    // The crew stays exactly as assigned (even while deactivated) until someone changes it by hand.
     const team = await ensureVehicleTeam(tx, { id, registrationNo: vehicle.registrationNo, isActive: active });
-    if (!active) await tx.delete(schema.teamMembers).where(eq(schema.teamMembers.teamId, team.id));
     await tx.update(schema.teams).set({ isActive: active, updatedAt: new Date() }).where(eq(schema.teams.id, team.id));
     await audit(
       {
@@ -196,7 +195,7 @@ export async function setVehicleActive(id: string, active: boolean): Promise<For
     );
   });
   refresh(id);
-  return { status: "success", message: active ? `${vehicle.registrationNo} is active again. Add its crew below.` : `${vehicle.registrationNo} deactivated. Its crew is free for other vehicles; its history is kept.` };
+  return { status: "success", message: active ? `${vehicle.registrationNo} is active again with its crew.` : `${vehicle.registrationNo} deactivated. Its crew is kept; remove people below to free them for other vehicles.` };
 }
 
 /* ---------------- Crew (the vehicle's delivery team) ---------------- */
@@ -207,7 +206,7 @@ const isRole = (r: string): r is TeamMemberRole => (ROLES as readonly string[]).
 
 class CrewError extends Error {}
 
-async function crewChange(vehicleId: string, change: (tx: Transaction, team: typeof schema.teams.$inferSelect, plate: string) => Promise<string>): Promise<FormState> {
+async function crewChange(vehicleId: string, change: (tx: Transaction, team: typeof schema.teams.$inferSelect, plate: string) => Promise<string>, allowInactive = false): Promise<FormState> {
   const auth = await authorizeAction("delivery.manage");
   if (!auth.ok) return { status: "error", message: auth.error };
   if (!UUID_RE.test(vehicleId)) return { status: "error", message: "This vehicle no longer exists." };
@@ -216,7 +215,7 @@ async function crewChange(vehicleId: string, change: (tx: Transaction, team: typ
     const message = await db.transaction(async (tx) => {
       const [vehicle] = await tx.select().from(schema.vehicles).where(eq(schema.vehicles.id, vehicleId));
       if (!vehicle) throw new CrewError("This vehicle no longer exists.");
-      if (!vehicle.isActive) throw new CrewError(`${vehicle.registrationNo} is deactivated. Reactivate it to give it a crew.`);
+      if (!vehicle.isActive && !allowInactive) throw new CrewError(`${vehicle.registrationNo} is deactivated. Reactivate it to give it a crew.`);
       const team = await ensureVehicleTeam(tx, vehicle);
       const summary = await change(tx, team, vehicle.registrationNo);
       await audit({ actor: actorOf(auth.user), action: "team.update", entityType: "team", entityId: team.id, summary: `${vehicle.registrationNo} crew: ${summary}`, metadata: { vehicleId } }, tx);
@@ -233,20 +232,12 @@ async function crewChange(vehicleId: string, change: (tx: Transaction, team: typ
   }
 }
 
-/** Only one leader per crew: making someone leader turns the current one into a sales rep. */
-async function demoteLeader(tx: Transaction, teamId: string, exceptMemberId?: string) {
-  await tx
-    .update(schema.teamMembers)
-    .set({ role: "sales_rep" })
-    .where(and(eq(schema.teamMembers.teamId, teamId), eq(schema.teamMembers.role, "leader"), exceptMemberId ? ne(schema.teamMembers.id, exceptMemberId) : undefined));
-}
-
 export async function addCrewMember(vehicleId: string, employeeId: string, role: string): Promise<FormState> {
   if (!UUID_RE.test(employeeId)) return { status: "error", message: "Choose a person." };
   if (!isRole(role)) return { status: "error", message: "Choose their role." };
   return crewChange(vehicleId, async (tx, team) => {
     const [person] = await tx
-      .select({ fullName: schema.employees.fullName, status: schema.employees.status, inTeam: schema.teamMembers.teamId, teamName: schema.teams.name, plate: schema.vehicles.registrationNo })
+      .select({ fullName: schema.employees.fullName, designation: schema.employees.designation, status: schema.employees.status, inTeam: schema.teamMembers.teamId, teamName: schema.teams.name, plate: schema.vehicles.registrationNo })
       .from(schema.employees)
       .leftJoin(schema.teamMembers, eq(schema.teamMembers.employeeId, schema.employees.id))
       .leftJoin(schema.teams, eq(schema.teams.id, schema.teamMembers.teamId))
@@ -256,25 +247,17 @@ export async function addCrewMember(vehicleId: string, employeeId: string, role:
     if (person.inTeam === team.id) throw new CrewError(`${person.fullName} is already in this crew.`);
     if (person.inTeam) throw new CrewError(`${person.fullName} is in ${person.plate ?? person.teamName}'s crew. Remove them there first.`);
     if (person.status !== "active") throw new CrewError(`${person.fullName} is not an active employee.`);
-    if (role === "leader") await demoteLeader(tx, team.id);
+    if (crewRoleOf(person.designation) !== role) throw new CrewError(`${person.fullName} is a ${person.designation}, not a ${TEAM_ROLES[role].toLowerCase()}. Change their designation in Employees first.`);
+    if (role === "leader") {
+      const [current] = await tx
+        .select({ fullName: schema.employees.fullName })
+        .from(schema.teamMembers)
+        .innerJoin(schema.employees, eq(schema.employees.id, schema.teamMembers.employeeId))
+        .where(and(eq(schema.teamMembers.teamId, team.id), eq(schema.teamMembers.role, "leader")));
+      if (current) throw new CrewError(`${current.fullName} is already the team leader. Remove them first.`);
+    }
     await tx.insert(schema.teamMembers).values({ teamId: team.id, employeeId, role });
     return `added ${person.fullName} as ${TEAM_ROLES[role].toLowerCase()}`;
-  });
-}
-
-export async function setCrewRole(vehicleId: string, memberId: string, role: string): Promise<FormState> {
-  if (!UUID_RE.test(memberId) || !isRole(role)) return { status: "error", message: "Choose their role." };
-  return crewChange(vehicleId, async (tx, team) => {
-    const [m] = await tx
-      .select({ role: schema.teamMembers.role, fullName: schema.employees.fullName })
-      .from(schema.teamMembers)
-      .innerJoin(schema.employees, eq(schema.employees.id, schema.teamMembers.employeeId))
-      .where(and(eq(schema.teamMembers.id, memberId), eq(schema.teamMembers.teamId, team.id)));
-    if (!m) throw new CrewError("That person is no longer in this crew.");
-    if (m.role === role) return `${m.fullName} is already ${TEAM_ROLES[role].toLowerCase()}`;
-    if (role === "leader") await demoteLeader(tx, team.id, memberId);
-    await tx.update(schema.teamMembers).set({ role }).where(eq(schema.teamMembers.id, memberId));
-    return `${m.fullName} is now ${TEAM_ROLES[role].toLowerCase()}`;
   });
 }
 
@@ -288,5 +271,5 @@ export async function removeCrewMember(vehicleId: string, memberId: string): Pro
     if (!m) throw new CrewError("That person is no longer in this crew.");
     const [p] = await tx.select({ fullName: schema.employees.fullName }).from(schema.employees).where(eq(schema.employees.id, m.employeeId));
     return `removed ${p?.fullName ?? "a member"}`;
-  });
+  }, true);
 }

@@ -22,7 +22,7 @@ export type OutcomeAccount = { balance: number; creditLimit: number };
 type PayMethod = "cash" | "card" | "cheque" | "none";
 
 /** What the team records at the shop: quantities handed over and who received them. */
-export function OutcomeForm({ deliveryId, lines, account,plan,months }: { plan:{number:string;total:number;months:number;due:number}|null;months:number; deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
+export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0 }: { plan:{number:string;total:number;months:number;due:number}|null;months:number;paidAhead?:number; deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
   const [delivered, setDelivered] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(l.quantity)])));
   const [receiverName, setReceiverName] = useState("");
   const [note, setNote] = useState("");
@@ -39,11 +39,11 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months }: { plan:{
   const invalid = parsed.some((l) => Number.isNaN(l.value) || l.value > l.quantity);
   const short = parsed.filter((l) => !Number.isNaN(l.value) && l.value < l.quantity);
   const nothing = parsed.every((l) => l.value === 0);
-  const value = plan?.due ?? Math.round(parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) * 100) / 100;
+  const value = plan?.due ?? Math.max(0, Math.round((parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) - paidAhead) * 100) / 100);
   const available = Math.max(0, Math.round((account.creditLimit - account.balance) * 100) / 100);
   const minimum = plan ? 0 : Math.max(0, Math.round((value - available) * 100) / 100);
   // Follows the delivered value until the collector types an amount.
-  const collectedText = payMethod === "none" ? "0" : (amount ?? (plan || months>1 ? Math.min(value,Math.max(minimum,(plan?.total??value)/(plan?.months??months))) : value).toFixed(2));
+  const collectedText = payMethod === "none" ? "0" : (amount ?? (plan || months>1 ? Math.min(value,Math.max(minimum,(plan?.total??(value+paidAhead))/(plan?.months??months))) : value).toFixed(2));
   const collected = parseMoney(collectedText.trim() || "0");
   const onAccount = Number.isNaN(collected) ? 0 : Math.max(0, Math.round((value - collected) * 100) / 100);
   const payInvalid = Number.isNaN(collected) || collected > value + 0.005 || collected < minimum - 0.005 || (payMethod === "cheque" && collected > 0 && (!/^\d{4,12}$/.test(cheque.no) || !cheque.date || !cheque.bank.trim()));
@@ -182,6 +182,7 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months }: { plan:{
             {plan ? "" : onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
             {plan ? "Order "+plan.number+" / Total "+formatMoney(plan.total) : account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
             {minimum > 0 && ` Collect at least ${formatMoney(minimum)}.`}
+            {paidAhead > 0.005 && ` Already paid in advance: ${formatMoney(paidAhead)}.`}
           </p>
         </fieldset>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">

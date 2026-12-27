@@ -16,17 +16,18 @@ import { can } from "@/lib/auth/permissions";
 import { getVehicle, listDeliveries } from "@/lib/data/delivery";
 import { crewCandidates, routeChoices, vehicleCrew, vehicleRoutePlan, vehicleTrips } from "@/lib/data/fleet";
 import { firstParam } from "@/lib/data/search";
-import { expiryState, TEAM_ROLES, VEHICLE_STATUS, VEHICLE_TYPES } from "@/lib/delivery-labels";
+import { crewRoleOf, expiryState, TEAM_ROLES, VEHICLE_STATUS, VEHICLE_TYPES } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
+import type { TeamMemberRole } from "@/lib/db/schema";
 import { describeVisit } from "@/lib/route-labels";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { DeliveryTable } from "../../deliveries/delivery-table";
 import { removeCrewMember, setVehicleActive, setVehicleStatus } from "../actions";
 import { removeRouteFromVehicle } from "../../routes/actions";
 import { AssignRouteButton } from "../assign-route-button";
-import { AddCrewMember, CrewRoleSelect } from "./crew-controls";
+import { AddCrewMember } from "./crew-controls";
 import { ExpiryDate } from "../expiry-badge";
 
 export const metadata: Metadata = { title: "Vehicle" };
@@ -270,8 +271,10 @@ async function RecentDeliveries({ vehicleId, teamName }: { vehicleId: string; te
 /* ---------------- Crew ---------------- */
 
 async function CrewCard({ vehicleId, active, manage }: { vehicleId: string; active: boolean; manage: boolean }) {
-  const [{ members }, candidates] = await Promise.all([vehicleCrew(vehicleId), manage && active ? crewCandidates() : Promise.resolve([])]);
+  const editable = manage && active;
+  const [{ members }, candidates] = await Promise.all([vehicleCrew(vehicleId), editable ? crewCandidates() : Promise.resolve([])]);
   const leader = members.find((m) => m.role === "leader");
+  const roles = Object.keys(TEAM_ROLES) as TeamMemberRole[];
   return (
     <Card className="animate-in content-start" id="crew">
       <CardHeader className="pb-3 sm:pb-3">
@@ -282,49 +285,59 @@ async function CrewCard({ vehicleId, active, manage }: { vehicleId: string; acti
           {members.length
             ? `${members.length} ${members.length === 1 ? "person" : "people"}${leader ? ` · led by ${leader.fullName}` : " · no leader yet"}`
             : active
-              ? "Nobody on this vehicle yet. The leader and sales reps sell, deliver and collect with it."
+              ? "Nobody on this vehicle yet. Add people to each role — only employees with that designation are listed."
               : "Deactivated — no crew."}
+          {!active && members.length > 0 && " · Deactivated: the crew is kept as it is."}
         </CardDescription>
       </CardHeader>
-      {members.length > 0 && (
-        <ul className="divide-y divide-border border-t border-border">
-          {members.map((m) => (
-            <li key={m.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-2.5 sm:px-6">
-              <span className="grid min-w-0 leading-tight">
-                <Link href={`/employees/${m.employeeId}`} className="font-semibold hover:text-primary">
-                  {m.fullName}
-                </Link>
-                <span className="text-xs text-subtle">
-                  <span className="font-mono">{m.code}</span>
-                  {m.phone ? ` · ${formatPhone(m.phone)}` : ""}
-                  {m.username ? ` · login ${m.username}` : " · no login"}
-                </span>
-              </span>
-              {manage && active ? (
-                <span className="flex items-center gap-1.5">
-                  <CrewRoleSelect vehicleId={vehicleId} memberId={m.id} role={m.role} name={m.fullName} />
-                  <ActionButton
-                    variant="ghost"
-                    size="icon-sm"
-                    className="text-destructive hover:bg-destructive/8 hover:text-destructive"
-                    action={removeCrewMember.bind(null, vehicleId, m.id)}
-                    confirm={{ title: `Remove ${m.fullName} from this crew?`, description: "They can then join another vehicle.", confirmLabel: "Remove", destructive: true }}
-                  >
-                    <UserMinus />
-                    <span className="sr-only">Remove {m.fullName}</span>
-                  </ActionButton>
-                </span>
-              ) : (
-                <Badge variant={m.role === "leader" ? "default" : "muted"}>{TEAM_ROLES[m.role]}</Badge>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {manage && active && (
-        <CardContent className="border-t border-border pt-4 sm:pt-4">
-          <AddCrewMember vehicleId={vehicleId} candidates={candidates} hasLeader={!!leader} />
-        </CardContent>
+      {(members.length > 0 || editable) && (
+        <div className="divide-y divide-border border-t border-border">
+          {roles.map((role) => {
+            const inRole = members.filter((m) => m.role === role);
+            if (!editable && inRole.length === 0) return null;
+            return (
+              <section key={role} className="grid gap-2 px-5 py-3 sm:px-6" aria-label={TEAM_ROLES[role]}>
+                <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-subtle">
+                  {TEAM_ROLES[role]}
+                  <Badge variant={role === "leader" ? "default" : "muted"}>{inRole.length}</Badge>
+                </h3>
+                {inRole.length > 0 && (
+                  <ul className="grid gap-1.5">
+                    {inRole.map((m) => (
+                      <li key={m.id} className="flex items-center justify-between gap-3">
+                        <span className="grid min-w-0 leading-tight">
+                          <Link href={`/employees/${m.employeeId}`} className="font-semibold hover:text-primary">
+                            {m.fullName}
+                          </Link>
+                          <span className="text-xs text-subtle">
+                            <span className="font-mono">{m.code}</span>
+                            {m.phone ? ` · ${formatPhone(m.phone)}` : ""}
+                            {m.username ? ` · login ${m.username}` : " · no login"}
+                          </span>
+                        </span>
+                        {manage && (
+                          <ActionButton
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-destructive hover:bg-destructive/8 hover:text-destructive"
+                            action={removeCrewMember.bind(null, vehicleId, m.id)}
+                            confirm={{ title: `Remove ${m.fullName} from this crew?`, description: "They can then join another vehicle.", confirmLabel: "Remove", destructive: true }}
+                          >
+                            <UserMinus />
+                            <span className="sr-only">Remove {m.fullName}</span>
+                          </ActionButton>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {editable && !(role === "leader" && leader) && (
+                  <AddCrewMember vehicleId={vehicleId} role={role} candidates={candidates.filter((c) => crewRoleOf(c.designation) === role)} />
+                )}
+              </section>
+            );
+          })}
+        </div>
       )}
     </Card>
   );

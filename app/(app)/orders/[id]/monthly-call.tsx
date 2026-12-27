@@ -13,12 +13,15 @@ type Props={
   routes:{id:string;name:string;booked:boolean}[];
   packages:{key:string;name:string;contents:string}[];
   current:string; vehicles:{id:string;name:string;team:string}[]; originalVehicle?:string|null;
+  samples:{id:string;number:number;name:string;orderId:string|null}[];
 };
 
-export function MonthlyCall({id,date,childId,first,phone,routes,packages,current,vehicles,originalVehicle}:Props) {
+export function MonthlyCall({id,date,childId,first,phone,routes,packages,current,vehicles,originalVehicle,samples}:Props) {
   const [open,setOpen]=useState(false);
   const [route,setRoute]=useState(routes.length===1?routes[0].id:"");
   const [pack,setPack]=useState("");
+  const [sample,setSample]=useState(samples.length===1?samples[0].id:"");
+  const canSample=!childId && !first && samples.length>0;
   const [busy,start]=useTransition();
   const selected=routes.find(r=>r.id===route);
   const original=vehicles.find(v=>v.id===originalVehicle);
@@ -29,7 +32,8 @@ export function MonthlyCall({id,date,childId,first,phone,routes,packages,current
       const result=await monthlyCall(id,{status:"idle"},form);
       if(result.status==="error") {toast.error(result.message);return;}
       setOpen(false);
-      toast.success(childId?"Package changed":form.get("decision")==="skip"?"Month skipped. A replacement month was added.":"Delivery assigned");
+      const decision=form.get("decision");
+      toast.success(childId?"Package changed":decision==="skip"?"Month skipped. A replacement month was added.":decision==="sample"?"Sample used for this month. Collect the payment only.":"Delivery assigned");
     });
   }
   return <>
@@ -65,6 +69,18 @@ export function MonthlyCall({id,date,childId,first,phone,routes,packages,current
             {packages.map(p=><option key={p.key} value={p.key}>{p.name}</option>)}
           </Select></label>}
         <p className="rounded-lg border border-border p-3 text-subtle">{selectedPack?.contents}</p>
+        {canSample && <div className="grid gap-2 rounded-lg border border-success/30 bg-success/5 p-3">
+          <strong>Customer uses a sample this month?</strong>
+          <span className="text-subtle">No package is delivered. The sales rep only collects this month&apos;s payment.</span>
+          <Select name="sample" value={sample} onChange={e=>setSample(e.target.value)} aria-label="Sample used">
+            {samples.length>1 && <option value="">Select sample</option>}
+            {samples.map(s=><option key={s.id} value={s.id}>SMP-{s.number} / {s.name}{s.orderId?"":" (not linked yet)"}</option>)}
+          </Select>
+          <div className="flex justify-end">
+            <Button type="submit" name="decision" value="sample" variant="outline" disabled={busy || !sample}
+              onClick={e=>{if(!window.confirm("Use this sample for "+formatDate(date)+"? No delivery will be made this month."))e.preventDefault();}}>Use sample</Button>
+          </div>
+        </div>}
         <div className="flex justify-end gap-2">
           {!childId && <Button type="submit" name="decision" value="skip" variant="outline" disabled={busy}
             onClick={e=>{if(!window.confirm("Skip this month and add a replacement at the end of the plan? The total stays the same."))e.preventDefault();}}>Skip month</Button>}

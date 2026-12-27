@@ -131,6 +131,23 @@ async function main(){
     const allocations=await db.select().from(s.paymentAllocations);
     assert.equal(allocations.length,3);
     assert.ok(allocations.every(a=>a.orderId===root.id));
+    // Months and their payments, and a payment added for one month.
+    const {planMonths}=await import("../lib/data/plan-months");
+    stub("next/navigation",{redirect:()=>{throw new Error("NEXT_REDIRECT");}});
+    const {recordMonthPayment}=await import("../app/(app)/payments/actions");
+    let months=await planMonths(root.id);
+    assert.ok(months);
+    assert.deepEqual(months.rows.slice(0,4).map(r=>[r.month,r.kind,r.expected,r.paid]),
+      [["2099-12","delivery",20,20],["2100-01","delivery",20,20],["2100-02","skipped",0,0],["2100-03","delivery",20,20]]);
+    assert.equal(months.remaining,140);
+    assert.equal((await recordMonthPayment(root.id,"2100-02",{method:"cash",amount:"20"})).status,"error");
+    assert.match((await recordMonthPayment(root.id,"2100-04",{method:"cash",amount:"500"})).message??"",/left to pay/);
+    const paidMonth=await recordMonthPayment(root.id,"2100-04",{method:"cash",amount:"20"});
+    assert.equal(paidMonth.status,"success",paidMonth.message);
+    months=await planMonths(root.id);
+    assert.equal(months?.rows.find(r=>r.month==="2100-04")?.paid,20);
+    assert.equal(months?.remaining,120);
+    assert.equal((await db.select().from(s.payments).where(eq(s.payments.planMonth,"2100-04-01"))).length,1);
     await call("2100-10-31","skip");
     await assert.rejects(call("2100-10-31","skip"),/already/);
     assert.equal((await monthlyEvents("2100-11"))[0].date,"2100-11-30");
@@ -138,6 +155,42 @@ async function main(){
     assert.equal(extra?.child.number,"TEST-03");
     assert.equal((await routeOrders(route,actor)).orders[0].monthIndex,10);
     assert.equal((await monthlyEvents("2100-12")).length,0);
+    // A sample the customer holds can stand in for a month: no delivery, no replacement month.
+    const {usableSamples}=await import("../lib/monthly-orders");
+    const sampleRow=(id:string,customerId=customer.id)=>({id,customerId,customer:{id:customerId,code:"1",name:"Buyer",shop:null,phone:"0770000000",
+      phone2:null,nic:null,address:null,area:null,route:null,routeCode:null,stop:null,type:"retail"},packageName:"PKG-1 / Trial",
+      lines:[{productId:product.id,quantity:1,unit:product.unit,name:"A"}],issuedBy:user.id,issuer:"Tester"});
+    const [stranger]=await db.insert(s.customers).values({name:"Other",code:"2",phone:"0770000001"}).returning();
+    const [foreign]=await db.insert(s.samples).values(sampleRow(crypto.randomUUID(),stranger.id)).returning();
+    const [held]=await db.insert(s.samples).values(sampleRow(crypto.randomUUID())).returning();
+    assert.deepEqual((await usableSamples(root.id,customer.id)).map(r=>r.id),[held.id]);
+    const sampleCall=(date:string,sampleId?:string)=>db.transaction(tx=>recordMonthlyCall(tx,root.id,date,"sample",actor,undefined,undefined,undefined,sampleId));
+    await assert.rejects(sampleCall("2100-04-30"),/Choose the sample/);
+    await assert.rejects(sampleCall("2100-04-30",foreign.id),/issued to this customer/);
+    await assert.rejects(sampleCall(root.deliveryDate,held.id),/already been recorded|first/);
+    const before=await db.select().from(s.deliveries);
+    assert.equal(await sampleCall("2100-04-30",held.id),null);
+    const [usedRow]=await db.select().from(s.samples).where(eq(s.samples.id,held.id));
+    assert.equal(usedRow.status,"used");
+    assert.equal(usedRow.orderId,root.id);
+    const [sampleMonth]=await db.select().from(s.monthlyOrders).where(eq(s.monthlyOrders.sampleId,held.id));
+    assert.equal(sampleMonth.month,"2100-04-01");
+    assert.equal(sampleMonth.childId,null);
+    assert.equal((await db.select().from(s.deliveries)).length,before.length);
+    assert.equal((await db.select().from(s.warehouseStock))[0].onHand,7);
+    assert.equal((await monthlyEvents("2100-12")).length,0);
+    assert.equal((await monthlyEvents("2100-04"))[0].status,"Sample used");
+    await assert.rejects(sampleCall("2100-05-31",held.id),/no longer with the customer/);
+    await assert.rejects(call("2100-04-30","included"),/already/);
+    assert.equal((await usableSamples(root.id,customer.id)).length,0);
+    const {listSamples}=await import("../lib/samples");
+    const listed=await listSamples({id:held.id});
+    assert.equal(listed[0].usedMonth,"2100-04-01");
+    const {sampleStatusCounts}=await import("../lib/samples");
+    assert.deepEqual(await sampleStatusCounts({}),{issued:1,used:1});
+    assert.deepEqual(await sampleStatusCounts({q:"SMP-"+foreign.number}),{issued:1});
+    const next=await call("2100-05-31","included");
+    assert.equal(next?.child.number,"TEST-04");
     const {routeOptions}=await import("../lib/data/routes");
     stub("next/navigation",{redirect:()=>{throw new Error("NEXT_REDIRECT");}});
     const {quickCreateCustomer}=await import("../app/(app)/customers/actions");
@@ -165,7 +218,7 @@ async function main(){
     assert.equal(draft.planRouteId,route.id);
     assert.equal(draft.planStart,root.deliveryDate);
     assert.equal(draft.deliveryDate,root.deliveryDate);
-    console.log("Monthly billing, skip, month boundaries, duplicate protection and reservations passed.");
+    console.log("Monthly billing, skip, sample months, month boundaries, duplicate protection and reservations passed.");
   } finally {await client.close();}
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

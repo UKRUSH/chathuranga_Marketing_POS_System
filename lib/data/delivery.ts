@@ -431,7 +431,10 @@ export async function getDelivery(id: string, user: CurrentUser) {
   const [parent]=await db.select({number:o.number,total:o.total,months:o.peopleCount,...orderMoneyColumns()})
     .from(m).innerJoin(o,eq(m.parentId,o.id)).where(and(eq(m.childId,row.order.id),eq(o.customerId,row.order.customerId)));
   const plan=parent && row.order.total===0 ? {number:parent.number,total:parent.total,months:parent.months,due:Math.max(0,docMoney(parent).due)} : null;
-  return { ...row, items, plan };
+  // Paid ahead on this order (a monthly plan paid before delivery): comes off what the rep collects.
+  const [own] = plan ? [] : await db.select(orderMoneyColumns()).from(o).where(eq(o.id, row.order.id));
+  const paidAhead = own ? Math.max(0, Math.round(-docMoney(own).due * 100) / 100) : 0;
+  return { ...row, items, plan, paidAhead };
 }
 
 /** Every delivery attempt for an order (newest first). Scope is applied by the order query. */

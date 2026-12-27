@@ -260,6 +260,27 @@
       "when": 1798343663702,
       "tag": "0030_fixed_monthly_route",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798344663702,
+      "tag": "0031_sample_months",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798345663702,
+      "tag": "0032_free_package",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798346663702,
+      "tag": "0033_payment_plan_month",
+      "breakpoints": true
     }
   ]
 }

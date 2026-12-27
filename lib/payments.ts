@@ -164,7 +164,8 @@ export async function lockedDue(tx: Transaction, doc: { saleId?: string | null; 
   return { number: row.number, customerId: row.customerId, ...docMoney(row) };
 }
 
-export type AllocationInput = { saleId?: string | null; orderId?: string | null; amount: number };
+/** `advance`: a monthly plan paid ahead of delivery — fits the order's total, not only what was delivered so far. */
+export type AllocationInput = { saleId?: string | null; orderId?: string | null; amount: number; advance?: boolean };
 
 /**
  * Allocates (part of) a payment to documents. Each amount must fit what is still due on the
@@ -179,6 +180,11 @@ export async function allocate(tx: Transaction, payment: { id: string; customerI
     if (a.amount <= 0) continue;
     const doc = await lockedDue(tx, a);
     if (doc.customerId !== payment.customerId) throw new PaymentError(`${doc.number} belongs to another customer.`);
+    if (a.advance && a.orderId) {
+      const [order] = await tx.select({ total: o.total, status: o.status }).from(o).where(eq(o.id, a.orderId));
+      if (!order || order.status === "cancelled") throw new PaymentError(`${doc.number} was cancelled.`);
+      doc.due = round2(Math.max(doc.amount, order.total) - doc.returned - doc.paid - doc.pending);
+    }
     if (a.amount > doc.due + 0.005) throw new PaymentError(`${doc.number}: only ${formatMoney(Math.max(0, doc.due))} is still due.`);
     await tx.insert(pa).values({ paymentId: payment.id, saleId: a.saleId ?? null, orderId: a.orderId ?? null, amount: round2(a.amount) });
   }
@@ -200,6 +206,8 @@ export type NewPayment = {
   notes?: string | null;
   /** Defaults to now; pass the document's own timestamp so statements list it after the charge. */
   receivedAt?: Date;
+  /** Monthly plans: the plan month (YYYY-MM-01) the money is for. */
+  planMonth?: string | null;
   allocations: AllocationInput[];
 };
 
@@ -231,6 +239,7 @@ export async function createPayment(tx: Transaction, input: NewPayment) {
       chequeDate: input.chequeDate ?? null,
       slipFileId: input.slipFileId ?? null,
       notes: input.notes ?? null,
+      planMonth: input.planMonth ?? null,
       ...(input.receivedAt ? { receivedAt: input.receivedAt } : {}),
     })
     .returning({ id: p.id, number: p.number, status: p.status });
