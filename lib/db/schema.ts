@@ -644,6 +644,9 @@ export const customers = pgTable(
 export const orders = pgTable(
   "orders",
   {
+    planRouteId: uuid("plan_route_id").references(()=>routes.id,{onDelete:"restrict"}),
+    shipmentPackage: text("shipment_package"),
+    planStart: date("plan_start"),
     peopleCount: integer("people_count").notNull().default(1),
     id: uuid("id").primaryKey().defaultRandom(),
     /** ORD-2026-000123 */
@@ -680,6 +683,19 @@ export const orders = pgTable(
     index("orders_delivery_date_idx").on(t.deliveryDate),
   ],
 );
+
+// One customer decision per original order and calendar month.
+export const monthlyOrders = pgTable("monthly_orders", {
+  parentId: uuid("parent_id").notNull().references(()=>orders.id),
+  month: date("month").notNull(),
+  childId: uuid("child_id").references(()=>orders.id).unique(),
+  calledBy: text("called_by").notNull(),
+  calledAt: timestamp("called_at",{withTimezone:true}).notNull().defaultNow(),
+}, t=>[
+  primaryKey({columns:[t.parentId,t.month]}),
+  check("monthly_order_month",sql`extract(day from ${t.month}) = 1`),
+  check("monthly_order_distinct",sql`${t.childId} <> ${t.parentId}`),
+]);
 
 export const orderItems = pgTable(
   "order_items",
@@ -865,6 +881,7 @@ export const deliveries = pgTable(
     /** Value of what was actually handed over (line prices less the order discount share). */
     deliveredValue: money("delivered_value").notNull().default(0),
     /** Paid by the customer when the goods were handed over (the rest went on their account). */
+    planRemaining: money("plan_remaining"),
     collectedAmount: money("collected_amount").notNull().default(0),
     /**
      * True while this delivery's goods are on the vehicle (loaded, not yet delivered or returned).

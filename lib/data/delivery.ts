@@ -1,4 +1,5 @@
 import "server-only";
+import { orderMoneyColumns,docMoney } from "@/lib/payments";
 import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
@@ -426,7 +427,11 @@ export async function getDelivery(id: string, user: CurrentUser) {
     .leftJoin(oi, eq(oi.id, di.orderItemId))
     .where(eq(di.deliveryId, id))
     .orderBy(asc(di.productName));
-  return { ...row, items };
+  const m=schema.monthlyOrders;
+  const [parent]=await db.select({number:o.number,total:o.total,months:o.peopleCount,...orderMoneyColumns()})
+    .from(m).innerJoin(o,eq(m.parentId,o.id)).where(and(eq(m.childId,row.order.id),eq(o.customerId,row.order.customerId)));
+  const plan=parent && row.order.total===0 ? {number:parent.number,total:parent.total,months:parent.months,due:Math.max(0,docMoney(parent).due)} : null;
+  return { ...row, items, plan };
 }
 
 /** Every delivery attempt for an order (newest first). Scope is applied by the order query. */

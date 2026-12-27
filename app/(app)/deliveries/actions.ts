@@ -1,5 +1,6 @@
 "use server";
 
+import { assignInTransaction } from "@/lib/assign-delivery";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
@@ -11,11 +12,10 @@ import { getDb, schema, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
 import { FAILURE_REASONS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
-import { changeReservations, nextDocumentNumber, postMovement, StockError } from "@/lib/inventory";
+import { changeReservations, postMovement, StockError } from "@/lib/inventory";
 import { notify } from "@/lib/notifications";
-import { assertCreditLimit, createPayment, PaymentError } from "@/lib/payments";
+import { lockedDue, assertCreditLimit, createPayment, PaymentError } from "@/lib/payments";
 import { postVehicleMovement } from "@/lib/vehicle-stock";
-import { ASSIGNABLE_STATUSES, ORDER_STATUS } from "@/lib/order-labels";
 import { formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import type { FormState } from "@/lib/validation";
 
@@ -28,6 +28,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 class DeliveryError extends Error {}
 
 function refresh(paths: { orderIds?: string[]; deliveryId?: string; teamId?: string } = {}) {
+  revalidatePath("/samples");
+  revalidatePath("/routes","layout");
   invalidate("deliveries", "orders", "stock", "fleet", "customers", "money", "notifications");
   revalidatePath("/deliveries", "layout");
   revalidatePath("/orders", "layout");
@@ -77,132 +79,7 @@ export async function assignOrders(orderIds: string[], teamId: string, date: str
   let teamName = "";
   try {
     await db.transaction(async (tx) => {
-      const [team] = await tx
-        .select({ team: schema.teams, vehicle: schema.vehicles })
-        .from(schema.teams)
-        .leftJoin(schema.vehicles, eq(schema.vehicles.id, schema.teams.vehicleId))
-        .where(eq(schema.teams.id, teamId))
-        .for("share", { of: schema.teams });
-      if (!team) throw new DeliveryError("This team no longer exists.");
-      if (!team.team.isActive) throw new DeliveryError(`${team.team.name} is deactivated.`);
-      teamName = team.team.name;
-      if (!team.vehicle) warning = ` ${teamName} has no vehicle yet.`;
-      else if (team.vehicle.status === "maintenance") warning = ` Note: ${team.vehicle.registrationNo} is in maintenance — it can't start the run until it's back.`;
-
-      // Lock in a fixed order so two people assigning overlapping orders can't deadlock.
-      const orders = await tx.select().from(schema.orders).where(inArray(schema.orders.id, ids)).orderBy(asc(schema.orders.id)).for("update");
-      if (orders.length !== ids.length) throw new DeliveryError("Some orders no longer exist. Reload and try again.");
-
-      const active = await tx
-        .select()
-        .from(schema.deliveries)
-        .where(and(inArray(schema.deliveries.orderId, ids), inArray(schema.deliveries.status, ["assigned", "out_for_delivery"])));
-      const activeByOrder = new Map(active.map((d) => [d.orderId, d]));
-
-      // Check everything before taking any delivery numbers (sequences don't roll back).
-      const problems: string[] = [];
-      const loaded = await tx
-        .select({ orderId: schema.deliveries.orderId, registrationNo: schema.vehicles.registrationNo })
-        .from(schema.deliveries)
-        .leftJoin(schema.vehicles, eq(schema.vehicles.id, schema.deliveries.vehicleId))
-        .where(and(inArray(schema.deliveries.orderId, ids), eq(schema.deliveries.onVehicle, true)));
-      const loadedByOrder = new Map(loaded.map((l) => [l.orderId, l.registrationNo]));
-      // Orders confirmed with too little stock wait until the warehouse can fill them.
-      const shortLines = await tx
-        .select({ orderId: schema.orderItems.orderId, name: schema.orderItems.productName, unit: schema.orderItems.unit, short: sql<number>`${schema.orderItems.quantity} - ${schema.orderItems.reservedQuantity}`.mapWith(Number) })
-        .from(schema.orderItems)
-        .where(and(inArray(schema.orderItems.orderId, ids), sql`${schema.orderItems.quantity} > ${schema.orderItems.reservedQuantity}`));
-      const shortByOrder = new Map<string, string[]>();
-      for (const l of shortLines) shortByOrder.set(l.orderId, [...(shortByOrder.get(l.orderId) ?? []), `${l.name} ${formatQty(l.short, l.unit)}`]);
-      for (const o of orders) {
-        const current = activeByOrder.get(o.id);
-        if (o.status === "confirmed" && shortByOrder.has(o.id)) {
-          problems.push(`${o.number} is waiting for stock (${shortByOrder.get(o.id)!.join(", ")} still to fill).`);
-          continue;
-        }
-        if (loadedByOrder.has(o.id)) {
-          problems.push(`${o.number}'s goods are still on ${loadedByOrder.get(o.id) ?? "a vehicle"} — send it again after that vehicle's return is checked.`);
-          continue;
-        }
-        if (o.status === "out_for_delivery" || current?.status === "out_for_delivery") problems.push(`${o.number} is already out for delivery.`);
-        else if (o.status !== "assigned" && !ASSIGNABLE_STATUSES.includes(o.status)) problems.push(`${o.number} is ${ORDER_STATUS[o.status].label.toLowerCase()}.`);
-      }
-      if (problems.length) throw new DeliveryError(problems.join(" "));
-
-      const items = await tx.select().from(schema.orderItems).where(inArray(schema.orderItems.orderId, ids));
-      const newNumbers: string[] = [];
-      for (const o of orders) {
-        const current = activeByOrder.get(o.id);
-        if (current && current.teamId === teamId && current.deliveryDate === date) {
-          skipped++;
-          continue;
-        }
-        if (current) {
-          await tx
-            .update(schema.deliveries)
-            .set({ status: "cancelled", note: `Moved to ${teamName}`, updatedAt: new Date() })
-            .where(eq(schema.deliveries.id, current.id));
-        }
-        const lines = items
-          .filter((i) => i.orderId === o.id)
-          .map((i) => ({ ...i, remaining: roundQty(i.quantity - i.deliveredQuantity) }))
-          .filter((i) => i.remaining > 0);
-        if (!lines.length) throw new DeliveryError(`${o.number} has nothing left to deliver.`);
-
-        const number = await nextDocumentNumber(tx, "delivery");
-        const [delivery] = await tx
-          .insert(schema.deliveries)
-          .values({
-            number,
-            orderId: o.id,
-            teamId,
-            vehicleId: team.vehicle?.id ?? null,
-            deliveryDate: date,
-            assignedById: user.id,
-            assignedByName: user.fullName,
-          })
-          .returning({ id: schema.deliveries.id });
-        await tx.insert(schema.deliveryItems).values(
-          lines.map((l) => ({ deliveryId: delivery.id, orderItemId: l.id, productId: l.productId, productName: l.productName, unit: l.unit, quantity: l.remaining })),
-        );
-
-        const moved = o.deliveryDate !== date;
-        await tx
-          .update(schema.orders)
-          .set({ status: "assigned", deliveryDate: date, updatedAt: new Date() })
-          .where(eq(schema.orders.id, o.id));
-        const note = [
-          current ? `Moved to ${teamName}` : `Assigned to ${teamName}`,
-          `(${number}${team.vehicle ? ` · ${team.vehicle.registrationNo}` : ""})`,
-          moved ? `— delivery date changed from ${formatDate(o.deliveryDate)} to ${formatDate(date)}` : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        await addHistory(tx, o.id, o.status, "assigned", user, note);
-        await audit(
-          {
-            actor: actorOf(user),
-            action: "delivery.assign",
-            entityType: "delivery",
-            entityId: delivery.id,
-            summary: `${current ? "Moved" : "Assigned"} order ${o.number} to ${teamName} for ${formatDate(date)} (${number})`,
-            metadata: { orderId: o.id, teamId, deliveryDate: date, previousDeliveryId: current?.id ?? null },
-          },
-          tx,
-        );
-        newNumbers.push(o.number);
-        assigned++;
-      }
-      if (newNumbers.length) {
-        await notify(tx, {
-          type: "delivery.assigned",
-          title: newNumbers.length === 1 ? `Order ${newNumbers[0]} assigned to ${teamName}` : `${newNumbers.length} orders assigned to ${teamName}`,
-          body: `Deliver on ${formatDate(date)}${newNumbers.length > 1 ? ` · ${newNumbers.slice(0, 6).join(", ")}${newNumbers.length > 6 ? "…" : ""}` : ""}`,
-          href: date === todayIso() ? "/deliveries/today" : `/deliveries?team=${teamId}`,
-          to: { teamId },
-          actor: user,
-        });
-      }
+      ({assigned,skipped,warning,teamName}=await assignInTransaction(tx,ids,teamId,date,user));
     });
   } catch (error) {
     return fail(error);
@@ -461,6 +338,12 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       if (totalDelivered <= 0) throw new DeliveryError("Nothing was handed over — use “Not delivered” instead and give the reason.");
       const full = lines.every((l) => l.delivered === l.item.quantity);
 
+      const [link]=await tx.select().from(schema.monthlyOrders).where(eq(schema.monthlyOrders.childId,order.id));
+      const parentId=order.total===0 ? link?.parentId : undefined;
+      const parent=parentId?await lockedDue(tx,{orderId:parentId}):null;
+      if(parent && (parent.customerId!==order.customerId || parent.amount<=0))
+        throw new DeliveryError("Complete the original monthly delivery before collecting on this order.");
+      if((parent || order.peopleCount>1) && !full) throw new DeliveryError("Monthly packages must be delivered in full. Record a failed delivery if the package is incomplete.");
       const [customer] = await tx.select({ name: schema.customers.name, businessName: schema.customers.businessName }).from(schema.customers).where(eq(schema.customers.id, order.customerId));
       await consumeOrderStock(
         tx,
@@ -504,19 +387,20 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       const pay = input.payment ?? { method: "cash" as const, amount: "" };
       const payMethod = pay.method === "card" || pay.method === "cheque" || pay.method === "none" ? pay.method : "cash";
       const amountText = String(pay.amount ?? "").trim();
-      const collected = payMethod === "none" ? 0 : amountText === "" ? deliveredValue : parseMoney(amountText);
+      const limit=parent?Math.max(0,parent.due):deliveredValue;
+      const collected = payMethod === "none" ? 0 : amountText === "" ? limit : parseMoney(amountText);
       if (Number.isNaN(collected) || collected < 0) throw new DeliveryError("Enter the amount collected (0 if nothing).");
-      if (collected > deliveredValue + 0.005) throw new DeliveryError(`Collect at most ${formatMoney(deliveredValue)} for this delivery. Older balances are collected with "Record payment".`);
+      if (collected > limit + 0.005) throw new DeliveryError(`Collect at most ${formatMoney(limit)} for this delivery. Older balances are collected with "Record payment".`);
       if (payMethod === "cheque" && collected > 0) {
         if (!/^\d{4,12}$/.test(String(pay.chequeNo ?? "").trim())) throw new DeliveryError("Enter the cheque number.");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pay.chequeDate ?? ""))) throw new DeliveryError("Enter the date on the cheque.");
         if (!String(pay.bankName ?? "").trim()) throw new DeliveryError("Enter the cheque's bank.");
       }
-      const onAccount = round2(deliveredValue - collected);
+      const onAccount = round2(limit - collected);
       // Kept on the delivery for its bill: total, paid now, remaining.
-      await tx.update(schema.deliveries).set({ collectedAmount: collected }).where(eq(schema.deliveries.id, delivery.id));
+      await tx.update(schema.deliveries).set({ collectedAmount: collected, planRemaining: parent || order.peopleCount>1 ? round2(limit+(parent?.pending??0)-(payMethod==="cheque"?0:collected)) : null }).where(eq(schema.deliveries.id, delivery.id));
       // The delivery is already marked delivered above, so its value is in the balance: count it once.
-      if (onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount, deliveredValue);
+      if (!parent && onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount, deliveredValue);
       if (collected > 0) {
         await createPayment(tx, {
           customerId: order.customerId,
@@ -532,7 +416,7 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
           referenceNo: payMethod === "card" ? String(pay.reference ?? "").trim().slice(0, 60) || null : null,
           notes: `Collected on delivery ${delivery.number}`,
           receivedAt: now,
-          allocations: [{ orderId: order.id, amount: collected }],
+          allocations: [{ orderId: parentId ?? order.id, amount: collected }],
         });
       }
 

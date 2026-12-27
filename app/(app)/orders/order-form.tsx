@@ -14,8 +14,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { CustomerPick } from "@/lib/data/customers";
 import type { OrderProduct } from "@/lib/data/orders";
 import { peopleValue } from "@/lib/order-amounts";
-import { formatMoney } from "@/lib/format";
-import { CUSTOMER_TYPES } from "@/lib/order-labels";
+import { formatDate, formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
@@ -57,6 +56,7 @@ export function OrderForm({
   action,
   initial,
   areas,
+  routes,
   minDate,
   packages,
   canCreateCustomer,
@@ -67,6 +67,7 @@ export function OrderForm({
   action: (state: FormState, formData: FormData) => Promise<FormState>;
   initial: OrderFormInitial;
   areas: { id: string; label: string }[];
+  routes?: { id: string; label: string; nextVisit: string | null }[];
   minDate: string;
   packages?: Awaited<ReturnType<typeof orderPackageOptions>>;
   canCreateCustomer: boolean;
@@ -79,14 +80,17 @@ export function OrderForm({
   const errors = state.fieldErrors ?? {};
 
   const [customer, setCustomer] = useState<CustomerPick | null>(initial.customer);
-  const [deliveryDate, setDeliveryDate] = useState(initial.deliveryDate);
+  const [routeId, setRouteId] = useState("");
+  const route = routes?.find(r => r.id === routeId);
+  const [manualDate, setDeliveryDate] = useState(initial.deliveryDate);
+  const deliveryDate = route?.nextVisit ?? manualDate;
   const [deliveryAddress, setDeliveryAddress] = useState(initial.deliveryAddress);
   const [areaId, setAreaId] = useState(initial.areaId);
   const [contactPhone, setContactPhone] = useState(initial.contactPhone);
   const [notes, setNotes] = useState(initial.notes);
   const [people,setPeople] = useState(String(initial.peopleCount ?? 1));
   const count = Number(people);
-  const validCount = Number.isInteger(count) && count>0 && count<=2147483647;
+  const validCount = Number.isInteger(count) && count>0 && count<=1200;
   const [orderDiscount, setOrderDiscount] = useState(initial.orderDiscount);
   const [packageBusy, startPackage] = useTransition();
   const [lines, setLines] = useState<OrderLine[]>(initial.lines);
@@ -146,10 +150,10 @@ export function OrderForm({
               <CardDescription>{isEdit ? "Scan or search. Available = warehouse stock not already reserved for other orders." : "Select a saved package or create a new one for this order."}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <Field id="peopleCount" label="Number of people">
-                <Input type="number" min={1} step={1} required name="peopleCount" id="peopleCount"
+              <Field id="peopleCount" label="Number of months">
+                <Input type="number" min={1} step={1} required max={1200} name="months" id="peopleCount"
                   value={people} onChange={e=>setPeople(e.target.value)} aria-invalid={!validCount}/>
-                <p className="mt-1 text-xs text-subtle">Prices and discounts are per person. Product quantities stay the same.</p>
+                <p className="mt-1 text-xs text-subtle">Prices and discounts are per month. One package is scheduled each month.</p>
               </Field>
               {packages && <PackagePicker options={packages} lines={lines} onChange={setLines}
                 busy={packageBusy || pending} start={startPackage} />}
@@ -196,8 +200,19 @@ export function OrderForm({
               <CardTitle>Delivery</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-4">
+              {routes && (
+                <Field id="routeId" label="Delivery route" error={errors.routeId}
+                  hint={route?.nextVisit ? "The first delivery uses the next route visit." : route ? "No upcoming visit. Choose a delivery date below." : undefined}>
+                  <Select name="routeId" id="routeId" value={routeId} onChange={e=>setRouteId(e.target.value)}>
+                    <option value="">Select a route</option>
+                    {routes.map(r=><option key={r.id} value={r.id}>
+                      {r.label} / {r.nextVisit ? formatDate(r.nextVisit) : "No upcoming visit"}
+                    </option>)}
+                  </Select>
+                </Field>
+              )}
               <Field id="deliveryDate" label="Delivery date" error={errors.deliveryDate} required>
-                <Input id="deliveryDate" name="deliveryDate" type="date" min={minDate} value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} aria-invalid={!!errors.deliveryDate} />
+                <Input id="deliveryDate" name="deliveryDate" type="date" min={minDate} readOnly={!!route?.nextVisit} value={deliveryDate} onChange={(e) => setDeliveryDate(e.target.value)} aria-invalid={!!errors.deliveryDate} />
               </Field>
               <Field id="contactPhone" label="Contact phone" error={errors.contactPhone} required>
                 <Input id="contactPhone" name="contactPhone" type="tel" inputMode="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} aria-invalid={!!errors.contactPhone} />
@@ -236,16 +251,16 @@ export function OrderForm({
                   <span className="text-destructive tabular-nums">−{formatMoney(totals.discount)}</span>
                 </div>
               )}
-              <Field id="orderDiscount" label="Discount per person (Rs)" error={errors.orderDiscount}>
+              <Field id="orderDiscount" label="Discount per month (Rs)" error={errors.orderDiscount}>
                 <Input id="orderDiscount" name="orderDiscount" inputMode="decimal" value={orderDiscount} onChange={(e) => setOrderDiscount(e.target.value)} placeholder="0.00" aria-invalid={!!errors.orderDiscount} />
               </Field>
               <div className="flex items-baseline justify-between border-t border-border pt-3">
-                <span>Package per person</span>
+                <span>Package per month</span>
                 <span>{formatMoney(Math.max(total,0))}</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold">Total {validCount && "(x "+count+")"}</span>
-                <span className={cn("text-2xl font-extrabold tabular-nums", belowFloor && "text-destructive")}>{validCount?formatMoney(peopleValue(Math.max(total,0),count)):"Enter people count"}</span>
+                <span className={cn("text-2xl font-extrabold tabular-nums", belowFloor && "text-destructive")}>{validCount?formatMoney(peopleValue(Math.max(total,0),count)):"Enter month count"}</span>
               </div>
               {belowFloor && <p className="text-xs font-semibold text-destructive">Below the lowest allowed prices ({formatMoney(totals.floor)}). Reduce the discount.</p>}
               {short.length > 0 && (
@@ -327,7 +342,6 @@ function CustomerPanel({
             <p className="flex flex-wrap items-center gap-2 text-sm text-subtle">
               {customer.businessName && <span>{customer.name}</span>}
               <span className="font-mono text-xs">{formatPhone(customer.phone)}</span>
-              <Badge variant="muted">{CUSTOMER_TYPES[customer.type]}</Badge>
               {customer.areaName && <span>· {customer.areaName}</span>}
               {!customer.isActive && <Badge variant="destructive">Inactive</Badge>}
             </p>
@@ -432,7 +446,7 @@ function QuickCustomer({
   onCreated: (c: CustomerPick) => void;
   onCancel: () => void;
 }) {
-  const [values, setValues] = useState({ phone, name: "", businessName: "", address: "", areaId: "", type: "retail" });
+  const [values, setValues] = useState({ phone, name: "", nic: "", address: "", areaId: "" });
   const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
   const [pending, start] = useTransition();
   const set = (k: keyof typeof values) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
@@ -460,20 +474,8 @@ function QuickCustomer({
       <Field id="qc-name" label="Contact name" error={errors.name} required>
         <Input id="qc-name" value={values.name} onChange={set("name")} autoFocus aria-invalid={!!errors.name} />
       </Field>
-      <Field id="qc-business" label="Shop / business" error={errors.businessName}>
-        <Input id="qc-business" value={values.businessName} onChange={set("businessName")} />
-      </Field>
-      <Field id="qc-type" label="Type">
-        <Select id="qc-type" value={values.type} onChange={set("type")}>
-          {Object.entries(CUSTOMER_TYPES).map(([v, l]) => (
-            <option key={v} value={v}>
-              {l}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <Field id="qc-address" label="Address" error={errors.address} className="sm:col-span-2">
-        <Textarea id="qc-address" value={values.address} onChange={set("address")} rows={2} className="min-h-16" />
+      <Field id="qc-nic" label="NIC number" error={errors.nic} hint="9 digits followed by V or X, or 12 digits">
+        <Input id="qc-nic" value={values.nic} onChange={set("nic")} autoCapitalize="characters" autoComplete="off" aria-invalid={!!errors.nic} />
       </Field>
       <Field id="qc-area" label="Area" error={errors.areaId}>
         <Select id="qc-area" value={values.areaId} onChange={set("areaId")}>
@@ -485,7 +487,10 @@ function QuickCustomer({
           ))}
         </Select>
       </Field>
-      <div className="flex items-end justify-end gap-2">
+      <Field id="qc-address" label="Address" error={errors.address} className="sm:col-span-2">
+        <Textarea id="qc-address" value={values.address} onChange={set("address")} rows={2} className="min-h-16" />
+      </Field>
+      <div className="flex items-end justify-end gap-2 sm:col-span-2">
         <Button variant="ghost" onClick={onCancel} disabled={pending}>
           Cancel
         </Button>

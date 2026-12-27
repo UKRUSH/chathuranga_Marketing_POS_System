@@ -129,7 +129,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           {canRecord ? (
-            <OutcomeForm
+            <OutcomeForm plan={data.plan} months={o.peopleCount}
               deliveryId={d.id}
               lines={items.map(({ item, sku, lineTotal, orderQuantity }) => ({
                 id: item.id,
@@ -181,9 +181,9 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
               {completed && (
                 <div className="grid grid-cols-1 gap-3 border-t border-border px-5 py-4 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] sm:items-center sm:px-6">
                   {[
-                    { label: "Total", value: d.deliveredValue, tone: "" },
+                    { label: "Total", value: data.plan?.total ?? d.deliveredValue, tone: "" },
                     { label: "Paid on delivery", value: d.collectedAmount, tone: "" },
-                    { label: "Remaining", value: Math.max(0, Math.round((d.deliveredValue - d.collectedAmount) * 100) / 100), tone: d.deliveredValue - d.collectedAmount > 0.005 ? "text-destructive" : "" },
+                    { label: "Remaining", value: d.planRemaining ?? Math.max(0, Math.round((d.deliveredValue - d.collectedAmount) * 100) / 100), tone: d.deliveredValue - d.collectedAmount > 0.005 ? "text-destructive" : "" },
                   ].map((x) => (
                     <span key={x.label} className="surface-muted grid rounded-lg px-3 py-2">
                       <span className="text-[11px] text-subtle">{x.label}</span>

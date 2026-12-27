@@ -47,10 +47,12 @@ export function PaymentForm({ initialCustomer, preselect, office, initialAmount 
   }, [customer]);
 
   // Oldest first, but a document chosen on the way in (from an invoice or order page) goes first.
+  const targetOrder=preselect?.startsWith("order:") && customer?.id===initialCustomer?.id ? preselect.slice(6) : null;
   const docs = useMemo(() => {
     const list = account?.documents ?? [];
+    if (targetOrder) return list.filter(d=>keyOf(d)===preselect);
     return preselect ? [...list.filter((d) => keyOf(d) === preselect), ...list.filter((d) => keyOf(d) !== preselect)] : list;
-  }, [account, preselect]);
+  }, [account, preselect,targetOrder]);
   const amountValue = parseMoney(amount.trim() || "0");
   const auto = useMemo(() => {
     let left = Number.isNaN(amountValue) ? 0 : round2(amountValue);
@@ -83,6 +85,7 @@ export function PaymentForm({ initialCustomer, preselect, office, initialAmount 
   }
 
   function submit(formData: FormData) {
+    if(targetOrder) formData.set("targetOrder",targetOrder);
     formData.set("allocations", JSON.stringify(docs.map((d) => ({ kind: d.kind, id: d.id, amount: allocation[keyOf(d)] ?? "" }))));
     if (slip && (method === "bank_transfer" || method === "cheque")) formData.set("slip", slip, slip.type === "image/webp" ? "slip.webp" : "slip.jpg");
     formAction(formData);
@@ -213,10 +216,10 @@ export function PaymentForm({ initialCustomer, preselect, office, initialAmount 
         <Card className="animate-in overflow-hidden">
           <CardHeader className="pb-4 sm:pb-4">
             <CardTitle>What it pays</CardTitle>
-            <CardDescription>Filled oldest first. Change any amount; whatever isn&apos;t allocated stays on the account as an advance.</CardDescription>
+            <CardDescription>{targetOrder?"This payment applies only to the selected order. Enter the amount collected this month.":"Filled oldest first. Unallocated amounts stay on the account as an advance."}</CardDescription>
           </CardHeader>
           {docs.length === 0 ? (
-            <p className="border-t border-border px-5 py-4 text-sm text-subtle sm:px-6">Nothing is due — the whole amount will be an advance.</p>
+            <p className="border-t border-border px-5 py-4 text-sm text-subtle sm:px-6">{targetOrder?"No balance available for this order.":"Nothing is due. The payment will be an advance."}</p>
           ) : (
             <div className="overflow-x-auto border-t border-border">
               <table className="w-full text-sm">
@@ -279,7 +282,8 @@ export function PaymentForm({ initialCustomer, preselect, office, initialAmount 
           <CardFooter className="justify-between">
             <span className={cn("text-sm", overAllocated && "font-semibold text-destructive")}>
               Allocated {formatMoney(allocated)}
-              {advance > 0.005 && ` · ${formatMoney(advance)} kept as an advance`}
+              {targetOrder && advance>0.005 && " / Allocate the entire payment to this order"}
+              {!targetOrder && advance > 0.005 && ` · ${formatMoney(advance)} kept as an advance`}
               {overAllocated && " — more than the amount received"}
             </span>
             {manual && (
@@ -295,7 +299,7 @@ export function PaymentForm({ initialCustomer, preselect, office, initialAmount 
         <Link href="/payments" className={buttonVariants({ variant: "ghost" })}>
           Cancel
         </Link>
-        <SubmitButton pending={pending} pendingText="Saving…" disabled={!customer || overAllocated || docProblem || !(amountValue > 0)}>
+        <SubmitButton pending={pending} pendingText="Saving…" disabled={!customer || (!!targetOrder && (loading || !docs.length || advance!==0)) || overAllocated || docProblem || !(amountValue > 0)}>
           <Save /> Save payment
         </SubmitButton>
       </div>

@@ -9,7 +9,8 @@ import { customerPackageStates, convertFirst, firstPackageOptions, customerRewar
 import { addDaysIso, todayIso } from "../lib/format";
 import { eq } from "drizzle-orm";
 import { samplePdf } from "../lib/sample-pdf";
-import { deleteSample, issueSample, resolveSample, listSamples, sampleDocuments } from "../lib/samples";
+import { groupPrice } from "../lib/order-amounts";
+import { sampleOrders,assignSampleOrder,deleteSample, issueSample, resolveSample, listSamples, sampleDocuments } from "../lib/samples";
 import { createPackage, orderPackageOptions,  } from "../lib/inventory-packages";
 
 async function main() {
@@ -115,6 +116,25 @@ async function main() {
     const before=await balances();
     const movements=await db.select().from(s.stockMovements);
     const remove=()=>db.transaction(tx=>deleteSample(tx,removed.id,"issued"));
+    await assert.rejects(remove(),/Assign an order/);
+    const line=groupPrice({quantity:1,unitPrice:1000,discount:0,lineTotal:1000},10);
+    assert.equal(line.quantity,1);
+    assert.equal(line.lineTotal,10000);
+    const [group]=await db.insert(s.orders).values({customerId:customer.id,number:"ORD-GROUP",peopleCount:10,
+      deliveryDate:order.deliveryDate,deliveryAddress:"Test",contactPhone:customer.phone,status:"delivered",total:line.lineTotal}).returning();
+    await db.insert(s.deliveries).values({orderId:group.id,number:"DLV-GROUP",teamId:team.id,deliveryDate:order.deliveryDate,assignedByName:"Staff",status:"delivered",deliveredValue:10000});
+    const options=()=>sampleOrders({customerId:customer.id});
+    assert.ok((await options()).some(o=>o.id===group.id));
+    await assert.rejects(db.transaction(tx=>assignSampleOrder(tx,removed.id,order.id)),/already/);
+    await db.transaction(tx=>assignSampleOrder(tx,removed.id,group.id));
+    assert.ok(!(await options()).some(o=>o.id===group.id));
+    for (const amount of [4000,6000]) {
+      const [collection]=await db.insert(s.payments).values({number:"PAY-"+amount,customerId:customer.id,method:"bank_transfer",status:"pending",amount,source:"office",collectedByName:"Staff"}).returning();
+      await db.insert(s.paymentAllocations).values({paymentId:collection.id,orderId:group.id,amount});
+      await assert.rejects(remove(),/remaining/);
+      await db.update(s.payments).set({status:"confirmed"}).where(eq(s.payments.id,collection.id));
+      assert.equal((await sampleOrders({ids:[group.id]}))[0].remaining,amount===4000?6000:0);
+    }
     await remove();
     await assert.rejects(remove(),/deleted/);
     await assert.rejects(resolve(removed.id,"returned"),/no longer/);

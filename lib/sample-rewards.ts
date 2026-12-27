@@ -40,7 +40,7 @@ export async function firstPackageOptions(id:string) {
 
 export async function convertFirst(tx:Transaction,id:string,terms:Terms,actor:Actor) {
   const [s] = await tx.select().from(samples).where(and(eq(samples.id,id),isNull(samples.deletedAt))).for("update");
-  if (!s || s.status!=="issued") throw new StockError("This sample is no longer open.");
+  if (!s || s.orderId || s.status!=="issued") throw new StockError("This sample is no longer open.");
   const today = todayIso();
   if (!Number.isInteger(terms.count) || terms.count<MIN_INSTALLMENTS || terms.count>MAX_INSTALLMENTS || terms.firstDue<today)
     throw new StockError("Check the installment count and first due date.");
@@ -121,7 +121,7 @@ export async function customerPackageStates(ids:string[]) {
   const [gifts,issued] = await Promise.all([
     customerRewards(ids),
     ids.length ? db.select({id:samples.id, customerId:samples.customerId, number:samples.number,
-      name:samples.packageName, issuedAt:samples.issuedAt}).from(samples)
+      name:samples.packageName, issuedAt:samples.issuedAt,orderNumber:orders.number}).from(samples).leftJoin(orders,eq(orders.id,samples.orderId))
       .where(and(inArray(samples.customerId,ids),eq(samples.status,"issued"),isNull(samples.deletedAt))).orderBy(desc(samples.issuedAt)) : [],
   ]);
   return ids.map(customerId=>({

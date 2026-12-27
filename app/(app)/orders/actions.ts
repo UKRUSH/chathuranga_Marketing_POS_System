@@ -1,6 +1,8 @@
 "use server";
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { z } from "zod";
+import { replaceShipment, recordMonthlyCall, checkMonthlyEdit } from "@/lib/monthly-orders";
+import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
@@ -110,9 +112,9 @@ async function parseOrder(
   });
   if (!header.success) return { ok: false, state: validationError(header.error) };
   const h = header.data;
-  const peopleCount = Number(formData.get("peopleCount") ?? 1);
-  if (!Number.isSafeInteger(peopleCount) || peopleCount<1 || peopleCount>2147483647)
-    return {ok:false,state:{status:"error",message:"Enter a positive whole number of people."}};
+  const peopleCount = Number(formData.get("months") ?? 1);
+  if (!Number.isSafeInteger(peopleCount) || peopleCount<1 || peopleCount>1200)
+    return {ok:false,state:{status:"error",message:"Enter a month count from 1 to 1200."}};
   if (opts.requireFutureDate && h.deliveryDate < todayIso()) {
     return { ok: false, state: { status: "error", fieldErrors: { deliveryDate: ["The delivery date can't be in the past"] } } };
   }
@@ -263,6 +265,9 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
       return { status: "error", message: `A ${ORDER_STATUS[existing.status].label.toLowerCase()} order can't be edited.` };
     }
   }
+  const routeId = existing?.planRouteId ?? (existing ? null : String(formData.get("routeId") ?? "") || null);
+  if (routeId && !z.string().uuid().safeParse(routeId).success)
+    return { status:"error", fieldErrors:{ routeId:["Choose a valid delivery route."] } };
   const willConfirm = intent === "confirm" || existing?.status === "confirmed";
   const parsed = await parseOrder(formData, { requireFutureDate: willConfirm, existingAreaId: existing?.areaId });
   if (!parsed.ok) return parsed.state;
@@ -273,13 +278,14 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
   try {
     ({ id } = await db.transaction(async (tx) => {
       let freed: string[] = [];
-      const totals = { subtotal, lineDiscountTotal, orderDiscount, total };
+      const totals = { planStart:header.peopleCount>1?header.deliveryDate:null, subtotal, lineDiscountTotal, orderDiscount, total };
       let order: { id: string; number: string };
       let previous: OrderStatus | null = null;
 
       if (existing) {
         const [locked] = await tx.select().from(schema.orders).where(eq(schema.orders.id, existing.id)).for("update");
         if (!locked || !EDITABLE_STATUSES.includes(locked.status)) throw new StockError("This order was changed by someone else. Reload and try again.");
+        await checkMonthlyEdit(tx,locked.id,locked.customerId!==header.customerId);
         if (locked.customerId!==header.customerId) {
           const [assigned] = await tx.select({id:schema.samples.id}).from(schema.samples)
             .where(and(eq(schema.samples.orderId,locked.id),isNull(schema.samples.deletedAt)));
@@ -291,10 +297,20 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
         await tx.delete(schema.orderItems).where(eq(schema.orderItems.orderId, locked.id));
         order = { id: locked.id, number: locked.number };
       } else {
+        if (routeId) {
+          const {routes,routeVisits} = schema;
+          const [route] = await tx.select({id:routes.id}).from(routes).where(eq(routes.id,routeId)).for("share");
+          if (!route) throw new StockError("This route no longer exists. Reload the page and choose another route.");
+          const [next] = await tx.select({date:routeVisits.visitDate}).from(routeVisits)
+            .where(and(eq(routeVisits.routeId,routeId),gte(routeVisits.visitDate,todayIso())))
+            .orderBy(asc(routeVisits.visitDate)).limit(1).for("share");
+          if (next && next.date !== header.deliveryDate)
+            throw new StockError("The next route visit changed to "+formatDate(next.date)+". Reload the page before saving.");
+        }
         // Confirming no longer fails for lack of stock: what's missing becomes a backorder.
         const [created] = await tx
           .insert(schema.orders)
-          .values({ ...header, ...totals, number: await nextOrderNumber(tx), createdById: user.id, createdByName: user.fullName })
+          .values({ ...header, ...totals, planRouteId:routeId, number: await nextOrderNumber(tx), createdById: user.id, createdByName: user.fullName })
           .returning({ id: schema.orders.id, number: schema.orders.number });
         order = created;
       }
@@ -336,6 +352,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
   }
 
   refresh(id, header.customerId);
+  if (routeId) revalidatePath("/routes/"+routeId);
   redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1${shortages.length ? "&short=1" : ""}`);
 }
 
@@ -442,4 +459,43 @@ export async function cancelOrder(id: string, reason: string): Promise<FormState
   }
   refresh(id, customerId);
   return { status: "success", message: `${number} cancelled${released ? " — reserved stock released" : ""}.` };
+}
+
+export async function monthlyCall(id:string,_prev:FormState,form:FormData):Promise<FormState> {
+  const auth=await authorizeAction("delivery.manage");
+  if(!auth.ok) return {status:"error",message:auth.error};
+  const date=String(form.get("date"));
+  const decision=form.get("decision");
+  const vehicle=z.string().uuid().safeParse(form.get("vehicle"));
+  const route=z.string().uuid().safeParse(form.get("route"));
+  const raw=String(form.get("package")??"");
+  const [packageId,version]=raw.split(":");
+  const choice=raw?{id:packageId,version}:undefined;
+  if(choice && (!z.string().uuid().safeParse(packageId).success || !/^\d+$/.test(version)))
+    return {status:"error",message:"Select an available package."};
+  const childId=z.string().uuid().safeParse(form.get("childId"));
+  if(!z.string().uuid().safeParse(id).success || !z.string().date().safeParse(date).success ||
+     (decision!=="skip" && decision!=="included" && !(decision==="replace" && childId.success)))
+    return {status:"error",message:"Select the customer's answer and a valid delivery date."};
+  const db=await getDb();
+  const user=auth.user;
+  try {
+    await db.transaction(async tx=>{
+      const result=decision==="replace" ? await replaceShipment(tx,id,childId.data!,user,choice)
+        : await recordMonthlyCall(tx,id,date,decision,user,route.data,choice,vehicle.data);
+
+      await audit({actor:actorOf(user),action:"order.monthly",entityType:"order",entityId:id,
+        summary:decision==="replace"?"Monthly package changed":result?"Customer confirmed "+result.child.number:"Customer skipped "+date.slice(0,7),
+        metadata:{date,decision,vehicleId:vehicle.data,packageId,routeId:route.data,childId:result?.child.id}},tx);
+    });
+  } catch(e) {
+    if(e instanceof StockError) return {status:"error",message:e.message};
+    throw e;
+  }
+  refresh(id);
+  invalidate("fleet");
+  revalidatePath("/vehicles","layout");
+  revalidatePath("/deliveries","layout");
+  revalidatePath("/routes","layout");
+  return {status:"success",message:"Call saved."};
 }

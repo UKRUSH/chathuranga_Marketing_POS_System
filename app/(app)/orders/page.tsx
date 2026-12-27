@@ -64,9 +64,10 @@ async function NewButton() {
   const { allowed } = await authorize("orders.create");
   if (!allowed) return null;
   return (
+    <div className="flex flex-wrap gap-2"><Link href="/orders/calendar" className={buttonVariants({variant:"outline"})}><CalendarCheck/> Monthly calendar</Link>
     <Link href="/orders/new" className={buttonVariants()}>
       <Plus /> New order
-    </Link>
+    </Link></div>
   );
 }
 

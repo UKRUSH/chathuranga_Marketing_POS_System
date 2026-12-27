@@ -65,9 +65,9 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
         <DocTotals
           rows={[
             ...(data.orderDiscount > 0 ? [{ label: "Order discount", value: `−${formatMoney(data.orderDiscount)}` }] : []),
-            { label: "Total", value: formatMoney(data.total), tone: "grand" as const },
+            { label: data.monthly?"Order total":"Total", value: formatMoney(data.total), tone: "grand" as const },
             { label: `Paid now${paidHow ? ` (${paidHow})` : ""}`, value: formatMoney(data.paid) },
-            { label: "Remaining on this bill", value: formatMoney(data.remaining), tone: "strong" as const },
+            { label: data.monthly?"Order remaining":"Remaining on this bill", value: formatMoney(data.remaining), tone: "strong" as const },
             { label: "Your total balance", value: formatMoney(Math.max(0, data.accountBalance)), tone: "muted" as const },
           ]}
         >
@@ -131,7 +131,7 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
       <Row label="Items" value={totalQty ? `${data.lines.length} · ${totalQty}` : `${data.lines.length}`} />
       {data.orderDiscount > 0 && <Row label="Order discount" value={`−${formatMoney(data.orderDiscount)}`} />}
       <p className="my-1 flex justify-between gap-2 border-y-2 border-black py-1 font-sans text-[1.35em] font-extrabold">
-        <span>TOTAL</span>
+        <span>{data.monthly?"ORDER TOTAL":"TOTAL"}</span>
         <span>{formatMoney(data.total)}</span>
       </p>
       <Row label={`Paid now${paidHow ? ` (${paidHow})` : ""}`} value={formatMoney(data.paid)} bold />

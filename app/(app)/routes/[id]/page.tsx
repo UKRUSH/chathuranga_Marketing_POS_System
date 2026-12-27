@@ -18,7 +18,8 @@ import { getRoute, routeStops, routeVehicleOptions, routeVisitDates, routeVisitV
 import { firstParam } from "@/lib/data/search";
 import { formatDate, formatMoney, formatRelative, todayIso } from "@/lib/format";
 import { requestTime } from "@/lib/now";
-import { CUSTOMER_TYPES } from "@/lib/order-labels";
+import { routeOrders } from "@/lib/data/orders";
+import { CUSTOMER_TYPES, ORDER_STATUS } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 import { describeVisit } from "@/lib/route-labels";
 import { cn } from "@/lib/utils";
@@ -67,12 +68,19 @@ async function RouteDetail({ params, searchParams }: Props) {
   const canAddCustomer = manage && can(user.role, "customers.manage");
   const money = canSeeMoney(user.role);
   const today = todayIso();
-  const [stops, visits, plannedVehicles, vehicleRows] = await Promise.all([
+  const [stops, visits, plannedVehicles, vehicleRows, activity] = await Promise.all([
     routeStops(route.id),
     routeVisitDates(route.id),
     routeVisitVehicles(route.id, today),
     routeVehicleOptions(),
+    routeOrders(route, user),
   ]);
+  const showSamples = can(user.role,"samples.manage");
+  const dates = Array.from(new Set([...activity.orders, ...activity.unlinked].map(row => row.date))).sort().reverse();
+  const selected = firstParam(sp.date);
+  const day = selected && dates.includes(selected) ? selected : "";
+  const orders = activity.orders.filter(row => !day || row.date === day);
+  const samples = activity.unlinked.filter(row => !day || row.date === day);
   const upcoming = visits.filter((d) => d >= today);
   const bookings = await vehicleBookings(upcoming);
   const plan = Object.fromEntries(plannedVehicles.map((p) => [p.date, p.vehicleId]));
@@ -177,6 +185,55 @@ async function RouteDetail({ params, searchParams }: Props) {
           />
         </CardContent>
       </Card>
+
+      {(can(user.role,"orders.view") || showSamples) && <Card id="route-orders" className="overflow-hidden">
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>Route orders ({orders.length})</CardTitle>
+            <form action={"/routes/"+route.id+"#route-orders"} className="flex items-center gap-2">
+              <select aria-label="Filter by date" name="date" defaultValue={day} key={day}
+                className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                <option value="">All dates</option>
+                {dates.map(date=><option key={date} value={date}>{formatDate(date)}</option>)}
+              </select>
+              <button className={buttonVariants({size:"sm"})}>Apply</button>
+            </form>
+          </div>
+          <CardDescription>Orders by delivery date{showSamples && " and unassigned samples by issue date"}. Monthly rows show the delivery month and plan length{money && ", with the full plan total and current balance"}.</CardDescription>
+        </CardHeader>
+        {orders.length ? <Table>
+          <THead><TR>
+            <TH>Delivery date</TH><TH>Order ID</TH><TH>Customer</TH>
+            {showSamples && <TH>Sample</TH>}<TH>Status</TH><TH className="text-center">Months</TH>
+            {money && <><TH className="text-right">Total</TH><TH className="text-right">Remaining</TH></>}
+          </TR></THead>
+          <TBody>{orders.map(row=><TR key={row.id}>
+            <TD className="whitespace-nowrap">{formatDate(row.date)}</TD>
+            <TD><Link className="whitespace-nowrap font-semibold text-primary" href={"/orders/"+row.id}>{row.number}</Link></TD>
+            <TD>{row.shop || row.customer}</TD>
+            {showSamples && <TD>{row.sampleId ?
+              <Link href={"/samples?id="+row.sampleId} className="text-primary">SMP-{row.sample}
+                <span className="block text-xs text-subtle">{row.packageName} / {formatDate(row.issued)}</span>
+              </Link> : "-"}</TD>}
+            <TD><Badge variant={ORDER_STATUS[row.status].variant}>{ORDER_STATUS[row.status].label}</Badge></TD>
+            <TD className="text-center whitespace-nowrap tabular-nums">
+              {row.monthIndex ? <span aria-label={`Month ${row.monthIndex} of ${row.months}`}>
+                <strong>{row.monthIndex}</strong> / {row.months}
+              </span> : row.months}
+            </TD>
+            {money && <><TD className="text-right whitespace-nowrap tabular-nums">{formatMoney(row.total)}</TD>
+              <TD className="text-right font-semibold whitespace-nowrap tabular-nums">{row.remaining === undefined ? "-" : formatMoney(row.remaining)}</TD></>}
+          </TR>)}</TBody>
+        </Table> : <CardContent>No orders found.</CardContent>}
+        {samples.length > 0 && <CardContent className="grid gap-2 pt-4">
+          <strong>Samples awaiting an order ({samples.length})</strong>
+          {samples.map(row=><Link key={row.id} href={"/samples?id="+row.id}
+            className="flex flex-wrap gap-3 border-t border-border py-2 text-sm">
+            <span>{formatDate(row.date)}</span><strong className="text-primary">SMP-{row.number}</strong>
+            <span>{row.shop || row.customer}</span><span className="text-subtle">{row.packageName}</span>
+          </Link>)}
+        </CardContent>}
+      </Card>}
 
       <Card className="animate-in overflow-hidden">
         <CardHeader className="pb-4 sm:pb-4">

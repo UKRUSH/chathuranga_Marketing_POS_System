@@ -1,5 +1,8 @@
+import { orderMoneyColumns, docMoney } from "@/lib/payments";
+import { orderBalance } from "@/lib/order-amounts";
+import { can } from "@/lib/auth/permissions";
 import "server-only";
-import { and, asc, count, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { CurrentUser } from "@/lib/auth/dal";
 import { getDb, schema } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
@@ -17,7 +20,7 @@ const { orders: o, customers: c, areas: a, orderItems: oi, products: p, warehous
  * Which orders a user may see. Office/Admin/Inventory see all. Team Leaders and Sales Reps see
  * only orders that were ever given to their delivery team.
  */
-function scopeFor(user: CurrentUser): SQL | undefined {
+export function scopeFor(user: CurrentUser): SQL | undefined {
   if (!isTeamScoped(user)) return undefined;
   const { deliveries: d } = schema;
   return sql`exists (select 1 from ${d} where ${d.orderId} = ${o.id} and ${d.teamId} = ${myTeamIdSql(user)})`;
@@ -32,6 +35,7 @@ export type OrderFilters = {
   from?: string;
   to?: string;
   customerId?: string;
+  mainOnly?: boolean;
   page: number;
 };
 
@@ -39,6 +43,7 @@ function orderWhere(f: OrderFilters, user: CurrentUser): SQL | undefined {
   const where: SQL[] = [];
   const scope = scopeFor(user);
   if (scope) where.push(scope);
+  if (f.mainOnly) where.push(sql`not exists (select 1 from monthly_orders child where child.child_id = ${o.id})`);
   if (f.status === "open") where.push(inArray(o.status, OPEN_STATUSES));
   else if (f.status && (schema.orderStatus.enumValues as readonly string[]).includes(f.status)) where.push(eq(o.status, f.status as OrderStatus));
   if (f.areaId && UUID_RE.test(f.areaId)) where.push(eq(o.areaId, f.areaId));
@@ -65,7 +70,7 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
         number: o.number,
         status: o.status,
         deliveryDate: o.deliveryDate,
-        total: o.total,
+        total: o.total, peopleCount:o.peopleCount, money:orderMoneyColumns(),
         createdAt: o.createdAt,
         customerId: c.id,
         customerName: c.name,
@@ -92,7 +97,12 @@ export async function listOrders(f: OrderFilters, user: CurrentUser) {
       .offset((f.page - 1) * ORDER_PAGE_SIZE),
     db.select({ total: count() }).from(o).innerJoin(c, eq(c.id, o.customerId)).where(where),
   ]);
-  return { rows, total };
+  return { rows:rows.map(({money,...row})=>({...row,remaining:balanceFor(user,row,money)})), total };
+}
+
+function balanceFor(user:CurrentUser,order:{total:number;status:string},money:Parameters<typeof docMoney>[0]) {
+  if (order.status==="cancelled" || !(can(user.role,"payments.view") || can(user.role,"payments.collect"))) return undefined;
+  return orderBalance(order.total,money.returned,docMoney(money).paid);
 }
 
 /**
@@ -130,7 +140,7 @@ export async function getOrder(id: string, user: CurrentUser) {
   if (!UUID_RE.test(id)) return null;
   const db = await getDb();
   const [row] = await db
-    .select({ order: o, customer: c, areaName: a.name })
+    .select({ order: o, monthlyChild: sql<boolean>`exists (select 1 from ${schema.monthlyOrders} where ${schema.monthlyOrders.childId}=${o.id})`, money:orderMoneyColumns(), customer: c, areaName: a.name })
     .from(o)
     .innerJoin(c, eq(c.id, o.customerId))
     .leftJoin(a, eq(a.id, o.areaId))
@@ -155,7 +165,7 @@ export async function getOrder(id: string, user: CurrentUser) {
       .orderBy(asc(oi.productName)),
     db.select().from(schema.orderStatusHistory).where(eq(schema.orderStatusHistory.orderId, id)).orderBy(asc(schema.orderStatusHistory.createdAt), asc(schema.orderStatusHistory.id)),
   ]);
-  return { ...row, items, history };
+  return { ...row, remaining:balanceFor(user,row.order,row.money), items, history };
 }
 
 export type OrderProduct = {
@@ -229,4 +239,55 @@ export async function orderDashboardStats(today: string) {
     })
     .from(o);
   return row;
+}
+
+// Include the original route saved when the sample was issued.
+export async function routeOrders(route: {id:string; code:string}, user:CurrentUser) {
+  const db = await getDb();
+  const sm = schema.samples;
+  const m = schema.monthlyOrders;
+  const show = can(user.role,"samples.manage");
+  const belongs = or(eq(c.routeId,route.id), show ? sql`${sm.customer}->>'routeCode' = ${route.code}` : undefined);
+  const assigned=sql`exists (select 1 from deliveries del join route_visits visit
+    on visit.vehicle_id=del.vehicle_id and visit.visit_date=del.delivery_date
+    where del.order_id=${o.id} and del.status<>'cancelled' and visit.route_id=${route.id})`;
+  const rows = can(user.role,"orders.view") ? await db.select({
+    id:o.id, number:o.number, date:o.deliveryDate, status:o.status, total:o.total,
+    months:o.peopleCount, start:o.planStart, customerId:o.customerId, parentId:m.parentId, month:m.month,
+    skippedBefore:sql<number>`(select count(*) from monthly_orders s where s.parent_id=coalesce(${m.parentId},${o.id})
+      and s.child_id is null and s.month < date_trunc('month',coalesce(${m.month},${o.deliveryDate})))`.mapWith(Number),
+    money:orderMoneyColumns(), customer:c.name, shop:c.businessName,
+    sampleId:sm.id, sample:sm.number, packageName:sm.packageName, issued:sm.issuedAt,
+  }).from(o).innerJoin(c,eq(c.id,o.customerId))
+    .leftJoin(m,eq(m.childId,o.id))
+    .leftJoin(sm,and(eq(sm.orderId,o.id),isNull(sm.deletedAt),show ? undefined : sql`false`))
+    .where(and(or(eq(o.planRouteId,route.id),and(isNull(o.planRouteId),or(belongs,assigned))),scopeFor(user))).orderBy(desc(o.deliveryDate),asc(c.routeStop),desc(o.createdAt)) : [];
+  const unlinked = show ? await db.select({
+    id:sm.id, number:sm.number, packageName:sm.packageName, customer:c.name, shop:c.businessName,
+    date:sql<string>`to_char(${sm.issuedAt} at time zone 'Asia/Colombo','YYYY-MM-DD')`,
+  }).from(sm).innerJoin(c,eq(c.id,sm.customerId))
+    .where(and(belongs,isNull(sm.deletedAt),isNull(sm.orderId),eq(sm.status,"issued")))
+    .orderBy(desc(sm.issuedAt)) : [];
+  // Included shipments carry no separate charge. Resolve their plan even when
+  // the initial delivery falls outside the route or date being viewed.
+  const ids = [...new Set(rows.flatMap(r=>r.parentId && r.total===0 ? [r.parentId] : []))];
+  const parents = ids.length ? await db.select({
+    id:o.id, customerId:o.customerId, months:o.peopleCount, start:o.planStart, date:o.deliveryDate,
+    total:o.total, status:o.status, money:orderMoneyColumns(),
+  }).from(o).where(inArray(o.id,ids)) : [];
+  const plans = new Map(parents.map(p=>[p.id,p]));
+  const orders = rows.map(row=>{
+    const parent = row.parentId && row.total===0 ? plans.get(row.parentId) : undefined;
+    const plan = parent && parent.customerId===row.customerId ? parent : row;
+    const [year,month] = (row.month ?? row.date).split("-").map(Number);
+    const [startYear,startMonth] = (plan.start ?? plan.date).split("-").map(Number);
+    const index = (year-startYear)*12 + month-startMonth + 1 - row.skippedBefore;
+    return {
+      id:row.id, number:row.number, date:row.date, status:row.status, customer:row.customer, shop:row.shop,
+      sampleId:row.sampleId, sample:row.sample, packageName:row.packageName, issued:row.issued,
+      months:plan.months, monthIndex:plan.months>1 && index>=1 && index<=plan.months ? index : null,
+      total:plan.total, remaining:row.status==="cancelled" ? undefined : balanceFor(user,plan,plan.money),
+    };
+  });
+  return {orders,unlinked};
 }

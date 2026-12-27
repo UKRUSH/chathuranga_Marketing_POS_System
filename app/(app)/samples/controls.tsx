@@ -13,8 +13,8 @@ import type { orderPackageOptions } from "@/lib/inventory-packages";
 import type { SampleCustomer } from "@/lib/db/schema";
 import { documents, findCustomers, submitSample } from "./actions";
 
-export function SampleRow({id,status,number,initialOpen,cells,children}:{
-  id:string; status:"issued"|"returned"|"free"|"first"; number:number; initialOpen:boolean; cells:React.ReactNode; children:React.ReactNode;
+export function SampleRow({id,settled,status,number,initialOpen,cells,children}:{
+  id:string; settled:boolean; status:"issued"|"returned"|"free"|"first"; number:number; initialOpen:boolean; cells:React.ReactNode; children:React.ReactNode;
 }) {
   const [open,setOpen] = useState(initialOpen);
   const {busy,submit} = useSubmission();
@@ -28,7 +28,7 @@ export function SampleRow({id,status,number,initialOpen,cells,children}:{
           aria-label={(open?"Close":"View")+" details for SMP-"+number} onClick={()=>setOpen(!open)}>
           {open?"Close":"Details"} <ChevronDown className={open?"rotate-180":undefined}/>
         </Button>
-        {status!=="first" && <Button variant="destructive-outline" size="sm" disabled={busy}
+        {status!=="first" && <Button variant="destructive-outline" size="sm" disabled={busy || !settled} title={settled?undefined:"Assign a delivered order and settle all payments first."}
           aria-label={"Delete sample SMP-"+number} onClick={()=>submit({action:"delete",id,status},
             "Delete SMP-"+number+"? This will remove the sample without returning any products to inventory.")}>
           <Trash2/> Delete
@@ -66,11 +66,11 @@ function useSubmission() {
   return {busy,submit};
 }
 
-function PlanSelect({docs,value,onChange}:{docs:Docs;value:string;onChange:(id:string)=>void}) {
-  return <Select value={value} onChange={e=>onChange(e.target.value)} aria-label="Installment plan">
-    <option value="">Choose an installment plan</option>
-    {docs.filter(d=>d.planId).map(d=><option key={d.key} value={d.planId}>
-      {d.plan} / {d.number} / Outstanding {formatMoney(d.outstanding)}
+function OrderSelect({docs,value,onChange}:{docs:Docs;value:string;onChange:(id:string)=>void}) {
+  return <Select value={value} onChange={e=>onChange(e.target.value)} aria-label="Order ID">
+    <option value="">Select order ID</option>
+    {docs.map(d=><option key={d.id} value={d.id}>
+      {d.number} / Outstanding {formatMoney(d.remaining)}
     </option>)}
   </Select>;
 }
@@ -81,7 +81,7 @@ export function IssueForm({packages}:{packages:Awaited<ReturnType<typeof orderPa
   const [results,setResults] = useState<SampleCustomer[]|null>(null);
   const [customer,setCustomer] = useState<SampleCustomer|null>(null);
   const [packageId,setPackage] = useState("");
-  const [plan,setPlan] = useState("");
+  const [order,setOrder] = useState("");
   const [docs,setDocs] = useState<Docs|null>(null);
   const {busy,submit} = useSubmission();
   const pkg = packages.find(p=>p.id===packageId);
@@ -99,11 +99,11 @@ export function IssueForm({packages}:{packages:Awaited<ReturnType<typeof orderPa
   useEffect(()=>{
     if (!customer) return;
     let live = true;
-    documents(customer.id).then(rows=>{if (live) setDocs(rows);}).catch(()=>{if(live) toast.error("Unable to load bills.");});
+    documents(customer.id).then(rows=>{if (live) setDocs(rows);}).catch(()=>{if(live) toast.error("Unable to load orders.");});
     return ()=>{live=false;};
   },[customer]);
   function clear() {
-    setCustomer(null); setPlan(""); setDocs(null); setResults(null); setQuery("");
+    setCustomer(null); setOrder(""); setDocs(null); setResults(null); setQuery("");
   }
   function close() {clear();setId("");setPackage("");}
   if (!id) return <Button className="justify-self-start" onClick={()=>setId(crypto.randomUUID())}><Plus/> Issue sample</Button>;
@@ -120,8 +120,8 @@ export function IssueForm({packages}:{packages:Awaited<ReturnType<typeof orderPa
             <span>{customer.routeCode} {customer.route || "No assigned route"} {customer.area}</span>
             <Button size="sm" className="justify-self-start" variant="outline" onClick={clear}>Change customer</Button>
           </div>
-          <strong>Installment plan (optional)</strong>
-          {docs===null ? "Loading bills..." : docs.some(d=>d.planId) ? <PlanSelect docs={docs} value={plan} onChange={setPlan}/> : "No active installment plans."}
+          <strong>Order ID (optional)</strong>
+          {docs===null ? "Loading orders..." : docs.length ? <OrderSelect docs={docs} value={order} onChange={setOrder}/> : "No unassigned orders."}
         </> : <>
           <Input placeholder="Search name, shop, phone or code" aria-label="Registered customer" value={query}
             onChange={e=>{setQuery(e.target.value);setResults(null);}}/>
@@ -147,10 +147,27 @@ export function IssueForm({packages}:{packages:Awaited<ReturnType<typeof orderPa
     <div className="flex flex-wrap justify-end gap-2">
       <Button variant="outline" onClick={close}>Cancel</Button>
       <Button disabled={!customer || !pkg || !docs || busy} onClick={()=>customer && pkg && submit({
-        action:"issue",id,customerId:customer.id,packageId:pkg.id,version:pkg.version,planId:plan || undefined,
+        action:"issue",id,customerId:customer.id,packageId:pkg.id,version:pkg.version,orderId:order || undefined,
       },"Issue "+pkg.name+" to "+customer.name+" and deduct the listed products from warehouse stock?",close)}>Issue &amp; deduct stock</Button>
     </div>
   </fieldset>;
+}
+
+export function AssignOrder({id,customerId}:{id:string;customerId:string}) {
+  const [docs,setDocs]=useState<Docs|null>(null);
+  const [order,setOrder]=useState("");
+  const {busy,submit}=useSubmission();
+  useEffect(()=>{
+    let live=true;
+    documents(customerId).then(rows=>{if(live)setDocs(rows);}).catch(()=>toast.error("Unable to load orders."));
+    return ()=>{live=false;};
+  },[customerId]);
+  if (!docs) return <p>Loading orders...</p>;
+  if (!docs.length) return <p>No unassigned orders for this customer.</p>;
+  return <div className="flex flex-wrap items-center gap-2">
+    <OrderSelect docs={docs} value={order} onChange={setOrder}/>
+    <Button disabled={busy || !order} onClick={()=>submit({action:"assign",id,orderId:order},"Assign this order to the sample?")}>Assign order</Button>
+  </div>;
 }
 
 export function SampleActions({id}:{id:string}) {

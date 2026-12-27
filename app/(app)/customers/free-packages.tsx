@@ -23,7 +23,7 @@ export function PackageSummary({state}:{state:State}) {
     </span>)}
     {state.issued.map(s=><span key={s.id} className="grid gap-1">
       <strong className="flex items-center gap-1 text-primary"><Package size={15}/>Sample issued</strong>
-      <span className="whitespace-nowrap text-subtle">SMP-{s.number} / No order yet</span>
+      <span className="whitespace-nowrap text-subtle">SMP-{s.number} / {s.orderNumber ?? "No order yet"}</span>
     </span>)}
   </Link>;
 }
@@ -52,7 +52,7 @@ export function PackageHistory({state,manage}:{state:State;manage:boolean}) {
     </div>)}
     {state.issued.map(s=><div key={s.id} className="surface-muted flex flex-wrap items-center justify-between gap-3 rounded-lg p-4">
       <div className="grid gap-1">
-        <strong className="text-primary">Sample issued / SMP-{s.number} / {formatDate(s.issuedAt)}</strong>
+        <strong className="text-primary">Sample issued / SMP-{s.number} / {formatDate(s.issuedAt)} {s.orderNumber}</strong>
         <span>{s.name}</span>
         <p className="text-subtle">Stock was deducted when this sample was issued.</p>
       </div>

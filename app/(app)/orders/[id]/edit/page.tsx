@@ -40,7 +40,7 @@ async function EditOrder({ params }: Pick<Props, "params">) {
   const data = await getOrder(id, user);
   if (!data) notFound();
   const { order: o, customer: c, areaName, items } = data;
-  if (!EDITABLE_STATUSES.includes(o.status)) redirect(`/orders/${o.id}`);
+  if (data.monthlyChild || !EDITABLE_STATUSES.includes(o.status)) redirect(`/orders/${o.id}`);
   const areas = await areaOptions(o.areaId);
   const confirmed = o.status === "confirmed";
 

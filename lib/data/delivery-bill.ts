@@ -34,7 +34,7 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
       };
     });
   const linesTotal = round2(lines.reduce((t, l) => t + l.amount, 0));
-  const total = d.deliveredValue;
+  const total = data.plan?.total ?? d.deliveredValue;
   const paid = d.collectedAmount;
 
   const db = await getDb();
@@ -49,7 +49,8 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
   return {
     ready: true as const,
     number: d.number,
-    orderNumber: o.number,
+    orderNumber: data.plan?.number ?? o.number,
+    monthly: !!data.plan || o.peopleCount>1,
     status: d.status,
     date: d.completedAt ?? d.updatedAt,
     customer: { name: c.businessName ?? c.name, contact: c.businessName ? c.name : null, phone: o.contactPhone, code: c.code, address: o.deliveryAddress },
@@ -62,7 +63,7 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
     orderDiscount: round2(Math.max(0, linesTotal - total)),
     total,
     paid,
-    remaining: round2(Math.max(0, total - paid)),
+    remaining: d.planRemaining ?? round2(Math.max(0, total - paid)),
     payments,
     /** Everything the customer owes now, this bill included. */
     accountBalance: account.balance,

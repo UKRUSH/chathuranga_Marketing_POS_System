@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 import { invalidate } from "@/lib/cache";
 import { StockError } from "@/lib/inventory";
 import { PaymentError } from "@/lib/payments";
-import { deleteSample, sampleCustomers, sampleDocuments, issueSample, resolveSample } from "@/lib/samples";
+import { deleteSample, sampleCustomers, sampleOrders, assignSampleOrder, issueSample, resolveSample } from "@/lib/samples";
 
 export async function findCustomers(q:string) {
   const auth = await authorizeAction("samples.manage");
@@ -22,7 +22,7 @@ export async function findCustomers(q:string) {
 export async function documents(id:string) {
   const auth = await authorizeAction("samples.manage");
   if (!auth.ok || !z.string().uuid().safeParse(id).success) return [];
-  return sampleDocuments([id]);
+  return sampleOrders({customerId:id});
 }
 
 const uuid = z.string().uuid();
@@ -38,7 +38,8 @@ export async function conversionDetails(id:string) {
 }
 
 const input = z.discriminatedUnion("action",[
-  z.object({action:z.literal("issue"),id:uuid,customerId:uuid,packageId:uuid,version:z.string().max(20),planId:uuid.optional()}),
+  z.object({action:z.literal("issue"),id:uuid,customerId:uuid,packageId:uuid,version:z.string().max(20),orderId:uuid.optional()}),
+  z.object({action:z.literal("assign"),id:uuid,orderId:uuid}),
   z.object({action:z.literal("link"),id:uuid,choice:uuid}),
   z.object({action:z.literal("first"),id:uuid,routeId:uuid,total:z.number().positive(),firstDue:z.string().date(),
     count:z.number().int().min(MIN_INSTALLMENTS).max(MAX_INSTALLMENTS),frequency:z.enum(["weekly","biweekly","monthly"])}),
@@ -59,7 +60,8 @@ export async function submitSample(value:z.infer<typeof input>) {
   const db = await getDb();
   try {
     const saved = await db.transaction(async tx=>{
-      const row = data.action==="issue" ? await issueSample(tx,data,auth.user) :
+      const row = data.action==="assign" ? await assignSampleOrder(tx,data.id,data.orderId) :
+        data.action==="issue" ? await issueSample(tx,data,auth.user) :
         data.action==="delete" ? await deleteSample(tx,data.id,data.status) :
         data.action==="first" ? await convertFirst(tx,data.id,data,auth.user) :
         data.action==="reward" ? await releaseReward(tx,data.id,auth.user) :

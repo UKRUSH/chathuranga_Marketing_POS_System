@@ -15,6 +15,8 @@ export type OrderRow = {
   status: OrderStatus;
   deliveryDate: string;
   total: number;
+  peopleCount?: number;
+  remaining?: number;
   customerName: string;
   businessName: string | null;
   phone: string;
@@ -137,7 +139,10 @@ export function OrderTable({ rows, showCustomer = true, today, now }: { rows: Or
                 </span>
               </TD>
               <TD className="text-right tabular-nums">{r.items}</TD>
-              <TD className="text-right font-semibold whitespace-nowrap tabular-nums">{formatMoney(r.total)}</TD>
+              <TD className="text-right font-semibold whitespace-nowrap tabular-nums">{formatMoney(r.total)}
+                {(r.peopleCount??1)>1 && <div className="text-xs text-subtle">{r.peopleCount} months</div>}
+                {r.remaining!==undefined && <div className="text-xs text-subtle">Remaining {formatMoney(r.remaining)}</div>}
+              </TD>
               <TD>
                 <span className="grid gap-1.5" title={ORDER_STATUS[r.status].hint}>
                   <span className="ord-status" data-tone={tone}>

@@ -22,7 +22,7 @@ export type OutcomeAccount = { balance: number; creditLimit: number };
 type PayMethod = "cash" | "card" | "cheque" | "none";
 
 /** What the team records at the shop: quantities handed over and who received them. */
-export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
+export function OutcomeForm({ deliveryId, lines, account,plan,months }: { plan:{number:string;total:number;months:number;due:number}|null;months:number; deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
   const [delivered, setDelivered] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(l.quantity)])));
   const [receiverName, setReceiverName] = useState("");
   const [note, setNote] = useState("");
@@ -39,13 +39,13 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
   const invalid = parsed.some((l) => Number.isNaN(l.value) || l.value > l.quantity);
   const short = parsed.filter((l) => !Number.isNaN(l.value) && l.value < l.quantity);
   const nothing = parsed.every((l) => l.value === 0);
-  const value = Math.round(parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) * 100) / 100;
+  const value = plan?.due ?? Math.round(parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) * 100) / 100;
+  const available = Math.max(0, Math.round((account.creditLimit - account.balance) * 100) / 100);
+  const minimum = plan ? 0 : Math.max(0, Math.round((value - available) * 100) / 100);
   // Follows the delivered value until the collector types an amount.
-  const collectedText = payMethod === "none" ? "0" : (amount ?? value.toFixed(2));
+  const collectedText = payMethod === "none" ? "0" : (amount ?? (plan || months>1 ? Math.min(value,Math.max(minimum,(plan?.total??value)/(plan?.months??months))) : value).toFixed(2));
   const collected = parseMoney(collectedText.trim() || "0");
   const onAccount = Number.isNaN(collected) ? 0 : Math.max(0, Math.round((value - collected) * 100) / 100);
-  const available = Math.max(0, Math.round((account.creditLimit - account.balance) * 100) / 100);
-  const minimum = Math.max(0, Math.round((value - available) * 100) / 100);
   const payInvalid = Number.isNaN(collected) || collected > value + 0.005 || collected < minimum - 0.005 || (payMethod === "cheque" && collected > 0 && (!/^\d{4,12}$/.test(cheque.no) || !cheque.date || !cheque.bank.trim()));
 
   const step = (l: OutcomeLine, by: number) => {
@@ -61,7 +61,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
         lines: lines.map((l) => ({ itemId: l.id, delivered: delivered[l.id] ?? "" })),
         receiverName,
         note,
-        payment: { method: payMethod, amount: payMethod === "none" ? "0" : (amount ?? ""), chequeNo: cheque.no, chequeDate: cheque.date, bankName: cheque.bank, reference: cardRef },
+        payment: { method: payMethod, amount: collectedText, chequeNo: cheque.no, chequeDate: cheque.date, bankName: cheque.bank, reference: cardRef },
       });
       if (result.status === "error") {
         setError(result.message ?? "Something went wrong.");
@@ -77,7 +77,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
     <Card className="animate-in border-primary/40">
       <CardHeader>
         <CardTitle>Record the delivery</CardTitle>
-        <CardDescription>Change a quantity if the customer took less. Anything not handed over goes back to available stock.</CardDescription>
+        <CardDescription>{plan || months>1 ? "Hand over one complete monthly package. Record a failed delivery if it cannot be handed over." : "Change a quantity if the customer took less. Anything not handed over goes back to available stock."}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
         {error && <Alert variant="error">{error}</Alert>}
@@ -92,7 +92,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
                     <span className="font-mono">{l.sku}</span> · sent {formatQty(l.quantity, l.unit)}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5">
+                {!plan && months===1 && <div className="flex items-center gap-1.5">
                   <Button variant="outline" size="icon" className="size-11" onClick={() => step(l, -1)} aria-label={`One less ${l.productName}`} disabled={pending}>
                     <Minus />
                   </Button>
@@ -109,7 +109,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
                     <Plus />
                   </Button>
                   <span className="w-10 text-xs text-subtle">{l.unit}</span>
-                </div>
+                </div>}
               </li>
             );
           })}
@@ -152,7 +152,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
             ))}
           </div>
           {payMethod !== "none" && (
-            <Field id="collected" label={`Amount (value delivered ${formatMoney(value)})`}>
+            <Field id="collected" label={`Amount (available to collect ${formatMoney(value)})`}>
               <Input id="collected" value={collectedText} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="h-11 text-right text-base font-bold tabular-nums" disabled={pending} />
             </Field>
           )}
@@ -167,7 +167,7 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
           <p className={cn("text-xs", minimum > 0 && collected < minimum - 0.005 ? "font-semibold text-destructive" : "text-subtle")}>
             <span className="mb-1 grid grid-cols-3 gap-2 text-center">
               <span className="surface-muted grid rounded-md px-2 py-1.5">
-                <span className="text-[11px] text-subtle">Total</span>
+                <span className="text-[11px] text-subtle">{plan?"Before payment":"Total"}</span>
                 <span className="text-sm font-bold text-foreground tabular-nums">{formatMoney(value)}</span>
               </span>
               <span className="surface-muted grid rounded-md px-2 py-1.5">
@@ -179,8 +179,8 @@ export function OutcomeForm({ deliveryId, lines, account }: { deliveryId: string
                 <span className={cn("text-sm font-bold tabular-nums", onAccount > 0.005 ? "text-destructive" : "text-foreground")}>{formatMoney(onAccount)}</span>
               </span>
             </span>
-            {onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
-            {account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
+            {plan ? "" : onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
+            {plan ? "Order "+plan.number+" / Total "+formatMoney(plan.total) : account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
             {minimum > 0 && ` Collect at least ${formatMoney(minimum)}.`}
           </p>
         </fieldset>

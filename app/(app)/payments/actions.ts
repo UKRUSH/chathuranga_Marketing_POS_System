@@ -23,6 +23,7 @@ const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.r
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function refresh(paymentId?: string, customerId?: string | null) {
+  revalidatePath("/samples");
   invalidate("money", "customers", "orders", "notifications");
   revalidatePath("/payments", "layout");
   revalidatePath("/cash-handovers", "layout");
@@ -100,6 +101,9 @@ export async function recordPayment(_prev: FormState, formData: FormData): Promi
     if (!/^\d{4}-\d{2}-\d{2}$/.test(values.chequeDate)) fieldErrors.chequeDate = ["Enter the date on the cheque"];
   }
   const allocations = readAllocations(formData);
+  const targetOrder=formData.get("targetOrder");
+  if (targetOrder && (allocations?.length!==1 || allocations[0].orderId!==targetOrder || allocations[0].amount!==amount))
+    return {status:"error",message:"Apply the full payment to the selected order.",values};
   if (!allocations) return { status: "error", message: "The allocation could not be read. Reload and try again.", values };
   if (Object.keys(fieldErrors).length) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors, values };
 

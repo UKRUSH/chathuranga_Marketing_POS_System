@@ -1,7 +1,8 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, notExists, ne, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb, type Transaction } from "@/lib/db";
-import { areas, customers as c, routes, inventoryPackages as p, products, samples, installmentPlans as plans, sales, orders } from "@/lib/db/schema";
+import { areas, customers as c, routes, inventoryPackages as p, products, monthlyOrders, samples, installmentPlans as plans, sales, orders } from "@/lib/db/schema";
+import { orderBalance } from "./order-amounts";
 import { docMoney, lockedDue, saleMoneyColumns, orderMoneyColumns } from "@/lib/payments";
 import { likePattern } from "@/lib/data/search";
 import { customerSearch } from "@/lib/data/customers";
@@ -60,15 +61,53 @@ async function getPlan(tx:Transaction,customerId:string,id:string) {
   return plan;
 }
 
+export async function sampleOrders(filter:{customerId:string}|{ids:string[]}) {
+  if ("ids" in filter && !filter.ids.length) return [];
+  const db = await getDb();
+  const rows = await db.select({id:orders.id,number:orders.number,status:orders.status,total:orders.total,
+    ...orderMoneyColumns()}).from(orders).where("ids" in filter ? inArray(orders.id,filter.ids) :
+      and(eq(orders.customerId,filter.customerId),ne(orders.status,"cancelled"),
+        notExists(db.select({id:monthlyOrders.childId}).from(monthlyOrders).where(eq(monthlyOrders.childId,orders.id))),
+        notExists(db.select({id:samples.id}).from(samples).where(and(eq(samples.orderId,orders.id),isNull(samples.deletedAt))))))
+    .orderBy(desc(orders.createdAt));
+  return rows.map(row=>{
+    const m=docMoney(row);
+    const remaining=orderBalance(row.total,m.returned,m.paid);
+    return {id:row.id,number:row.number,total:row.total,remaining,
+      settled:remaining===0 && m.pending===0 && ["delivered","partially_delivered","closed"].includes(row.status)};
+  });
+}
+
+async function availableOrder(tx:Transaction,customerId:string,orderId:string) {
+  const [order]=await tx.select().from(orders).where(eq(orders.id,orderId)).for("update");
+  if (!order || order.customerId!==customerId || order.status==="cancelled")
+    throw new StockError("Choose a valid order for this customer.");
+  const [shipment]=await tx.select().from(monthlyOrders).where(eq(monthlyOrders.childId,orderId));
+  if(shipment) throw new StockError("Select the original monthly order for this sample.");
+  const [used]=await tx.select({id:samples.id}).from(samples).where(and(eq(samples.orderId,orderId),isNull(samples.deletedAt)));
+  if (used) throw new StockError("This order already has a sample.");
+  const [plan]=await tx.select({id:plans.id}).from(plans).where(and(eq(plans.orderId,orderId),eq(plans.status,"active")));
+  return {orderId,planId:plan?.id};
+}
+
+export async function assignSampleOrder(tx:Transaction,id:string,orderId:string) {
+  const [sample]=await tx.select().from(samples).where(and(eq(samples.id,id),isNull(samples.deletedAt))).for("update");
+  if (!sample || sample.orderId || sample.saleId || sample.status==="first") throw new StockError("Sample unavailable or already assigned.");
+  const link=await availableOrder(tx,sample.customerId,orderId);
+  const [row]=await tx.update(samples).set(link).where(eq(samples.id,id)).returning();
+  return row;
+}
+
 export async function issueSample(tx:Transaction, input:{
-  id:string; customerId:string; packageId:string; version:string; planId?:string;
+  id:string; customerId:string; packageId:string; version:string; orderId?:string; planId?:string;
 },actor:Actor) {
   const customer = await customerSnapshot(tx,input.customerId);
   const pkg = await samplePackage(tx,input.packageId,input.version);
-  const plan = input.planId ? await getPlan(tx,customer.id,input.planId) : null;
+  const link=input.orderId ? await availableOrder(tx,customer.id,input.orderId) : null;
+  const plan = !link && input.planId ? await getPlan(tx,customer.id,input.planId) : null;
   const [sample] = await tx.insert(samples).values({
     id:input.id,customer,customerId:customer.id,packageId:pkg.id,packageName:"PKG-"+pkg.number+" / "+pkg.name,
-    lines:pkg.lines,planId:plan?.id,orderId:plan?.orderId,saleId:plan?.saleId,issuedBy:actor.id,issuer:actor.fullName,
+    lines:pkg.lines,planId:link?.planId ?? plan?.id,orderId:link?.orderId ?? plan?.orderId,saleId:plan?.saleId,issuedBy:actor.id,issuer:actor.fullName,
   }).onConflictDoNothing().returning();
   if (!sample) throw new StockError("This issue was already submitted.");
   await move(tx,sample,actor,-1);
@@ -88,6 +127,15 @@ async function checkBill(tx:Transaction,customerId:string,doc:Doc) {
 
 // Deletion is not a return. Preserve the original stock movements and issue ID.
 export async function deleteSample(tx:Transaction,id:string,status:"issued"|"returned"|"free") {
+  const [sample]=await tx.select().from(samples).where(and(eq(samples.id,id),eq(samples.status,status),isNull(samples.deletedAt))).for("update");
+  if (!sample) throw new StockError("Sample already deleted or changed.");
+  if (!sample.orderId) throw new StockError("Assign an order before deleting this sample.");
+  const [order]=await tx.select().from(orders).where(eq(orders.id,sample.orderId)).for("update");
+  if (!order || order.customerId!==sample.customerId || !["delivered","partially_delivered","closed"].includes(order.status))
+    throw new StockError("The linked order must be delivered and settled.");
+  const m=await lockedDue(tx,{orderId:order.id});
+  if (m.pending || orderBalance(order.total,m.returned,m.paid)>0)
+    throw new StockError("The remaining balance must be zero with no pending payments.");
   const [row] = await tx.update(samples).set({deletedAt:new Date()})
     .where(and(eq(samples.id,id),eq(samples.status,status),isNull(samples.deletedAt))).returning();
   if (!row) throw new StockError("Sample already deleted or changed. Refresh the list.");
@@ -102,7 +150,7 @@ export async function resolveSample(tx:Transaction,id:string,action:Resolution,a
   if (action==="returned") {
     await move(tx,sample,actor,1);
   } else if (action==="link") {
-    if (!choice || planId) throw new StockError("Select a plan for an unlinked sample.");
+    if (!choice || planId || sample.orderId) throw new StockError("Select a plan for an unlinked sample.");
     const plan = await getPlan(tx,sample.customerId,choice);
     planId = plan.id;
     doc = {orderId:plan.orderId,saleId:plan.saleId};

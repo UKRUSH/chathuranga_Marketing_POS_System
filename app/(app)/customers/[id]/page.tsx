@@ -259,12 +259,12 @@ async function Customer({ params, searchParams }: Props) {
 async function CustomerOrders({ customerId, page, canSeeOrders }: { customerId: string; page: number; canSeeOrders: boolean }) {
   if (!canSeeOrders) return null;
   const { user } = await authorize("orders.view");
-  const { rows, total } = await listOrders({ customerId, page }, user);
+  const { rows, total } = await listOrders({ customerId, page, mainOnly:true }, user);
   return (
     <Card className="animate-in overflow-hidden">
       <CardHeader className="pb-4 sm:pb-4">
         <CardTitle>Order history</CardTitle>
-        <CardDescription>Newest first, including cancelled orders.</CardDescription>
+        <CardDescription>Main orders only. Open a monthly order to see its sub-orders and delivery dates.</CardDescription>
       </CardHeader>
       {rows.length === 0 ? (
         <EmptyState icon={ClipboardList} title="No orders yet" />

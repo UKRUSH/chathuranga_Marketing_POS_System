@@ -9,6 +9,7 @@ import { CardSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { areaOptions, customerPick } from "@/lib/data/customers";
+import { routeOptions } from "@/lib/data/routes";
 import { firstParam } from "@/lib/data/search";
 import { addDaysIso, todayIso } from "@/lib/format";
 import { orderPackageOptions } from "@/lib/inventory-packages";
@@ -35,13 +36,16 @@ async function NewOrder({ searchParams }: Pick<PageProps<"/orders/new">, "search
   const { user, allowed } = await authorize("orders.create");
   if (!allowed) return <AccessDenied />;
   const sp = await searchParams;
-  const [areas, customer, packages] = await Promise.all([areaOptions(), customerPick(firstParam(sp.customer)), orderPackageOptions()]);
   const today = todayIso();
+  const [areas, customer, packages, routes] = await Promise.all([
+    areaOptions(), customerPick(firstParam(sp.customer)), orderPackageOptions(), routeOptions(today),
+  ]);
   const usable = customer?.isActive ? customer : null;
   return (
     <OrderForm
       action={saveOrder.bind(null, null)}
       areas={areas}
+      routes={routes}
       packages={packages}
       minDate={today}
       canCreateCustomer={can(user.role, "customers.manage")}

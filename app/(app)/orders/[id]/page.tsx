@@ -28,6 +28,7 @@ import { unassignDelivery } from "../../deliveries/actions";
 import { routeAssignOptions } from "@/lib/data/routes";
 import { AssignRouteButton } from "./assign-route-dialog";
 import { DocumentPayments } from "@/components/document-payments";
+import { MonthlyOrders } from "./monthly-orders";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
 
@@ -130,7 +131,7 @@ async function OrderDetail({ params, searchParams }: Props) {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {manage && EDITABLE_STATUSES.includes(o.status) && (
+            {manage && !data.monthlyChild && EDITABLE_STATUSES.includes(o.status) && (
               <Link href={`/orders/${o.id}/edit`} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 <Pencil /> Edit
               </Link>
@@ -144,12 +145,12 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <CircleCheck /> Confirm
               </ActionButton>
             )}
-            {assign && ASSIGNABLE_STATUSES.includes(o.status) && !toFill.length && (
+            {assign && (o.peopleCount===1 || o.status!=="confirmed") && ASSIGNABLE_STATUSES.includes(o.status) && !toFill.length && (
               <AssignRouteButton
                 orderId={o.id}
                 orderNumber={o.number}
-                routes={routes}
-                defaultRouteId={c.routeId}
+                routes={o.planRouteId?routes.filter(r=>r.id===o.planRouteId).map(r=>({...r,days:r.days.filter(d=>d.date.slice(0,7)===o.deliveryDate.slice(0,7))})):routes}
+                defaultRouteId={o.planRouteId??c.routeId}
                 preferredDate={o.deliveryDate}
                 today={today}
                 label={o.status === "failed" ? "Send again" : "Assign to route"}
@@ -164,6 +165,7 @@ async function OrderDetail({ params, searchParams }: Props) {
         </CardContent>
       </Card>
 
+      <MonthlyOrders order={o} user={user}/>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           <Card className="animate-in overflow-hidden">
@@ -206,6 +208,8 @@ async function OrderDetail({ params, searchParams }: Props) {
             </Table>
             <dl className="grid gap-2 border-t border-border px-5 py-4 text-sm sm:px-6">
               <div className="flex justify-between">
+                <dt className="text-subtle">Months</dt><dd>{o.peopleCount} &times; {formatMoney(o.total/o.peopleCount)}</dd>
+              </div><div className="flex justify-between">
                 <dt className="text-subtle">Subtotal</dt>
                 <dd className="tabular-nums">{formatMoney(o.subtotal)}</dd>
               </div>
@@ -225,6 +229,7 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <dt className="font-semibold">Total</dt>
                 <dd className="text-2xl font-extrabold tabular-nums">{formatMoney(o.total)}</dd>
               </div>
+              {data.remaining!==undefined && <div className="flex justify-between font-semibold"><dt>Remaining</dt><dd>{formatMoney(data.remaining)}</dd></div>}
             </dl>
           </Card>
 
@@ -298,8 +303,8 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <AssignRouteButton
                   orderId={o.id}
                   orderNumber={o.number}
-                  routes={routes}
-                  defaultRouteId={c.routeId}
+                  routes={o.planRouteId?routes.filter(r=>r.id===o.planRouteId).map(r=>({...r,days:r.days.filter(d=>d.date.slice(0,7)===o.deliveryDate.slice(0,7))})):routes}
+                  defaultRouteId={o.planRouteId??c.routeId}
                   preferredDate={current.deliveryDate}
                   today={today}
                   label="Change route"
@@ -419,6 +424,7 @@ async function OrderDetail({ params, searchParams }: Props) {
           </table>
           <DocTotals
             rows={[
+              { label: "Months", value: String(o.peopleCount) },
               { label: "Subtotal", value: formatMoney(o.subtotal) },
               ...(o.lineDiscountTotal > 0 ? [{ label: "Item discounts", value: `−${formatMoney(o.lineDiscountTotal)}` }] : []),
               ...(o.orderDiscount > 0 ? [{ label: "Order discount", value: `−${formatMoney(o.orderDiscount)}` }] : []),

@@ -184,7 +184,7 @@ export async function getCustomer(id: string) {
       firstOrderAt: sql<Date | null>`min(${o.createdAt})`.mapWith((v) => (v ? new Date(v) : null)),
     })
     .from(o)
-    .where(eq(o.customerId, id));
+    .where(and(eq(o.customerId, id),sql`not exists (select 1 from monthly_orders child where child.child_id = ${col(o.id)})`));
 
   return { ...row, stats };
 }

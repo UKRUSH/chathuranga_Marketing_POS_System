@@ -1,0 +1,27 @@
+import "server-only";
+import { and,eq,gt,notInArray,sql } from "drizzle-orm";
+import { getDb,schema } from "@/lib/db";
+import { scheduleDate } from "@/lib/order-month";
+import { ORDER_STATUS } from "@/lib/order-labels";
+
+export async function monthlyEvents(month:string){
+  const first=month+"-01";
+  const db=await getDb();
+  const {orders:o,customers:c,monthlyOrders:m,routes:r}=schema;
+  const start=sql<string>`coalesce(${o.planStart},${o.deliveryDate})`;
+  const skipped=sql`(select count(*) from monthly_orders s where s.parent_id=${o.id} and s.child_id is null)`;
+  const rows=await db.select({id:o.id,number:o.number,name:c.name,shop:c.businessName,phone:o.contactPhone,route:r.name,
+    start,delivery:o.deliveryDate,status:o.status,month:m.month,child:m.childId})
+    .from(o).innerJoin(c,eq(o.customerId,c.id)).leftJoin(r,sql`coalesce(${o.planRouteId},${c.routeId}) = ${r.id}`)
+    .leftJoin(m,and(eq(m.parentId,o.id),eq(m.month,first)))
+    .where(and(gt(o.peopleCount,1),notInArray(o.status,["cancelled","draft"]),
+      sql`date_trunc('month',${start}) <= ${first}::date and date_trunc('month',${start}) + (${o.peopleCount} + ${skipped}) * interval '1 month' > ${first}::date`,
+      sql`not exists(select 1 from monthly_orders child where child.child_id=${o.id})`));
+  const [year,num]=month.split("-").map(Number);
+  return rows.map(row=>{
+    const [y,n]=row.start.split("-").map(Number);
+    const date=scheduleDate(row.start,12*(year-y)+num-n);
+    const status=row.month?(row.child?"Confirmed":"Skipped"):row.delivery.startsWith(month)&&row.status!=="confirmed"?ORDER_STATUS[row.status].label:"Call customer";
+    return {...row,date,status};
+  }).sort((a,b)=>a.date.localeCompare(b.date));
+}

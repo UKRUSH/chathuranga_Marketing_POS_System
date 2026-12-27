@@ -10,12 +10,12 @@ import { Input, Select } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { authorize } from "@/lib/auth/dal";
 import { parsePage } from "@/lib/data/search";
-import { formatDateTime } from "@/lib/format";
+import { formatMoney, formatDateTime } from "@/lib/format";
 import { formatQty } from "@/lib/products";
 import { sampleFilter, sampleLabels } from "@/lib/sample-labels";
-import { listSamples } from "@/lib/samples";
+import { sampleOrders, listSamples } from "@/lib/samples";
 import { orderPackageOptions } from "@/lib/inventory-packages";
-import { IssueForm, SampleActions, SampleRow } from "./controls";
+import { AssignOrder, IssueForm, SampleActions, SampleRow } from "./controls";
 
 export const metadata = {title:"Sample"};
 type Props = {searchParams:Promise<Record<string,string|string[]|undefined>>};
@@ -36,6 +36,7 @@ async function List({searchParams}:Props) {
   const page = Math.min(1000000,parsePage(params.page));
   const query = new URLSearchParams(f).toString();
   const [packages,rows] = await Promise.all([orderPackageOptions(),listSamples(f,page)]);
+  const balances=await sampleOrders({ids:rows.flatMap(({sample})=>sample.orderId?[sample.orderId]:[])});
   if (f.id && rows[0]?.sample.status==="first") redirect("/customers/"+rows[0].sample.customerId+"#free-packages");
   return <>
     <IssueForm packages={packages}/>
@@ -70,8 +71,14 @@ async function List({searchParams}:Props) {
           </TD></TR>}
           {rows.slice(0,20).map(({sample:s,plan,bill})=>{
             const c = s.customer;
-            return <SampleRow id={s.id} status={s.status} key={s.id} number={s.number} initialOpen={f.id===s.id} cells={<>
-              <TD className="font-mono font-semibold whitespace-nowrap text-primary">SMP-{s.number}</TD>
+            const order=balances.find(o=>o.id===s.orderId);
+            return <SampleRow settled={!!order?.settled} id={s.id} status={s.status} key={s.id} number={s.number} initialOpen={f.id===s.id} cells={<>
+              <TD className="font-mono font-semibold whitespace-nowrap text-primary">SMP-{s.number}
+                <div className="grid font-sans text-xs font-normal text-subtle">{order ? <>
+                  <Link href={"/orders/"+order.id} className="text-primary">{order.number}</Link>
+                  <span>Total {formatMoney(order.total)}</span>
+                  <strong>Remaining {formatMoney(order.remaining)}</strong>
+                </> : s.saleId ? bill : "Assign order in Details"}</div></TD>
               <TD>
                 <div className="grid gap-1">
                   <strong className="wrap-anywhere">{c.shop || c.name}</strong>
@@ -116,6 +123,7 @@ async function List({searchParams}:Props) {
                     {plan && <> / Plan <Link className="font-semibold text-primary" href={"/payments/installments?tab=all&q="+encodeURIComponent(plan)}>{plan}</Link></>}</p>}
                 </div>
               </div>
+              {!s.orderId && !s.saleId && <AssignOrder id={s.id} customerId={s.customerId}/>}
               {s.status==="issued" ? <SampleActions id={s.id}/> :
                 <p className="text-subtle">{sampleLabels[s.status]} / {formatDateTime(s.completedAt)} by {s.handler}</p>}
             </SampleRow>;
