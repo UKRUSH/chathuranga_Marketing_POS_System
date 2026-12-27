@@ -2,6 +2,8 @@ import "server-only";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import { docMoney, orderMoneyColumns } from "@/lib/payments";
+import { routeRules } from "@/lib/route-schedule";
+import { scheduledVisit } from "@/lib/route-labels";
 import { scheduleDates } from "@/lib/order-month";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -39,7 +41,8 @@ export async function planRootOf(orderId: string) {
  */
 export async function planMonths(rootId: string, tx?: Transaction) {
   const db = tx ?? await getDb();
-  const [root] = await db.select({ order: o, money: orderMoneyColumns() }).from(o).where(eq(o.id, rootId));
+  const [root] = await db.select({ order: o, money: orderMoneyColumns(), routeId: schema.customers.routeId })
+    .from(o).innerJoin(schema.customers, eq(o.customerId, schema.customers.id)).where(eq(o.id, rootId));
   if (!root || root.order.peopleCount < 2) return null;
   const calls = await db
     .select({ month: sql<string>`to_char(${m.month},'YYYY-MM')`, childId: m.childId, sampleId: m.sampleId, sampleNumber: sm.number })
@@ -47,6 +50,7 @@ export async function planMonths(rootId: string, tx?: Transaction) {
     .leftJoin(sm, eq(sm.id, m.sampleId))
     .where(eq(m.parentId, rootId));
   const skipped = calls.filter((c) => !c.childId && !c.sampleId).length;
+  const rules = await routeRules(db, root.order.planRouteId ?? root.routeId);
   const dates = scheduleDates(root.order, skipped);
   const orderIds = [rootId, ...calls.flatMap((c) => (c.childId ? [c.childId] : []))];
   const trips = await db
@@ -76,19 +80,18 @@ export async function planMonths(rootId: string, tx?: Transaction) {
   const money = docMoney(root.money);
   // Left to collect on the plan, including months not delivered yet; unverified money counts as paid for now.
   const remaining = round2(Math.max(0, total - money.returned - money.paid - money.pending));
-  const rootMonth = root.order.deliveryDate.slice(0, 7);
   let seq = 0;
   const rows = dates.map((date) => {
     const month = date.slice(0, 7);
     const call = calls.find((c) => c.month === month);
     const skip = !!call && !call.childId && !call.sampleId;
     if (!skip) seq++;
-    const orderId = month === rootMonth && !call ? rootId : call?.childId ?? null;
+    const orderId = seq === 1 && !call ? rootId : call?.childId ?? null;
     const trip = orderId ? trips.findLast((t) => t.orderId === orderId) ?? null : null;
     const payments = paid.filter((x) => x.month === month);
     return {
       month,
-      date,
+      date: trip?.date ?? (orderId === rootId ? root.order.deliveryDate : scheduledVisit(date, rules, root.order.planStart ?? root.order.deliveryDate)),
       seq: skip ? null : seq,
       kind: skip ? ("skipped" as const) : call?.sampleId ? ("sample" as const) : trip ? ("delivery" as const) : ("upcoming" as const),
       sampleNumber: call?.sampleNumber ?? null,

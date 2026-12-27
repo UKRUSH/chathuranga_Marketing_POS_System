@@ -451,7 +451,7 @@ export async function monthlyCall(id:string,_prev:FormState,form:FormData):Promi
   try {
     await db.transaction(async tx=>{
       const result=decision==="replace" ? await replaceShipment(tx,id,childId.data!,user,choice)
-        : await recordMonthlyCall(tx,id,date,decision,user,route.data,choice,vehicle.data,sample.data);
+        : await recordMonthlyCall(tx,id,date,decision,user,route.data,choice,vehicle.data,sample.data,String(form.get("month") ?? "") || undefined);
 
       await audit({actor:actorOf(user),action:"order.monthly",entityType:"order",entityId:id,
         summary:decision==="replace"?"Monthly package changed":result?"Customer confirmed "+result.child.number:decision==="sample"?"Customer used a sample for "+date.slice(0,7):"Customer skipped "+date.slice(0,7),

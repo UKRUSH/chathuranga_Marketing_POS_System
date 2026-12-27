@@ -579,7 +579,21 @@ export const routes = pgTable(
   ],
 );
 
-/** The dates a route is run (picked on its calendar). One row per route per day. */
+/** Monthly route changes and the last month generated for a recurring visit. */
+export const routeSchedules = pgTable("route_schedules", {
+  routeId: uuid("route_id").notNull().references(() => routes.id, { onDelete: "cascade" }),
+  month: date("month").notNull(),
+  permanent: boolean("permanent").notNull(),
+  originalDay: integer("original_day"),
+  visitDate: date("visit_date"),
+  day: integer("day").notNull(),
+  generatedThrough: date("generated_through"),
+}, t => [
+  primaryKey({ columns: [t.routeId, t.month, t.permanent] }),
+  check("route_schedule_day", sql`${t.day} between 1 and 31`),
+]);
+
+/** One row per route and visit date. */
 export const routeVisits = pgTable(
   "route_visits",
   {

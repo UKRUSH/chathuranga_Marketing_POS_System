@@ -44,6 +44,30 @@ export function shiftMonth(month: string, by: number): string {
   return fromUtc(d).slice(0, 7);
 }
 
+export function visitOnDay(month: string, day: number) {
+  const last = addDays(shiftMonth(month, 1) + "-01", -1);
+  return month + "-" + String(Math.min(day, Number(last.slice(8)))).padStart(2, "0");
+}
+
+export function scheduledVisit(date: string, rules: readonly { month: string; permanent: boolean; day: number; originalDay?: number | null; visitDate?: string | null }[], start?: string) {
+  const month = monthOf(date);
+  let latest = "";
+  // A plan that starts on a one-off visit returns to the usual day next month.
+  const exception = start && month > monthOf(start)
+    ? rules.find(rule => !rule.permanent && (rule.visitDate ?? visitOnDay(monthOf(rule.month), rule.day)) === start)
+    : undefined;
+  let day = exception?.originalDay ?? Number(date.slice(8));
+  for (const rule of rules) {
+    const start = monthOf(rule.month);
+    if (!rule.permanent && start === month) return rule.visitDate ?? visitOnDay(month, rule.day);
+    if (rule.permanent && start <= month && start > latest) {
+      latest = start;
+      day = rule.day;
+    }
+  }
+  return visitOnDay(month, day);
+}
+
 export function isMonth(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
 }

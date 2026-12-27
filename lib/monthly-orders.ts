@@ -3,12 +3,14 @@ import { and, eq, or, inArray, sql, desc, ne, isNotNull, isNull, lt } from "driz
 import { getDb, schema, type Transaction } from "@/lib/db";
 import { assignInTransaction } from "./assign-delivery";
 import type { CurrentUser } from "./auth/dal";
+import { routeRules } from "./route-schedule";
+import { scheduledVisit } from "./route-labels";
 import { scheduleDates, subOrderNumber } from "./order-month";
 import { packageLocked, packageVersion } from "./inventory-packages";
 import { releaseOrderLines, fillBackorders, reserveOrderLines, StockError } from "./inventory";
 import { todayIso } from "./format";
 
-export async function recordMonthlyCall(tx:Transaction,id:string,date:string,decision:"included"|"skip"|"sample",user:CurrentUser,selectedRoute?:string,choice?:Choice,vehicleId?:string,sampleId?:string) {
+export async function recordMonthlyCall(tx:Transaction,id:string,date:string,decision:"included"|"skip"|"sample",user:CurrentUser,selectedRoute?:string,choice?:Choice,vehicleId?:string,sampleId?:string,billingMonth?:string) {
   const {orders:o,monthlyOrders:m,orderItems:i,customers:c}=schema;
   const [root]=await tx.select().from(o).where(eq(o.id,id)).for("update");
   if (!root || ["cancelled","draft"].includes(root.status)) throw new StockError("Choose a confirmed original order.");
@@ -20,14 +22,24 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
   // A sample month counts as a month of the plan; only a skip adds a replacement month.
   const skipped=calls.filter(call=>!call.child && !call.sample).length;
   const shipped=calls.filter(call=>call.child).length;
-  const dates=scheduleDates(root,skipped);
-  const index=dates.findIndex(d=>d.slice(0,7)===date.slice(0,7));
+  const [customer]=await tx.select({active:c.isActive,routeId:c.routeId}).from(c).where(eq(c.id,root.customerId)).for("share");
+  const routeId=root.planRouteId ?? customer?.routeId ?? selectedRoute;
+  const rules = await routeRules(tx, routeId ?? null);
+  const slots = scheduleDates(root, skipped);
+  const dates = slots.map(day => scheduledVisit(day, rules, root.planStart ?? root.deliveryDate));
+  const firstIndex = slots.findIndex(slot => !calls.some(call => !call.child && !call.sample && call.month.startsWith(slot.slice(0,7))));
+  const index = billingMonth ? slots.findIndex(slot => slot.slice(0,7) === billingMonth)
+    : date === root.deliveryDate ? firstIndex
+    : dates.includes(date) ? dates.indexOf(date) : slots.findIndex(slot => slot.slice(0,7) === date.slice(0,7));
   if(index<0 || (date<todayIso() && decision==="included")) throw new StockError("Choose an upcoming route date within the scheduled month.");
-  const month=date.slice(0,7)+"-01";
+  const month=slots[index].slice(0,7)+"-01";
   const existing=calls.find(call=>call.month===month);
   if(existing) throw new StockError("This month has already been recorded.");
   const call={parentId:id,month,calledBy:user.fullName};
-  const first=root.deliveryDate.slice(0,7)===date.slice(0,7);
+  const first = index === firstIndex;
+  if (first ? !root.deliveryDate.startsWith(date.slice(0,7)) :
+      (dates[index] !== date && (!month.startsWith(date.slice(0,7)) || scheduledVisit(date, rules) !== date)))
+    throw new StockError("The route date changed. Refresh this order and use the new visit date.");
   if(first && root.status!=="confirmed") throw new StockError("The first shipment is already scheduled.");
   if(!first && (index===0 || root.status==="confirmed")) throw new StockError("Confirm the first delivery before later months.");
   if(!root.planStart) await tx.update(o).set({planStart:root.deliveryDate}).where(eq(o.id,id));
@@ -45,9 +57,7 @@ export async function recordMonthlyCall(tx:Transaction,id:string,date:string,dec
     await tx.insert(m).values(call);
     return null;
   }
-  const [customer]=await tx.select({active:c.isActive,routeId:c.routeId}).from(c).where(eq(c.id,root.customerId)).for("share");
   if(root.planRouteId && selectedRoute && root.planRouteId!==selectedRoute) throw new StockError("Monthly orders must stay on the original route.");
-  const routeId=root.planRouteId ?? customer?.routeId ?? selectedRoute;
   if(!customer?.active || !routeId) throw new StockError("Assign this active customer to a route first.");
   const visit=await monthlyVisit(tx,routeId,date,id,vehicleId);
   if(!root.planRouteId) await tx.update(o).set({planRouteId:routeId}).where(eq(o.id,id));

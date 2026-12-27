@@ -11,14 +11,14 @@ type Lines = Awaited<ReturnType<typeof backorderLines>>;
  * "Stock needed for orders" — an A4 portrait sheet on the letterhead, printed from the Inventory
  * page: what each product still needs (to order from suppliers).
  */
-export function BackordersPrint({ products, lines, preparedBy }: { products: Products; lines: Lines; preparedBy: string }) {
+export function BackordersPrint({ dates, products, lines, preparedBy }: { dates: { from: string; to: string }; products: Products; lines: Lines; preparedBy: string }) {
   const orders = new Set(lines.map((l) => l.orderId)).size;
   const oldest = lines[0]?.since;
   const now = new Date();
   return (
     <PrintPortal>
       <PrintPage>
-        <DocHeader title="Stock needed for orders" lines={[`As of ${formatDateTime(now)}`, "Products confirmed orders are waiting for — what to order or receive"]} />
+        <DocHeader title="Stock needed for orders" lines={[`As of ${formatDateTime(now)}`, ...(dates.from || dates.to ? [`Confirmed ${dates.from ? "from " + formatDate(dates.from) : ""} ${dates.to ? "through " + formatDate(dates.to) : ""}`] : []), "Products confirmed orders are waiting for — what to order or receive"]} />
         <DocFacts
           columns={3}
           facts={[

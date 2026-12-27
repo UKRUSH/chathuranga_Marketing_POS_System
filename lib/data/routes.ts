@@ -3,6 +3,9 @@ import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from "drizz
 import { getDb, schema } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import { customerBalanceSql } from "@/lib/payments";
+import { monthOf, shiftMonth } from "../route-labels";
+import { extendRouteSchedules } from "../route-schedule";
+import { todayIso } from "../format";
 import { customerSearch } from "./customers";
 
 /**
@@ -28,6 +31,9 @@ const lastOrderAt = sql<Date | null>`(select max(${col(o.createdAt)}) from ${o} 
 /** Every route with its team, its upcoming visit dates and how many customers it visits. */
 export async function listRoutes(today: string) {
   const db = await getDb();
+  await extendRouteSchedules(db, todayIso());
+  const schedule = schema.routeSchedules;
+  const nextMonth = shiftMonth(monthOf(today), 1) + "-01";
   const onRoute = sql`${col(c.routeId)} = ${col(r.id)}`;
   return db
     .select({
@@ -36,6 +42,10 @@ export async function listRoutes(today: string) {
       name: r.name,
       description: r.description,
       updatedAt: r.updatedAt,
+      monthlyDay: sql<number | null>`(select ${col(schedule.day)} from ${schedule} where ${col(schedule.routeId)} = ${col(r.id)}
+        and ${col(schedule.generatedThrough)} is not null order by ${col(schedule.month)} desc limit 1)`,
+      nextMonthOverride: sql<string | null>`(select to_char(coalesce(${col(schedule.visitDate)}, ${col(schedule.month)} + (${col(schedule.day)} - 1)), 'YYYY-MM-DD') from ${schedule} where ${col(schedule.routeId)} = ${col(r.id)}
+        and ${col(schedule.month)} = ${nextMonth} and not ${col(schedule.permanent)})`,
       nextVisit: nextVisitSql(today),
       /** Registration number of the vehicle booked for the next visit, if any. */
       vehicleId: r.vehicleId,
@@ -82,6 +92,7 @@ export async function routeCoverage() {
 /** Choices for the customer form and filters. */
 export async function routeOptions(today: string) {
   const db = await getDb();
+  await extendRouteSchedules(db, todayIso());
   const rows = await db.select({ id: r.id, code: r.code, name: r.name, nextVisit: nextVisitSql(today) }).from(r).orderBy(asc(r.code), asc(r.name));
   return rows.map((x) => ({ id: x.id, label: `${x.code} · ${x.name}`, nextVisit: x.nextVisit }));
 }
@@ -101,6 +112,7 @@ export async function routeVisitDates(routeId: string): Promise<string[]> {
 /** Which routes run on each day between `from` and `to` (inclusive), for the routes calendar. */
 export async function routeVisitsBetween(from: string, to: string) {
   const db = await getDb();
+  await extendRouteSchedules(db, todayIso());
   return db
     .select({
       date: sql<string>`to_char(${rv.visitDate}, 'YYYY-MM-DD')`,
@@ -266,6 +278,7 @@ export type RouteAssignOption = { id: string; code: string; name: string; days: 
  */
 export async function routeAssignOptions(today: string, perRoute = 21): Promise<RouteAssignOption[]> {
   const db = await getDb();
+  await extendRouteSchedules(db, todayIso());
   const t = schema.teams;
   const [routes, visits] = await Promise.all([
     db.select({ id: r.id, code: r.code, name: r.name }).from(r).orderBy(asc(r.code), asc(r.name)),

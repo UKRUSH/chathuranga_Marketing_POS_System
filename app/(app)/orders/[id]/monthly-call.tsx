@@ -9,14 +9,14 @@ import { formatDate } from "@/lib/format";
 import { monthlyCall } from "../actions";
 
 type Props={
-  id:string; date:string; childId?:string; first:boolean; phone:string;
+  id:string; date:string; month:string; childId?:string; first:boolean; phone:string;
   routes:{id:string;name:string;booked:boolean}[];
   packages:{key:string;name:string;contents:string}[];
   current:string; vehicles:{id:string;name:string;team:string}[]; originalVehicle?:string|null;
   samples:{id:string;number:number;name:string}[];
 };
 
-export function MonthlyCall({id,date,childId,first,phone,routes,packages,current,vehicles,originalVehicle,samples}:Props) {
+export function MonthlyCall({id,date,month,childId,first,phone,routes,packages,current,vehicles,originalVehicle,samples}:Props) {
   const [open,setOpen]=useState(false);
   const [route,setRoute]=useState(routes.length===1?routes[0].id:"");
   const [pack,setPack]=useState("");
@@ -51,6 +51,7 @@ export function MonthlyCall({id,date,childId,first,phone,routes,packages,current
           </Select></label>:<input type="hidden" name="route" value={route}/>}
         {childId && <input type="hidden" name="childId" value={childId}/>}
         <input type="hidden" name="date" value={date}/>
+        <input type="hidden" name="month" value={month}/>
         {!childId && <div className="grid gap-2">
           <strong>Delivery on {formatDate(date)}</strong>
           {selected?.booked?<span>Using the scheduled route visit.</span>:<>

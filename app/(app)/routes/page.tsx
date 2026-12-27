@@ -17,6 +17,7 @@ import { formatMoney, todayIso } from "@/lib/format";
 import { describeVisit, isMonth, monthOf } from "@/lib/route-labels";
 import { cn } from "@/lib/utils";
 import { DeleteRouteButton, RouteFormButton } from "./route-controls";
+import { ChangeVisitButton } from "./change-visit-button";
 import { RoutesCalendar } from "./routes-calendar";
 import { vehicleChoices } from "./vehicle-choices";
 import { RouteVehicleSelect } from "./visit-vehicle-select";
@@ -169,6 +170,14 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
                       <span className="text-subtle">No visits planned</span>
                     )}
                   </div>
+                  {(r.monthlyDay || r.nextMonthOverride) && (
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      {r.monthlyDay && <Badge variant="muted">Monthly on day {r.monthlyDay}</Badge>}
+                      {r.nextMonthOverride && <Badge variant="success">
+                        One-time visit / {describeVisit(r.nextMonthOverride, today)}
+                      </Badge>}
+                    </div>
+                  )}
                   {/* Above the card's link overlay so the dropdown can be used. */}
                   <div className="relative z-10 grid gap-1">
                     <span className="text-[11px] font-semibold tracking-[0.06em] text-subtle uppercase">Route vehicle</span>
@@ -204,7 +213,8 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
                   </dl>
                 </CardContent>
                 {manage && (
-                  <div className="relative z-10 flex justify-end gap-2 border-t border-border px-5 py-3">
+                  <div className="relative z-10 flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-3">
+                    <ChangeVisitButton route={r.id} name={r.name} today={today} visits={r.upcoming} />
                     <RouteFormButton
                       route={{ id: r.id, code: r.code, name: r.name, description: r.description, upcoming: r.upcoming }}
                       today={today}

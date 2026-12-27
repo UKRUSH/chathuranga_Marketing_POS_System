@@ -309,6 +309,20 @@
       "when": 1798350663702,
       "tag": "0037_sample_delivered",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798416000000,
+      "tag": "0038_route_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0039_route_visit_override",
+      "breakpoints": true
     }
   ]
 }

@@ -40,12 +40,12 @@ async function Month({searchParams}:Props){
       })}
     </div>
     {!events.length && <p>No monthly deliveries scheduled.</p>}
-    {events.map((row,i)=><div id={events[i-1]?.date!==row.date?"day-"+row.date:undefined} key={row.id}
+    {events.map((row,i)=><div id={events[i-1]?.date!==row.date?"day-"+row.date:undefined} key={row.id + row.billingMonth}
       className="surface flex flex-wrap items-center gap-4 rounded-xl p-4 text-sm">
       <strong>{formatDate(row.date)}</strong>
       <div className="flex-1">{row.shop||row.name}<div className="text-subtle">{row.route??"No route"} / {row.number}</div></div>
       <a href={"tel:"+row.phone} className="text-primary">{row.phone}</a>
-      <Link className={buttonVariants({variant:"outline",size:"sm"})} href={"/orders/"+row.id+"#month-"+month}>{row.status}</Link>
+      <Link className={buttonVariants({variant:"outline",size:"sm"})} href={"/orders/"+row.id+"#month-"+row.billingMonth}>{row.status}</Link>
     </div>)}
   </div>;
 }

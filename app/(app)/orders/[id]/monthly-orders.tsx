@@ -71,9 +71,8 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
   const skipped=calls.filter(c=>!c.childId && !c.sampleId).length;
   const sampleMonths=calls.filter(c=>c.sampleId).length;
   const children=calls.filter(c=>c.childId);
-  const dates=scheduleDates(order,skipped);
-  const skippedMonths=new Set(calls.filter(c=>!c.childId && !c.sampleId).map(c=>c.month.slice(0,7)));
-  const sequence=new Map(dates.filter(d=>!skippedMonths.has(d.slice(0,7))).map((d,i)=>[d,i+1]));
+  const dates=plan?.rows.map(row => row.date) ?? scheduleDates(order,skipped);
+
   return <Card id="monthly" className="overflow-hidden">
     <CardHeader>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -91,10 +90,11 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
     </CardHeader>
     <Table>
       <THead><TR><TH>Month</TH><TH>Package</TH><TH>Delivery</TH><TH>Status</TH><TH>Payment</TH><TH className="text-right">Action</TH></TR></THead>
-      <TBody>{dates.map(date=>{
-        const month=date.slice(0,7);
+      <TBody>{dates.map((date,index)=>{
+        const month=plan?.rows[index].month ?? date.slice(0,7);
+        const sequence=plan?.rows[index].seq ?? index + 1;
         const call=calls.find(c=>c.month.startsWith(month));
-        const original=order.deliveryDate.startsWith(month);
+        const original=!call && sequence===1;
         const displayNumber=call?.id && !call.number?.startsWith(order.number+"-")
           ? subOrderNumber(order.number,children.indexOf(call)+1) : call?.number;
         const row=original?order:call;
@@ -107,7 +107,7 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
         const products=contents(items.filter(l=>l.orderId===(row?.id??order.id)));
         const routes=options.map(r=>({id:r.id,name:r.code+" / "+r.name,booked:r.days.some(d=>d.vehicleId && d.date===date)}));
         if(sampleUsed && call) return <TR id={"month-"+month} key={month}>
-          <TD className="whitespace-nowrap"><strong>{formatDate(date)}</strong><div className="text-xs text-subtle">Month {sequence.get(date)} / {order.peopleCount} · sample</div></TD>
+          <TD className="whitespace-nowrap"><strong>{formatDate(date)}</strong><div className="text-xs text-subtle">Month {sequence} / {order.peopleCount} · sample</div></TD>
           <TD><span className="font-medium">Sample used</span>
             <div className="text-xs">{showSamples?<Link className="font-semibold text-primary" href={"/samples?id="+call.sampleId}>SMP-{call.sampleNumber}</Link>:<strong>SMP-{call.sampleNumber}</strong>}
               {call.sampleName && <span className="block max-w-56 text-subtle">{call.sampleName}</span>}</div></TD>
@@ -123,7 +123,7 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
           const change=manage && !!call?.id && trip?.status==="assigned" && !trip.loaded && !trip.sent;
           const status=trip?DELIVERY_STATUS[trip.status]:row?.status?ORDER_STATUS[row.status]:null;
           return <TR id={i===0?"month-"+month:undefined} key={month+i}>
-            <TD className="whitespace-nowrap"><strong>{formatDate(date)}</strong><div className="text-xs text-subtle">{skipped?"Skipped":"Month "+sequence.get(date)+" / "+order.peopleCount}</div></TD>
+            <TD className="whitespace-nowrap"><strong>{formatDate(date)}</strong><div className="text-xs text-subtle">{skipped?"Skipped":"Month "+sequence+" / "+order.peopleCount}</div></TD>
             <TD>{skipped?"-":<details className="max-w-56"><summary className="cursor-pointer font-medium">{name}</summary>
               <div className="mt-1 text-xs text-subtle">{products}</div></details>}
               {row?.id && <Link href={"/orders/"+row.id} className="block whitespace-nowrap text-xs font-semibold text-primary">
@@ -137,7 +137,7 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
             <TD><Badge variant={skipped?"muted":waiting?"warning":status?.variant??"muted"}>{skipped?"Skipped":waiting?"Awaiting call":status?.label??"Scheduled"}</Badge>
               {call && <div className="mt-1 text-xs text-subtle" title={call.calledBy}>{formatDateTime(call.calledAt)}</div>}</TD>
             <TD className="whitespace-nowrap">{i===0?paidCell(month,skipped):null}</TD>
-            <TD className="text-right">{canCall || change?<MonthlyCall id={order.id} date={date} routes={routes} vehicles={vehicles} originalVehicle={originalVehicle} phone={order.contactPhone}
+            <TD className="text-right">{canCall || change?<MonthlyCall id={order.id} date={date} month={month} routes={routes} vehicles={vehicles} originalVehicle={originalVehicle} phone={order.contactPhone}
               first={original} packages={packages} current={name} childId={change?call?.id??undefined:undefined} samples={original?[]:samples}/>:
               completed?<Link className="font-semibold text-primary" href={"/deliveries/"+trip.id+"/bill"}>View bill</Link>:
               trip?<Link className="text-primary" href={"/deliveries/"+trip.id}>View</Link>:"-"}</TD>

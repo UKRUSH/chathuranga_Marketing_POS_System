@@ -1,6 +1,6 @@
 import { cache, Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
+import { DateControls, InventoryFilters, StockControls } from "./live-filters";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -12,9 +12,7 @@ import {
   PackageX,
   Plus,
   RotateCcw,
-  Search,
   ShieldAlert,
-  SlidersHorizontal,
   Truck,
   Wallet,
   X,
@@ -23,10 +21,9 @@ import {
 import { AccessDenied } from "@/components/access-denied";
 import { ProductImage } from "@/components/product-image";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input, Select } from "@/components/ui/input";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton, TableSkeleton } from "@/components/ui/skeleton";
@@ -38,7 +35,8 @@ import { PrintButton } from "@/components/print-portal";
 import { BackordersPrint } from "./backorders-print";
 import { categoryOptions } from "@/lib/data/products";
 import { firstParam, parsePage } from "@/lib/data/search";
-import { formatDate, formatMoney, formatRelative } from "@/lib/format";
+import { isIsoDate } from "@/lib/route-labels";
+import { todayIso, formatDate, formatMoney, formatRelative } from "@/lib/format";
 import { requestTime } from "@/lib/now";
 import { formatQty, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
@@ -48,7 +46,22 @@ export const metadata: Metadata = { title: "Inventory" };
 type Props = PageProps<"/inventory">;
 
 /** The summary feeds both the tiles and the filter chip counts: query it once per request. */
-const getSummary = cache(inventorySummary);
+const getSummary = cache((from: string, to: string) => inventorySummary({ from, to }));
+
+function dateRange(sp: Awaited<Props["searchParams"]>) {
+  const start = firstParam(sp.from);
+  const end = firstParam(sp.to);
+  const from = isIsoDate(start) ? start : "";
+  const to = isIsoDate(end) ? end : "";
+  return from && to && from > to ? { from: to, to: from } : { from, to };
+}
+
+function stockLink(stock: string, dates: ReturnType<typeof dateRange>) {
+  const params = new URLSearchParams({ stock });
+  if (dates.from) params.set("from", dates.from);
+  if (dates.to) params.set("to", dates.to);
+  return "/inventory?" + params.toString();
+}
 
 const STOCK_FILTERS = {
   backorder: "Orders waiting",
@@ -73,15 +86,36 @@ export default function InventoryPage({ searchParams }: Props) {
         }
       />
       <Suspense fallback={<SummarySkeleton />}>
-        <Summary />
+        <InventoryContent searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function InventoryContent({ searchParams }: Pick<Props, "searchParams">) {
+  const { allowed } = await authorize("inventory.view");
+  if (!allowed) return <AccessDenied />;
+  const sp = await searchParams;
+  const stock = firstParam(sp.stock);
+  const initial = {
+    ...dateRange(sp),
+    q: (Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? "",
+    category: firstParam(sp.category),
+    stock: Object.hasOwn(STOCK_FILTERS, stock) ? stock : "",
+  };
+  return (
+    <InventoryFilters initial={initial}>
+      <DateControls today={todayIso()} />
+      <Suspense fallback={<SummarySkeleton />}>
+        <Summary searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={null}>
-        <Backorders />
+        <Backorders searchParams={searchParams} />
       </Suspense>
       <Suspense fallback={<TableSkeleton rows={10} />}>
         <StockTable searchParams={searchParams} />
       </Suspense>
-    </>
+    </InventoryFilters>
   );
 }
 
@@ -113,17 +147,18 @@ const TONE_ICON: Record<Tone, string> = {
   muted: "bg-foreground/6 text-subtle",
 };
 
-async function Summary() {
+async function Summary({ searchParams }: Pick<Props, "searchParams">) {
   const { user, allowed } = await authorize("inventory.view");
   if (!allowed) return null;
-  const s = await getSummary();
+  const dates = dateRange(await searchParams);
+  const s = await getSummary(dates.from, dates.to);
   const healthy = Math.max(0, s.inStock - s.low);
   const pct = (n: number) => (s.products ? Math.round((n / s.products) * 1000) / 10 : 0);
 
   const tiles: { label: string; value: string | number; hint: string; icon: LucideIcon; tone: Tone; href?: string }[] = [
-    { label: "In stock", value: `${s.inStock} / ${s.products}`, hint: `${pct(s.inStock)}% of active products`, icon: PackageCheck, tone: "success", href: "/inventory?stock=in" },
-    { label: "Low stock", value: s.low, hint: "At or below alert level", icon: AlertTriangle, tone: s.low ? "warning" : "muted", href: "/inventory?stock=low" },
-    { label: "Out of stock", value: s.out, hint: "Nothing available to sell", icon: PackageX, tone: s.out ? "danger" : "muted", href: "/inventory?stock=out" },
+    { label: "In stock", value: `${s.inStock} / ${s.products}`, hint: `${pct(s.inStock)}% of active products`, icon: PackageCheck, tone: "success", href: stockLink("in", dates) },
+    { label: "Low stock", value: s.low, hint: "At or below alert level", icon: AlertTriangle, tone: s.low ? "warning" : "muted", href: stockLink("low", dates) },
+    { label: "Out of stock", value: s.out, hint: "Nothing available to sell", icon: PackageX, tone: s.out ? "danger" : "muted", href: stockLink("out", dates) },
     {
       label: "Awaiting approval",
       value: s.pendingAdjustments,
@@ -136,9 +171,9 @@ async function Summary() {
   ];
 
   const segments = [
-    { key: "healthy", label: "Healthy", n: healthy, href: "/inventory?stock=in" },
-    { key: "low", label: "Low", n: s.low, href: "/inventory?stock=low" },
-    { key: "out", label: "Out", n: s.out, href: "/inventory?stock=out" },
+    { key: "healthy", label: "Healthy", n: healthy, href: stockLink("in", dates) },
+    { key: "low", label: "Low", n: s.low, href: stockLink("low", dates) },
+    { key: "out", label: "Out", n: s.out, href: stockLink("out", dates) },
   ];
 
   return (
@@ -221,13 +256,14 @@ function SummarySkeleton() {
  * Orders may be confirmed with too little stock. What they still need is listed here, most
  * urgent first; it is reserved for them automatically (oldest order first) when stock arrives.
  */
-async function Backorders() {
+async function Backorders({ searchParams }: Pick<Props, "searchParams">) {
   const { user, allowed } = await authorize("inventory.view");
   if (!allowed) return null;
-  const [all, totals] = await Promise.all([backorderProducts(500), backorderTotals()]);
+  const dates = dateRange(await searchParams);
+  const [all, totals] = await Promise.all([backorderProducts(500, dates), backorderTotals(dates)]);
   if (!all.length) return null;
   const rows = all.slice(0, 8);
-  const lines = await backorderLines();
+  const lines = await backorderLines(1000, dates);
   const manage = can(user.role, "inventory.manage");
   const canReport = can(user.role, "reports.view");
   return (
@@ -250,7 +286,7 @@ async function Backorders() {
         <div className="flex flex-wrap gap-2">
           <PrintButton label="Print (A4)" />
           {totals.products > rows.length && (
-            <Link href="/inventory?stock=backorder" className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={stockLink("backorder", dates)} className={buttonVariants({ variant: "outline", size: "sm" })}>
               All {totals.products}
             </Link>
           )}
@@ -305,7 +341,7 @@ async function Backorders() {
           ))}
         </TBody>
       </Table>
-      <BackordersPrint products={all} lines={lines} preparedBy={user.fullName} />
+      <BackordersPrint dates={dates} products={all} lines={lines} preparedBy={user.fullName} />
     </section>
   );
 }
@@ -346,22 +382,25 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
   if (!allowed) return <AccessDenied />;
 
   const sp = await searchParams;
+  const dates = dateRange(sp);
   const q = firstParam(sp.q);
   const category = firstParam(sp.category);
   const stockParam = firstParam(sp.stock);
-  const stock: StockFilter | "" = stockParam in STOCK_FILTERS ? (stockParam as StockFilter) : "";
+  const stock: StockFilter | "" = Object.hasOwn(STOCK_FILTERS, stockParam) ? (stockParam as StockFilter) : "";
   const page = parsePage(sp.page);
   const [{ rows, total }, categories, summary] = await Promise.all([
-    listStock({ q, categoryId: category, stock, page }),
+    listStock({ ...dates, q, categoryId: category, stock, page }),
     categoryOptions(),
-    getSummary(),
+    getSummary(dates.from, dates.to),
   ]);
   const showCost = canSeeCost(user.role);
-  const filtered = Boolean(q || category || stock);
+  const filtered = Boolean(q || category || stock || dates.from || dates.to);
   const now = requestTime();
 
   const href = (overrides: { q?: string; category?: string; stock?: string; page?: number }) => {
     const params = new URLSearchParams();
+    if (dates.from) params.set("from", dates.from);
+    if (dates.to) params.set("to", dates.to);
     const merged = { q, category, stock, page: 1, ...overrides };
     if (merged.q) params.set("q", merged.q);
     if (merged.category) params.set("category", merged.category);
@@ -385,41 +424,12 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form action="/inventory" className="inv-toolbar grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_15rem_auto]">
-        {stock && <input type="hidden" name="stock" value={stock} />}
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
-          <Input name="q" type="search" defaultValue={q} placeholder="Search name, SKU or barcode…" aria-label="Search stock" className="pl-11" />
-        </div>
-        <Select name="category" defaultValue={category} aria-label="Category">
-          <option value="">All categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-        <div className="flex gap-2">
-          <Button type="submit" variant="secondary" className="flex-1 md:flex-none">
-            <SlidersHorizontal /> Apply
-          </Button>
-          {filtered && (
-            <Link href="/inventory" className={buttonVariants({ variant: "ghost", size: "icon" })} aria-label="Clear filters" title="Clear filters">
-              <RotateCcw />
-            </Link>
-          )}
-        </div>
-      </Form>
-
-      <nav aria-label="Stock level" className="inv-chips flex flex-wrap gap-1.5 border-b border-border bg-[var(--surface-muted-bg)] px-4 py-2.5 sm:px-5">
-        {(["", ...(summary.backorderProducts || stock === "backorder" ? (["backorder"] as const) : []), "in", "low", "out", "damaged"] as const).map((k) => (
-          <Link key={k || "all"} href={href({ stock: k })} aria-current={stock === k ? "page" : undefined} className="inv-chip" data-kind={k || "all"} data-active={stock === k ? "" : undefined}>
-            {k && <span className="inv-chip-dot" aria-hidden />}
-            {k ? STOCK_FILTERS[k] : "All products"}
-            <span className="inv-chip-count">{chipCounts[k]}</span>
-          </Link>
-        ))}
-      </nav>
+      <StockControls
+        categories={categories}
+        levels={(["", "backorder", "in", "low", "out", "damaged"] as const)
+          .filter(k => k !== "backorder" || summary.backorderProducts || stock === "backorder")
+          .map(key => ({ key, label: key ? STOCK_FILTERS[key] : "All products", count: chipCounts[key] }))}
+      />
 
       {total > 0 && (
         <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">
@@ -522,7 +532,7 @@ async function StockTable({ searchParams }: Pick<Props, "searchParams">) {
                     <TD className="text-xs whitespace-nowrap text-subtle">
                       <span className="inline-flex items-center gap-1.5">
                         <Clock className="size-3.5 opacity-60" aria-hidden />
-                        {r.lastMovementAt ? formatRelative(r.lastMovementAt, now) : "Never"}
+                        {r.lastMovementAt ? (dates.from || dates.to ? formatDate(r.lastMovementAt) : formatRelative(r.lastMovementAt, now)) : "Never"}
                       </span>
                     </TD>
                   </TR>

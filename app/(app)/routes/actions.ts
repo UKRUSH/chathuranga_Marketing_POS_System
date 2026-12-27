@@ -9,6 +9,7 @@ import { can } from "@/lib/auth/permissions";
 import { invalidate } from "@/lib/cache";
 import { assignableCustomers, type AssignableCustomer } from "@/lib/data/routes";
 import { getDb, schema, type Transaction } from "@/lib/db";
+import { changeRouteSchedule, ScheduleError } from "@/lib/route-schedule";
 import { todayIso } from "@/lib/format";
 import { formatVisitDate, isIsoDate, MAX_VISIT_DATES, sortDates } from "@/lib/route-labels";
 import { applyRouteVehicle, lockRoute, nextStop, renumberStops, vehicleForNewDays } from "@/lib/routes";
@@ -152,6 +153,32 @@ async function replaceUpcomingVisits(tx: Transaction, route: { id: string; vehic
       .onConflictDoNothing();
   }
   return { before: current.length, added, removed };
+}
+
+export async function rescheduleRoute(routeId: string, from: string | null, date: string, permanent: boolean): Promise<FormState> {
+  const auth = await authorizeAction("routes.manage");
+  if (!auth.ok) return { status: "error", message: auth.error };
+  if (!UUID_RE.test(routeId) || !isIsoDate(date) || (from !== null && !isIsoDate(from)) || typeof permanent !== "boolean")
+    return { status: "error", message: "Choose a valid route and date." };
+  const db = await getDb();
+  try {
+    await db.transaction(async tx => {
+      const result = await changeRouteSchedule(tx, routeId, todayIso(), from, date, permanent);
+      await audit({
+        actor: actorOf(auth.user), action: "route.update", entityType: "route", entityId: routeId,
+        summary: result.name + " visit changed to " + date + (permanent ? " and every month after" : " for one month"),
+        metadata: { from, date, permanent, moves: result.moves },
+      }, tx);
+    });
+  } catch (error) {
+    if (error instanceof ScheduleError) return { status: "error", message: error.message };
+    throw error;
+  }
+  refresh();
+  revalidatePath("/orders", "layout");
+  revalidatePath("/deliveries", "layout");
+  revalidatePath("/vehicles", "layout");
+  return { status: "success" };
 }
 
 /** Adds or removes one visit date from the route's calendar (today or later). */
