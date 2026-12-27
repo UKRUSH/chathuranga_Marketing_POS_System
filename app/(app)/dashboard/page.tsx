@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { AuditList } from "@/components/audit-list";
 import { LiveRefresh } from "@/components/dashboard/live-refresh";
+import { DashboardStats } from "@/components/dashboard/stat-visibility";
 import {
   KpiRow,
   OrdersStatusCard,
@@ -134,14 +135,18 @@ async function LiveDashboard() {
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-today">
-        <SectionLabel id="dash-today" title="Today at a glance">
-          <LiveRefresh renderedAt={updated} />
-        </SectionLabel>
+      <DashboardStats
+        key={user.sessionId.slice(0, 12)}
+        heading={
+          <SectionLabel id="dash-today" title="Today at a glance">
+            <LiveRefresh renderedAt={updated} />
+          </SectionLabel>
+        }
+      >
         <Suspense fallback={<Skeleton className="h-32 rounded-xl" />}>
           <KpiRow user={user} today={today} />
         </Suspense>
-      </section>
+      </DashboardStats>
 
       {(showWaiting || showPending) && (
         <section className="grid grid-cols-1 gap-3" aria-labelledby="dash-work">
