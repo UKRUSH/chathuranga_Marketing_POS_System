@@ -4,6 +4,34 @@ import type { ReportResult } from "./reports/types";
 
 type Entry = typeof outletEvents.$inferSelect;
 
+export function productIncome(events: Entry[]) {
+  const products = new Map<string, {
+    id: string; name: string; unit: string; qty: number; gross: number; discount: number;
+  }>();
+  for (const sale of events) {
+    if (sale.kind !== "sale") continue;
+    const cents = sale.lines.map(l => Math.round(Math.round(l.price * 100) * l.qty));
+    const gross = cents.reduce((a,b) => a + b, 0);
+    const discount = Math.round(sale.discount * 100);
+    // Round cumulative shares so even a one-cent discount reconciles to the bill.
+    let running = 0, allocated = 0;
+    sale.lines.forEach(({id,name,unit,qty}, i) => {
+      running += cents[i];
+      const share = gross ? Math.round(discount * (running / gross)) : 0;
+      const row = products.get(id) ?? {id,name,unit,qty:0,gross:0,discount:0};
+      row.qty += qty;
+      row.gross += cents[i];
+      row.discount += share - allocated;
+      allocated = share;
+      products.set(id, row);
+    });
+  }
+  return Array.from(products.values(), row => ({
+    ...row, gross: row.gross / 100, discount: row.discount / 100,
+    income: (row.gross - row.discount) / 100,
+  })).sort((a,b) => b.income - a.income || a.name.localeCompare(b.name));
+}
+
 export function outletTotals(events: Entry[]) {
   let income = 0, expenses = 0, discounts = 0, bills = 0;
   for (const event of events) {

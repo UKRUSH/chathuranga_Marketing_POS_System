@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { flushSync } from "react-dom";
-import { outletReport, outletTotals } from "@/lib/outlet-finance";
-import { formatCell, isNumeric } from "@/lib/reports/format";
+import { outletTotals } from "@/lib/outlet-finance";
+import { FinancePrint } from "./finance-print";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { PrintPortal } from "@/components/print-portal";
@@ -37,41 +37,20 @@ function summarize(event:Event) {
   return event.lines.map(l=>l.name+" × "+l.qty+" "+l.unit).join(", ");
 }
 
-function FinancePrint({data}: {data: ReturnType<typeof outletReport>}) {
-  const table = data.tables[0];
-  return <article className="bg-white text-[10pt] text-black">
-    <style>{`@media print { @page { size: A4 landscape !important; margin: 12mm !important; } }`}</style>
-    <h1 className="text-xl font-bold">{BUSINESS.name} · {data.title}</h1>
-    <p className="mb-4">{data.subtitle}</p>
-    <dl className="mb-5 grid grid-cols-4 gap-3">
-      {data.figures?.map(f=><div key={f.label} className="rounded-lg border border-gray-400 p-3">
-        <dt>{f.label}</dt><dd className="text-base font-bold tabular-nums">{f.value}</dd>
-      </div>)}
-    </dl>
-    <table className="w-full table-fixed text-left text-[9pt] tabular-nums [overflow-wrap:anywhere]">
-      <thead><tr className="border-y border-black">
-        {table.columns.map(c=><th key={c.key} className={isNumeric(c.format)?"p-2 text-right":"p-2"}>{c.label}</th>)}
-      </tr></thead>
-      <tbody>
-        {!table.rows.length && <tr><td colSpan={table.columns.length} className="py-4">{table.empty}</td></tr>}
-        {[...table.rows, ...(table.totals ? [table.totals] : [])].map((r,i)=>
-          <tr key={i} className={"break-inside-avoid border-b border-gray-300 "+(r===table.totals?"font-bold":"")}>
-            {table.columns.map(c=><td key={c.key} className={isNumeric(c.format)?"p-2 text-right align-top":"p-2 align-top"}>
-              {r[c.key]!=null && formatCell(r[c.key],c.format)}
-            </td>)}
-          </tr>)}
-      </tbody>
-    </table>
-    {data.notes?.map(n=><p key={n} className="mt-4 text-xs">{n}</p>)}
-  </article>;
-}
-
 export function Workspace({now,requests,admin,locations,current,stock,warehouse,assets,history,staff}:Props) {
-  const [printingFinance,setPrintingFinance] = useState(false);
-  function printFinance() {
-    // Mount the financial report in the print portal before Chrome snapshots the page.
-    flushSync(()=>setPrintingFinance(true));
-    try { window.print(); } finally { setPrintingFinance(false); }
+  const [printing,setPrinting] = useState<{finance:boolean;at:Date}|null>(null);
+  async function printReport(finance:boolean) {
+    flushSync(()=>setPrinting({finance,at:new Date()}));
+    try {
+      const sheet=document.querySelector<HTMLImageElement>(".print-root .letterhead-sheet");
+      if(!sheet) throw new Error("Missing letterhead");
+      await Promise.all([sheet.decode(),document.fonts.ready]);
+      if(sheet.isConnected) window.print();
+    } catch {
+      setError("The report letterhead could not load. Please try printing again.");
+    } finally {
+      setPrinting(null);
+    }
   }
   const router = useRouter();
   const [busy,start] = useTransition();
@@ -209,7 +188,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
   const report = <div className="grid min-w-0 gap-3">
     <h2 className={heading}>{current.name} · Activity report</h2>
     <p>{from || "Beginning"} – {to || "Latest"} · {filter ? labels[filter as Event["kind"]] : "All activity"}</p>
-    <div className="hidden print:block">{statistics}</div>
+
     {!events.length && <p>No matching activity.</p>}
     {events.map(e=><div key={e.id} className={row+" break-inside-avoid"}>
       <div className="min-w-0 flex-1">
@@ -287,8 +266,9 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
       {receipt ? <>
         <style>{`@media print { @page { size: ${paperSize} !important; margin: 0 } }`}</style>
         {receipt}
-      </> : printingFinance ? <FinancePrint data={outletReport(current.name,from,to,period)} />
-        : <div className="bg-white p-[10mm] text-sm text-black">{report}</div>}
+      </> : <FinancePrint outlet={current} from={from} to={to} events={printing?.finance?period:events}
+          totals={totals} printed={printing?.at}
+          activity={printing?.finance?undefined:{stock,assets,labels,filter:filter?labels[filter as Event["kind"]]:"All activity"}}/>}
     </PrintPortal>}
     <section className="surface min-w-0 rounded-xl">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
@@ -571,13 +551,13 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
             <option value="">All activity</option>
             {Object.entries(labels).filter(([key])=>key!=="sale").map(([key,value])=><option key={key} value={key}>{value}</option>)}
           </Select>
-          <Button variant="outline" onClick={()=>window.print()}>Print activity</Button>
+          <Button variant="outline" disabled={!!printing} onClick={()=>printReport(false)}>Print activity</Button>
         </div>
         <section className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className={heading}>{current.name} · {from || to ? "Selected period" : "All time"}</h2>
             {from && to && from>to ? <p role="alert">Check the date range.</p> :
-              <Button onClick={printFinance}>Income &amp; expenses · Print / Save PDF</Button>}
+              <Button disabled={!!printing} onClick={()=>printReport(true)}>Income &amp; expenses · Print / Save PDF</Button>}
           </div>
           {statistics}
           {filter && <p className="text-xs text-subtle">The activity filter applies to the list below. Cards show all sales and expenses for these dates.</p>}
