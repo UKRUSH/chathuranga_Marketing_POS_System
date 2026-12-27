@@ -8,7 +8,6 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { formatQty, qtyTotal } from "@/lib/products";
 import { cn } from "@/lib/utils";
 
-const plain = (n: number) => formatMoney(n).replace("Rs ", "");
 const METHOD: Record<string, string> = { cash: "Cash", card: "Card", cheque: "Cheque", bank_transfer: "Bank transfer" };
 
 /** The delivery bill: goods handed over, total, paid now, remaining — printed for the customer. */
@@ -17,6 +16,11 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
   const state = data.remaining <= 0.005 ? "Paid in full" : data.paid > 0.005 ? "Part paid" : "On account";
   const totalQty = qtyTotal(data.lines, (l) => l.quantity, (l) => l.unit);
 
+  const packageDetails = [
+    { label: "Monthly package price", value: formatMoney(data.packagePrice) },
+    { label: "Months", value: String(data.months) },
+  ];
+  const partial = data.status === "partially_delivered";
   if (width === "a4") {
     return (
       <PrintPage>
@@ -33,8 +37,6 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
               <th className="idx">#</th>
               <th>Product</th>
               <th className="num">Qty</th>
-              <th className="num">Price</th>
-              <th className="num">Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -46,8 +48,6 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
                   <span className="sub font-mono">{l.sku}</span>
                 </td>
                 <td className="num">{formatQty(l.quantity, l.unit)}</td>
-                <td className="num">{formatMoney(l.unitPrice)}</td>
-                <td className="num font-semibold">{formatMoney(l.amount)}</td>
               </tr>
             ))}
           </tbody>
@@ -58,14 +58,13 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
                 {data.lines.length} item{data.lines.length === 1 ? "" : "s"}
               </td>
               <td className="num">{totalQty}</td>
-              <td colSpan={2} />
             </tr>
           </tfoot>
         </table>
         <DocTotals
           rows={[
-            ...(data.orderDiscount > 0 ? [{ label: "Order discount", value: `−${formatMoney(data.orderDiscount)}` }] : []),
-            { label: data.monthly?"Order total":"Total", value: formatMoney(data.total), tone: "grand" as const },
+            ...packageDetails,
+            { label: partial ? "Delivered value" : "Order total", value: formatMoney(data.total), tone: "grand" as const },
             { label: `Paid now${paidHow ? ` (${paidHow})` : ""}`, value: formatMoney(data.paid) },
             { label: data.monthly?"Order remaining":"Remaining on this bill", value: formatMoney(data.remaining), tone: "strong" as const },
             { label: "Your total balance", value: formatMoney(Math.max(0, data.accountBalance)), tone: "muted" as const },
@@ -111,27 +110,20 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
       <Dash />
       <p className="flex justify-between font-bold">
         <span>Item</span>
-        <span>Amount</span>
+        <span>Qty</span>
       </p>
       <Dash />
       {data.lines.map((l, i) => (
-        <div key={l.id} className="mb-1.5">
-          <p className="font-sans font-semibold">
-            {i + 1}. {l.productName}
-          </p>
-          <p className="flex justify-between gap-2 pl-[1.2em]">
-            <span>
-              {formatQty(l.quantity, l.unit)} × {plain(l.unitPrice)}
-            </span>
-            <span className="font-semibold">{plain(l.amount)}</span>
-          </p>
+        <div key={l.id} className="mb-1.5 flex justify-between gap-2 font-sans">
+          <span className="font-semibold">{i + 1}. {l.productName}</span>
+          <span className="shrink-0">{formatQty(l.quantity, l.unit)}</span>
         </div>
       ))}
       <Dash />
       <Row label="Items" value={totalQty ? `${data.lines.length} · ${totalQty}` : `${data.lines.length}`} />
-      {data.orderDiscount > 0 && <Row label="Order discount" value={`−${formatMoney(data.orderDiscount)}`} />}
+      {packageDetails.map(row => <Row key={row.label} {...row} />)}
       <p className="my-1 flex justify-between gap-2 border-y-2 border-black py-1 font-sans text-[1.35em] font-extrabold">
-        <span>{data.monthly?"ORDER TOTAL":"TOTAL"}</span>
+        <span>{partial ? "DELIVERED VALUE" : "ORDER TOTAL"}</span>
         <span>{formatMoney(data.total)}</span>
       </p>
       <Row label={`Paid now${paidHow ? ` (${paidHow})` : ""}`} value={formatMoney(data.paid)} bold />

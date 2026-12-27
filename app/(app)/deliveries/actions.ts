@@ -7,6 +7,7 @@ import { invalidate } from "@/lib/cache";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { canWorkOnTeam } from "@/lib/data/delivery";
+import { deliveryInstallment, planMonths } from "@/lib/data/plan-months";
 import { routeDayTeam } from "@/lib/data/routes";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import type { OrderStatus } from "@/lib/db/schema";
@@ -298,7 +299,7 @@ export type DeliveryOutcomeInput = {
   receiverName: string;
   note: string;
   /** Money collected at the door (Part 8). Omitted = the full value in cash. */
-  payment?: { method: "cash" | "card" | "cheque" | "none"; amount: string; chequeNo?: string; chequeDate?: string; bankName?: string; reference?: string };
+  payment?: { method: "cash" | "card" | "cheque" | "none"; amount: string; installmentDue?: number; chequeNo?: string; chequeDate?: string; bankName?: string; reference?: string };
 };
 
 /** Records what was handed over. All of it → Delivered; some of it → Partly delivered. */
@@ -396,7 +397,13 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
       // Money already paid on this order (a monthly plan paid in advance) comes off what is collected now.
       const own=parent?null:await lockedDue(tx,{orderId:order.id});
       const limit=parent?Math.max(0,parent.due):Math.max(0,Math.min(deliveredValue,round2(own!.due)));
-      const collected = payMethod === "none" ? 0 : amountText === "" ? limit : parseMoney(amountText);
+      const monthly = !!parent || order.peopleCount > 1;
+      const plan = monthly ? await planMonths(parentId ?? order.id, tx) : null;
+      const installment = plan ? deliveryInstallment(plan, delivery.id, delivery.deliveryDate) : null;
+      if (monthly && (!installment || (pay.installmentDue != null && pay.installmentDue !== installment.due)))
+        throw new DeliveryError("The monthly payment changed. Refresh this delivery before collecting.");
+      const dueNow = Math.min(limit, installment?.due ?? limit);
+      const collected = payMethod === "none" ? 0 : amountText === "" ? dueNow : parseMoney(amountText);
       if (Number.isNaN(collected) || collected < 0) throw new DeliveryError("Enter the amount collected (0 if nothing).");
       if (collected > limit + 0.005) throw new DeliveryError(`Collect at most ${formatMoney(limit)} for this delivery. Older balances are collected with "Record payment".`);
       if (payMethod === "cheque" && collected > 0) {
@@ -404,9 +411,10 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
         if (!/^\d{4}-\d{2}-\d{2}$/.test(String(pay.chequeDate ?? ""))) throw new DeliveryError("Enter the date on the cheque.");
         if (!String(pay.bankName ?? "").trim()) throw new DeliveryError("Enter the cheque's bank.");
       }
-      const onAccount = round2(limit - collected);
+      // Future installments are scheduled payments, not credit extended on this visit.
+      const onAccount = Math.max(0, round2(dueNow - collected));
       // Kept on the delivery for its bill: total, paid now, remaining.
-      await tx.update(schema.deliveries).set({ collectedAmount: collected, planRemaining: parent || order.peopleCount>1 ? round2(limit+(parent?.pending??0)-(payMethod==="cheque"?0:collected)) : null }).where(eq(schema.deliveries.id, delivery.id));
+      await tx.update(schema.deliveries).set({ collectedAmount: collected, planRemaining: monthly ? round2(limit - collected) : null }).where(eq(schema.deliveries.id, delivery.id));
       // The delivery is already marked delivered above, so its value is in the balance: count it once.
       if (!parent && onAccount > 0.005) await assertCreditLimit(tx, order.customerId, onAccount, deliveredValue);
       if (collected > 0) {
@@ -424,7 +432,7 @@ export async function completeDelivery(deliveryId: string, input: DeliveryOutcom
           referenceNo: payMethod === "card" ? String(pay.reference ?? "").trim().slice(0, 60) || null : null,
           notes: `Collected on delivery ${delivery.number}`,
           receivedAt: now,
-          planMonth: link?.month ?? (order.peopleCount > 1 ? delivery.deliveryDate.slice(0, 7) + "-01" : null),
+          planMonth: installment ? installment.month + "-01" : link?.month ?? null,
           allocations: [{ orderId: parentId ?? order.id, amount: collected }],
         });
       }

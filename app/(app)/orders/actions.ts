@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
 import { redirect } from "next/navigation";
 import { nextOrderNumber } from "@/lib/order-number";
-import { groupPrice, peopleValue } from "@/lib/order-amounts";
+import { monthlyPricing, packageAmounts } from "@/lib/order-amounts";
 import { audit } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { orderProductByCode, searchOrderProducts, type OrderProduct } from "@/lib/data/orders";
@@ -20,11 +20,10 @@ import { fillBackorders, releaseOrderLines, reserveOrderLines, StockError, type 
 import { formatQty } from "@/lib/products";
 import { notify } from "@/lib/notifications";
 import { CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
-import { parseMoney, parseQuantity } from "@/lib/products";
+import { parseQuantity } from "@/lib/products";
 import { orderHeaderSchema, validationError, type FormState } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 function refresh(id?: string, customerId?: string) {
   invalidate("orders", "stock", "customers", "deliveries", "notifications");
@@ -66,7 +65,7 @@ export async function findOrderProductByCode(code: string): Promise<OrderProduct
 
 /* ---------------- Validation ---------------- */
 
-type RawLine = { productId?: unknown; quantity?: unknown; unitPrice?: unknown; discount?: unknown };
+type RawLine = { productId?: unknown; quantity?: unknown };
 
 type ParsedOrder = {
   header: {
@@ -94,11 +93,6 @@ type ParsedOrder = {
   total: number;
 };
 
-/**
- * Validates the whole order against current product data. Prices can be changed and discounted
- * per line or on the whole order, but never below each product's lowest allowed price
- * (or its selling price when no lowest price is set).
- */
 async function parseOrder(
   formData: FormData,
   opts: { requireFutureDate: boolean; existingAreaId?: string | null },
@@ -110,13 +104,18 @@ async function parseOrder(
     areaId: formData.get("areaId") ?? "",
     contactPhone: formData.get("contactPhone") ?? "",
     notes: formData.get("notes") ?? "",
-    orderDiscount: formData.get("orderDiscount") ?? "",
   });
   if (!header.success) return { ok: false, state: validationError(header.error) };
   const h = header.data;
   const peopleCount = Number(formData.get("months") ?? 1);
   if (!Number.isSafeInteger(peopleCount) || peopleCount<1 || peopleCount>1200)
     return {ok:false,state:{status:"error",message:"Enter a month count from 1 to 1200."}};
+  const pricing = monthlyPricing(String(formData.get("monthlyPrice") ?? ""), peopleCount);
+  if (!pricing.valid) {
+    return { ok: false, state: { status: "error", fieldErrors: {
+      monthlyPrice: ["Enter a positive monthly package price with up to two decimal places within the order limit."]
+    } } };
+  }
   if (opts.requireFutureDate && h.deliveryDate < todayIso()) {
     return { ok: false, state: { status: "error", fieldErrors: { deliveryDate: ["The delivery date can't be in the past"] } } };
   }
@@ -151,8 +150,6 @@ async function parseOrder(
           name: schema.products.name,
           sku: schema.products.sku,
           unit: schema.products.unit,
-          sellingPrice: schema.products.sellingPrice,
-          minSellingPrice: schema.products.minSellingPrice,
           isActive: schema.products.isActive,
         })
         .from(schema.products)
@@ -161,8 +158,7 @@ async function parseOrder(
   const byId = new Map(products.map((p) => [p.id, p]));
 
   const errors: string[] = [];
-  const lines: ParsedOrder["lines"] = [];
-  let floorTotal = 0;
+  const lines: Omit<ParsedOrder["lines"][number], "unitPrice" | "discount" | "lineTotal">[] = [];
   const seen = new Set<string>();
   for (const [i, l] of raw.entries()) {
     const product = byId.get(String(l.productId ?? ""));
@@ -185,51 +181,13 @@ async function parseOrder(
       errors.push(`${label}: enter a quantity${product.unit === "kg" || product.unit === "l" ? "" : " (whole number)"}.`);
       continue;
     }
-    const unitPrice = parseMoney(String(l.unitPrice ?? ""));
-    if (Number.isNaN(unitPrice) || unitPrice <= 0) {
-      errors.push(`${label}: enter a valid price.`);
-      continue;
-    }
-    const discountText = String(l.discount ?? "").trim();
-    const discount = discountText === "" ? 0 : parseMoney(discountText);
-    const gross = round2(quantity * unitPrice);
-    if (Number.isNaN(discount) || discount > gross) {
-      errors.push(`${label}: the discount can't be more than ${formatMoney(gross)}.`);
-      continue;
-    }
-    const lineTotal = round2(gross - discount);
-    const floor = product.minSellingPrice ?? product.sellingPrice;
-    const lineFloor = round2(quantity * floor);
-    if (lineTotal < lineFloor) {
-      errors.push(
-        product.minSellingPrice == null
-          ? `${label} can't be discounted (no lowest price set) — minimum ${formatMoney(lineFloor)}.`
-          : `${label}: below the lowest allowed price of ${formatMoney(floor)} each (minimum ${formatMoney(lineFloor)} for this line).`,
-      );
-      continue;
-    }
-    floorTotal += lineFloor;
-    lines.push({ productId: product.id, productName: product.name, sku: product.sku, unit: product.unit, quantity, unitPrice, discount: round2(discount), lineTotal });
+    lines.push({ productId: product.id, productName: product.name, sku: product.sku, unit: product.unit, quantity });
   }
   if (errors.length) return { ok: false, state: { status: "error", message: errors.join(" ") } };
 
-  const subtotal = round2(lines.reduce((s,l)=>s+l.lineTotal+l.discount,0));
-  const lineDiscountTotal = round2(lines.reduce((s, l) => s + l.discount, 0));
-  const orderDiscount = round2(h.orderDiscount ?? 0);
-  const total = round2(subtotal - lineDiscountTotal - orderDiscount);
-  if (total < round2(floorTotal)) {
-    return {
-      ok: false,
-      state: {
-        status: "error",
-        fieldErrors: { orderDiscount: [`Too much discount: the order can't go below ${formatMoney(floorTotal)} (lowest allowed prices).`] },
-      },
-    };
-  }
-
-  const billed = lines.map(l=>groupPrice(l,peopleCount));
-  if (![subtotal,orderDiscount,...lines.map(l=>l.unitPrice)].every(n=>Number.isFinite(n) && peopleValue(n,peopleCount)<1e12))
-    return {ok:false,state:{status:"error",message:"The group amount is too large."}};
+  const billed = packageAmounts(lines, pricing.total);
+  if (billed.some(line => line.unitPrice >= 1e12))
+    return { ok: false, state: { status: "error", message: "The package amount is too large for the quantities entered." } };
   const headerData = {
     peopleCount,
     customerId: h.customerId,
@@ -239,7 +197,7 @@ async function parseOrder(
     contactPhone: h.contactPhone!, // required by the schema
     notes: h.notes,
   };
-  return { ok: true, order: { header: headerData, lines:billed, subtotal:peopleValue(subtotal,peopleCount), lineDiscountTotal:peopleValue(lineDiscountTotal,peopleCount), orderDiscount:peopleValue(orderDiscount,peopleCount), total:peopleValue(total,peopleCount) } };
+  return { ok: true, order: { header: headerData, lines: billed, subtotal: pricing.total, lineDiscountTotal: 0, orderDiscount: 0, total:pricing.total } };
 }
 
 /** "Sugar 5 kg, Dhal 2 kg" */
@@ -365,7 +323,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
 
 /* ---------------- Status changes ---------------- */
 
-/** Confirms a saved draft: re-checks prices are still allowed and reserves the stock. */
+/** Confirms a saved draft: re-checks product availability and reserves the stock. */
 export async function confirmOrder(id: string): Promise<FormState> {
   const auth = await authorizeAction("orders.manage");
   if (!auth.ok) return { status: "error", message: auth.error };

@@ -28,7 +28,7 @@ import { unassignDelivery } from "../actions";
 import { AssignDialogButton } from "../assign-dialog";
 import { OutcomeForm } from "./outcome-form";
 import { PlanPayments } from "./plan-payments";
-import { planMonths, planRootOf } from "@/lib/data/plan-months";
+import { deliveryInstallment, planMonths, planRootOf, type MonthlyPlan } from "@/lib/data/plan-months";
 import { BackLink } from "@/components/back-link";
 
 export const metadata: Metadata = { title: "Delivery" };
@@ -67,6 +67,13 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
   const account = canRecord ? await availableCredit(c.id) : null;
   const factor = o.subtotal - o.lineDiscountTotal > 0 ? o.total / (o.subtotal - o.lineDiscountTotal) : 1;
   const completed = d.status === "delivered" || d.status === "partially_delivered";
+  const { orderTotal, months, packagePrice } = data.pricing;
+  const rootId = await planRootOf(o.id);
+  const plan = rootId ? await planMonths(rootId) : null;
+  const installment = plan ? deliveryInstallment(plan, d.id, d.deliveryDate) : null;
+  const partial = d.status === "partially_delivered";
+  const billTotal = partial ? d.deliveredValue : orderTotal;
+  const remaining = d.planRemaining ?? Math.max(0, Math.round((billTotal - d.collectedAmount) * 100) / 100);
   const customerLabel = c.businessName ?? c.name;
   const today = todayIso();
   const teams = manage && d.status === "assigned" ? await teamOptions() : [];
@@ -138,7 +145,10 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           {canRecord ? (
-            <OutcomeForm plan={data.plan} months={o.peopleCount} paidAhead={data.paidAhead}
+            months > 1 && !installment ? (
+              <Card><CardContent>Check the monthly schedule before recording this delivery.</CardContent></Card>
+            ) : <OutcomeForm key={d.id}
+              installment={installment} followUp={!!data.plan} months={months} packagePrice={packagePrice} paidAhead={data.paidAhead}
               deliveryId={d.id}
               lines={items.map(({ item, sku, lineTotal, orderQuantity }) => ({
                 id: item.id,
@@ -184,15 +194,15 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
                   <span className="flex items-center gap-2">
                     <UserCheck className="size-4 text-success" aria-hidden /> Received by <strong>{d.receiverName}</strong> · {formatDateTime(d.completedAt)} · recorded by {d.completedByName}
                   </span>
-                  <span className="text-xl font-extrabold tabular-nums">{formatMoney(d.deliveredValue)}</span>
+                  <span className="font-semibold tabular-nums">Monthly package price {formatMoney(packagePrice)}</span>
                 </div>
               )}
               {completed && (
                 <div className="grid grid-cols-1 gap-3 border-t border-border px-5 py-4 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] sm:items-center sm:px-6">
                   {[
-                    { label: "Total", value: data.plan?.total ?? d.deliveredValue, tone: "" },
+                    { label: partial ? "Delivered value" : "Order total", value: billTotal, tone: "" },
                     { label: "Paid on delivery", value: d.collectedAmount, tone: "" },
-                    { label: "Remaining", value: d.planRemaining ?? Math.max(0, Math.round((d.deliveredValue - d.collectedAmount) * 100) / 100), tone: d.deliveredValue - d.collectedAmount > 0.005 ? "text-destructive" : "" },
+                    { label: "Remaining", value: remaining, tone: remaining > 0.005 ? "text-destructive" : "" },
                   ].map((x) => (
                     <span key={x.label} className="surface-muted grid rounded-lg px-3 py-2">
                       <span className="text-[11px] text-subtle">{x.label}</span>
@@ -207,7 +217,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
               {completed && d.note && <p className="border-t border-border px-5 py-3 text-sm text-subtle sm:px-6">Note: {d.note}</p>}
             </Card>
           )}
-          <PlanPaymentsCard orderId={o.id} deliveryDate={d.deliveryDate} canPay={can(user.role, "payments.manage") || can(user.role, "payments.collect")} linkPayments={can(user.role, "payments.view") || can(user.role, "payments.manage")} />
+          <PlanPaymentsCard plan={plan} current={installment?.month ?? d.deliveryDate.slice(0, 7)} canPay={can(user.role, "payments.manage") || can(user.role, "payments.collect")} linkPayments={can(user.role, "payments.view") || can(user.role, "payments.manage")} />
         </div>
 
         <Card className="animate-in content-start">
@@ -286,8 +296,10 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
               <div className="flex gap-3">
                 <ClipboardList className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                 <div>
-                  <dt className="text-xs font-semibold text-subtle">Order value</dt>
-                  <dd className="font-semibold tabular-nums">{formatMoney(o.total)}</dd>
+                  <dt className="text-xs font-semibold text-subtle">Monthly package price</dt>
+                  <dd className="font-semibold tabular-nums">{formatMoney(packagePrice)}</dd>
+                  <dt className="mt-2 text-xs font-semibold text-subtle">Order total ({months} {months === 1 ? "month" : "months"})</dt>
+                  <dd className="font-semibold tabular-nums">{formatMoney(orderTotal)}</dd>
                   {completed && (
                     <dd className="text-xs">
                       <Link href={`/orders/${o.id}#payments`} className="text-primary hover:underline">
@@ -366,8 +378,10 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
           </table>
           <DocTotals
             rows={[
-              { label: "Order value", value: formatMoney(o.total), tone: completed ? undefined : ("grand" as const) },
-              ...(completed ? [{ label: "Delivered value", value: formatMoney(d.deliveredValue), tone: "grand" as const }] : []),
+              { label: "Monthly package price", value: formatMoney(packagePrice) },
+              { label: "Months", value: String(months) },
+              { label: "Order total", value: formatMoney(orderTotal), tone: partial ? undefined : ("grand" as const) },
+              ...(partial ? [{ label: "Delivered value", value: formatMoney(d.deliveredValue), tone: "grand" as const }] : []),
             ]}
           >
             {!completed && <p className="text-[9pt] text-neutral-700">Please check every item and write the quantity received. Note any damaged or missing items before signing.</p>}
@@ -383,11 +397,8 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
 
 /* ---------------- Monthly plan: months and their payments ---------------- */
 
-async function PlanPaymentsCard({ orderId, deliveryDate, canPay, linkPayments }: { orderId: string; deliveryDate: string; canPay: boolean; linkPayments: boolean }) {
-  const rootId = await planRootOf(orderId);
-  const plan = rootId ? await planMonths(rootId) : null;
+function PlanPaymentsCard({ plan, current, canPay, linkPayments }: { plan: MonthlyPlan | null; current: string; canPay: boolean; linkPayments: boolean }) {
   if (!plan) return null;
-  const current = plan.rows.find((r) => r.trip && r.trip.date === deliveryDate)?.month ?? deliveryDate.slice(0, 7);
   return (
     <Card className="animate-in overflow-hidden" id="plan-payments">
       <CardHeader className="pb-3 sm:pb-3">

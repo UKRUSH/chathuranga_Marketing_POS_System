@@ -442,7 +442,11 @@ export async function getDelivery(id: string, user: CurrentUser) {
   // Paid ahead on this order (a monthly plan paid before delivery): comes off what the rep collects.
   const [own] = plan ? [] : await db.select(orderMoneyColumns()).from(o).where(eq(o.id, row.order.id));
   const paidAhead = own ? Math.max(0, Math.round(-docMoney(own).due * 100) / 100) : 0;
-  return { ...row, items, plan, paidAhead };
+  // Later shipments carry no separate charge. Show the original agreement on every trip.
+  const orderTotal = plan?.total ?? row.order.total;
+  const months = plan?.months ?? row.order.peopleCount;
+  const pricing = { orderTotal, months, packagePrice: Math.round(orderTotal * 100 / months) / 100 };
+  return { ...row, items, plan, paidAhead, pricing };
 }
 
 /** Every delivery attempt for an order (newest first). Scope is applied by the order query. */

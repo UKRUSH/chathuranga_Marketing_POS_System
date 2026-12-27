@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { Database } from "../lib/db";
 import * as s from "../lib/db/schema";
+import { monthlyPricing, packageAmounts } from "../lib/order-amounts";
 import { orderProductsByIds } from "../lib/data/orders";
 import { createPackage, orderPackageOptions, packageLocked, packageVersion, revisePackage } from "../lib/inventory-packages";
 
@@ -30,7 +31,14 @@ async function main() {
     assert.deepEqual(choice.lines,lines);
     const current = await orderProductsByIds(choice.lines.map(l=>l.productId));
     assert.deepEqual(current.map(p=>p.available).sort(),[1,5]);
-    assert.ok(current.every(p=>p.sellingPrice===20));
+    const quote = monthlyPricing("10.01", 3);
+    assert.equal(quote.valid, true);
+    assert.equal(quote.total, 30.03);
+    for (const price of ["", "0", "-1", "1.234", "abc"]) assert.equal(monthlyPricing(price, 3).valid, false);
+    const billed = packageAmounts(lines, quote.total);
+    assert.deepEqual(billed.map(l => l.lineTotal), [15.02, 15.01]);
+    assert.deepEqual(billed.map(l => l.quantity), [12, 12]);
+    assert.ok(current.every(p => !("sellingPrice" in p) && !("minSellingPrice" in p)));
     const state = async()=> (await db.select({v:packageVersion,locked:packageLocked}).from(s.inventoryPackages))[0];
     const {v,locked} = await state();
     assert.equal(locked,false);

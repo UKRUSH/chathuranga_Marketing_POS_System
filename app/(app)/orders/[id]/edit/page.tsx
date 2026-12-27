@@ -53,6 +53,7 @@ async function EditOrder({ params }: Pick<Props, "params">) {
         cancelHref={`/orders/${o.id}`}
         initial={{
           peopleCount: o.peopleCount,
+          monthlyPrice: o.total > 0 ? (o.total / o.peopleCount).toFixed(2) : "",
           customer: {
             id: c.id,
             code: c.code,
@@ -70,22 +71,17 @@ async function EditOrder({ params }: Pick<Props, "params">) {
           areaId: o.areaId ?? "",
           contactPhone: o.contactPhone,
           notes: o.notes ?? "",
-          orderDiscount: o.orderDiscount ? (o.orderDiscount/o.peopleCount).toFixed(2) : "",
-          lines: items.map(({ item, sellingPrice, minSellingPrice, barcode, onHand, reserved }) => ({
+          lines: items.map(({ item, barcode, onHand, reserved }) => ({
             product: {
               id: item.productId,
               name: item.productName,
               sku: item.sku,
               barcode,
               unit: item.unit,
-              sellingPrice,
-              minSellingPrice,
               // A confirmed order's own reservation counts as available to it.
               available: roundQty(onHand - reserved + (confirmed ? item.quantity : 0)),
             },
             quantity: String(item.quantity),
-            unitPrice: (item.unitPrice/o.peopleCount).toFixed(2),
-            discount: item.discount ? (item.discount/o.peopleCount).toFixed(2) : "",
           })),
         }}
       />

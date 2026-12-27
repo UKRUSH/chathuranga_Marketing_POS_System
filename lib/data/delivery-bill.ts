@@ -19,22 +19,14 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
 
   const lines = items
     .filter((x) => x.item.deliveredQuantity > 0)
-    .map((x) => {
-      const unitPrice = x.unitPrice ?? 0;
-      const net = x.lineTotal != null && x.orderQuantity ? x.lineTotal / x.orderQuantity : unitPrice;
-      return {
-        id: x.item.id,
-        productName: x.item.productName,
-        sku: x.sku,
-        unit: x.item.unit,
-        quantity: x.item.deliveredQuantity,
-        unitPrice: round2(net),
-        listPrice: unitPrice,
-        amount: round2(x.item.deliveredQuantity * net),
-      };
-    });
-  const linesTotal = round2(lines.reduce((t, l) => t + l.amount, 0));
-  const total = data.plan?.total ?? d.deliveredValue;
+    .map(({ item, sku }) => ({
+      id: item.id,
+      productName: item.productName,
+      sku,
+      unit: item.unit,
+      quantity: item.deliveredQuantity,
+    }));
+  const total = d.status === "partially_delivered" ? d.deliveredValue : data.pricing.orderTotal;
   const paid = d.collectedAmount;
 
   const db = await getDb();
@@ -50,7 +42,8 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
     ready: true as const,
     number: d.number,
     orderNumber: data.plan?.number ?? o.number,
-    monthly: !!data.plan || o.peopleCount>1,
+    ...data.pricing,
+    monthly: data.pricing.months > 1,
     status: d.status,
     date: d.completedAt ?? d.updatedAt,
     customer: { name: c.businessName ?? c.name, contact: c.businessName ? c.name : null, phone: o.contactPhone, code: c.code, address: o.deliveryAddress },
@@ -59,8 +52,6 @@ export async function getDeliveryBill(deliveryId: string, user: CurrentUser) {
     team: team.name,
     vehicle: vehicle?.registrationNo ?? null,
     lines,
-    /** Order discount share (lines are after their own line discounts). */
-    orderDiscount: round2(Math.max(0, linesTotal - total)),
     total,
     paid,
     remaining: d.planRemaining ?? round2(Math.max(0, total - paid)),

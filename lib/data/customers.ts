@@ -190,6 +190,7 @@ export async function getCustomer(id: string) {
 }
 
 export type CustomerPick = {
+  routeId?: string | null;
   id: string;
   code: string;
   name: string;
@@ -203,6 +204,7 @@ export type CustomerPick = {
 };
 
 const pickColumns = {
+  routeId: c.routeId,
   id: c.id,
   code: c.code,
   name: c.name,

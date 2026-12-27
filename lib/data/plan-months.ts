@@ -1,11 +1,28 @@
 import "server-only";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
-import { getDb, schema } from "@/lib/db";
+import { getDb, schema, type Transaction } from "@/lib/db";
 import { docMoney, orderMoneyColumns } from "@/lib/payments";
 import { scheduleDates } from "@/lib/order-month";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const { orders: o, monthlyOrders: m, deliveries: d, payments: p, paymentAllocations: pa, samples: sm } = schema;
+
+export type MonthlyPlan = NonNullable<Awaited<ReturnType<typeof planMonths>>>;
+
+// Use the same scheduled row as the payments table, including advances and
+// payments awaiting verification. A later month's payment cannot pay this one.
+export function deliveryInstallment(plan: MonthlyPlan, deliveryId: string, date: string) {
+  const row = plan.rows.find(r => r.trip?.id === deliveryId)
+    ?? plan.rows.find(r => r.month === date.slice(0, 7));
+  if (!row || row.kind === "skipped" || row.kind === "sample") return null;
+  return {
+    month: row.month,
+    due: Math.min(plan.remaining, Math.max(0, round2(row.expected - row.paid - row.pending))),
+    remaining: plan.remaining,
+    paid: row.paid,
+    pending: row.pending,
+  };
+}
 
 /** The monthly plan an order belongs to (itself, or the original order of a monthly sub-order). */
 export async function planRootOf(orderId: string) {
@@ -20,8 +37,8 @@ export async function planRootOf(orderId: string) {
  * Every month of a monthly plan with what was delivered and what the customer paid for it.
  * A payment belongs to its plan month (or, for older payments, the month it was received).
  */
-export async function planMonths(rootId: string) {
-  const db = await getDb();
+export async function planMonths(rootId: string, tx?: Transaction) {
+  const db = tx ?? await getDb();
   const [root] = await db.select({ order: o, money: orderMoneyColumns() }).from(o).where(eq(o.id, rootId));
   if (!root || root.order.peopleCount < 2) return null;
   const calls = await db
@@ -55,7 +72,7 @@ export async function planMonths(rootId: string) {
 
   const total = root.order.total;
   const months = root.order.peopleCount;
-  const each = round2(Math.floor((total / months) * 100) / 100);
+  const each = Math.floor(Math.round(total * 100) / months) / 100;
   const money = docMoney(root.money);
   // Left to collect on the plan, including months not delivered yet; unverified money counts as paid for now.
   const remaining = round2(Math.max(0, total - money.returned - money.paid - money.pending));

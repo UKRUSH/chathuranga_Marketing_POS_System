@@ -39,9 +39,10 @@ export function BillView({ data, deliveryId }: { data: DeliveryBill; deliveryId:
   }
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-3 gap-2 print:hidden">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 print:hidden">
         {[
-          { label: "Total", value: data.total, tone: "" },
+          { label: "Monthly package price", value: data.packagePrice, tone: "" },
+          { label: data.status === "partially_delivered" ? "Delivered value" : "Order total", value: data.total, tone: "" },
           { label: "Paid now", value: data.paid, tone: "text-[color-mix(in_oklch,var(--chart-4)_70%,var(--foreground))]" },
           { label: "Remaining", value: data.remaining, tone: data.remaining > 0.005 ? "text-destructive" : "" },
         ].map((x) => (

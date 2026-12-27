@@ -110,18 +110,37 @@ async function main(){
     stub("../lib/auth/dal",{authorizeAction:async()=>({ok:true,user:actor})});
     const {completeDelivery}=await import("../app/(app)/deliveries/actions");
     const {getDeliveryBill}=await import("../lib/data/delivery-bill");
-    await db.update(s.customers).set({creditLimit:500});
+    const {planMonths,deliveryInstallment}=await import("../lib/data/plan-months");
+    stub("next/navigation",{redirect:()=>{throw new Error("NEXT_REDIRECT");}});
+    const {recordMonthPayment}=await import("../app/(app)/payments/actions");
+    // A cash-only customer owes one installment on the first delivery, not the entire plan.
+    await db.update(s.customers).set({creditLimit:0});
     for(const [index,order] of [root,included.child,billed.child].entries()){
       const [delivery]=await db.select().from(s.deliveries).where(eq(s.deliveries.orderId,order.id));
       const [item]=await db.select().from(s.deliveryItems).where(eq(s.deliveryItems.deliveryId,delivery.id));
+      if (index === 1) {
+        const current = await recordMonthPayment(root.id, "2100-01", {method:"cash", amount:"5"});
+        assert.equal(current.status, "success", current.message);
+        const future = await recordMonthPayment(root.id, "2100-03", {method:"cash", amount:"20"});
+        assert.equal(future.status, "success", future.message);
+      }
+      const updated = await planMonths(root.id);
+      assert.ok(updated);
+      const installment = deliveryInstallment(updated, delivery.id, delivery.deliveryDate);
+      assert.ok(installment);
+      assert.equal(installment.due, [20, 15, 0][index]);
+      assert.equal(installment.remaining, [200, 155, 140][index]);
       const result=await completeDelivery(delivery.id,{lines:[{itemId:item.id,delivered:"1"}],receiverName:"Buyer",note:"",
-        payment:{method:"cash",amount:"20"}});
+        payment:{method:"cash",amount:index === 0 ? "" : String(installment.due),installmentDue:installment.due}});
       assert.equal(result.status,"success",result.message);
       const bill=await getDeliveryBill(delivery.id,actor);
       assert.ok(bill?.ready);
       assert.equal(bill.total,200);
-      assert.equal(bill.paid,20);
-      assert.equal(bill.remaining,200-(index+1)*20);
+      assert.equal(bill.packagePrice,20);
+      assert.equal(bill.months,10);
+      assert.ok(bill.lines.every(line => !("unitPrice" in line) && !("amount" in line)));
+      assert.equal(bill.paid,installment.due);
+      assert.equal(bill.remaining,installment.remaining - installment.due);
     }
     assert.equal((await db.select().from(s.warehouseStock))[0].onHand,7);
     const report=await routeOrders(route,actor);
@@ -129,17 +148,22 @@ async function main(){
       [[3,10,200,140],[2,10,200,140],[1,10,200,140]]);
     await assert.rejects(replace(choice),/unloaded/);
     const allocations=await db.select().from(s.paymentAllocations);
-    assert.equal(allocations.length,3);
+    assert.equal(allocations.length,4);
     assert.ok(allocations.every(a=>a.orderId===root.id));
     // Months and their payments, and a payment added for one month.
-    const {planMonths}=await import("../lib/data/plan-months");
-    stub("next/navigation",{redirect:()=>{throw new Error("NEXT_REDIRECT");}});
-    const {recordMonthPayment}=await import("../app/(app)/payments/actions");
     let months=await planMonths(root.id);
     assert.ok(months);
     assert.deepEqual(months.rows.slice(0,4).map(r=>[r.month,r.kind,r.expected,r.paid]),
       [["2099-12","delivery",20,20],["2100-01","delivery",20,20],["2100-02","skipped",0,0],["2100-03","delivery",20,20]]);
     assert.equal(months.remaining,140);
+    const first = months.rows[0];
+    assert.equal(deliveryInstallment(months, first.trip!.id, first.date)?.due, 0);
+    const example = { ...months, total: 80000, remaining: 80000, rows: [{ ...first, expected: 8000, paid: 0 }] };
+    const due = deliveryInstallment(example, first.trip!.id, first.date)!;
+    assert.equal(due.due, 8000);
+    assert.equal(due.remaining - due.due, 72000);
+    const prepaid = { ...example, remaining: 77000, rows: [{ ...example.rows[0], paid: 2000, pending: 1000 }] };
+    assert.equal(deliveryInstallment(prepaid, first.trip!.id, first.date)?.due, 5000);
     assert.equal((await recordMonthPayment(root.id,"2100-02",{method:"cash",amount:"20"})).status,"error");
     assert.match((await recordMonthPayment(root.id,"2100-04",{method:"cash",amount:"500"})).message??"",/left to pay/);
     const paidMonth=await recordMonthPayment(root.id,"2100-04",{method:"cash",amount:"20"});
@@ -163,11 +187,16 @@ async function main(){
     const [stranger]=await db.insert(s.customers).values({name:"Other",code:"2",phone:"0770000001"}).returning();
     const [foreign]=await db.insert(s.samples).values(sampleRow(crypto.randomUUID(),stranger.id)).returning();
     const [held]=await db.insert(s.samples).values(sampleRow(crypto.randomUUID())).returning();
-    assert.deepEqual((await usableSamples(root.id,customer.id)).map(r=>r.id),[held.id]);
+    assert.deepEqual(await usableSamples(root.id,customer.id),[]);
     const sampleCall=(date:string,sampleId?:string)=>db.transaction(tx=>recordMonthlyCall(tx,root.id,date,"sample",actor,undefined,undefined,undefined,sampleId));
     await assert.rejects(sampleCall("2100-04-30"),/Choose the sample/);
     await assert.rejects(sampleCall("2100-04-30",foreign.id),/issued to this customer/);
     await assert.rejects(sampleCall(root.deliveryDate,held.id),/already been recorded|first/);
+    await assert.rejects(sampleCall("2100-04-30",held.id),/Link this sample/);
+    const {assignSampleOrder}=await import("../lib/samples");
+    await db.transaction(tx=>assignSampleOrder(tx,held.id,root.id));
+    assert.deepEqual(await usableSamples(crypto.randomUUID(),customer.id),[]);
+    assert.deepEqual((await usableSamples(root.id,customer.id)).map(r=>r.id),[held.id]);
     const before=await db.select().from(s.deliveries);
     assert.equal(await sampleCall("2100-04-30",held.id),null);
     const [usedRow]=await db.select().from(s.samples).where(eq(s.samples.id,held.id));
@@ -208,13 +237,14 @@ async function main(){
     assert.equal(option?.nextVisit,root.deliveryDate);
     const form=new FormData();
     for(const [key,value] of Object.entries({customerId:customer.id,routeId:route.id,contactPhone:customer.phone,
-      deliveryAddress:"Test delivery address",months:"3",deliveryDate:"2100-01-31",
-      lines:JSON.stringify([{productId:product.id,quantity:"1",unitPrice:"20"}])})) form.set(key,value);
+      deliveryAddress:"Test delivery address",months:"3",monthlyPrice:"15.25",deliveryDate:"2100-01-31",
+      lines:JSON.stringify([{productId:product.id,quantity:"1"}])})) form.set(key,value);
     const stale=await saveOrder(null,{status:"idle"},form);
     assert.match(stale.message??"",/next route visit changed/);
     form.set("deliveryDate",root.deliveryDate);
     await assert.rejects(saveOrder(null,{status:"idle"},form),/NEXT_REDIRECT/);
     const [draft]=await db.select().from(s.orders).where(eq(s.orders.status,"draft"));
+    assert.equal(draft.total,45.75);
     assert.equal(draft.planRouteId,route.id);
     assert.equal(draft.planStart,root.deliveryDate);
     assert.equal(draft.deliveryDate,root.deliveryDate);

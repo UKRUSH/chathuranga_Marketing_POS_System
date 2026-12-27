@@ -13,10 +13,10 @@ import { Input, Select, Textarea } from "@/components/ui/input";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { CustomerPick } from "@/lib/data/customers";
 import type { OrderProduct } from "@/lib/data/orders";
-import { peopleValue } from "@/lib/order-amounts";
+import { monthlyPricing } from "@/lib/order-amounts";
 import { formatDate, formatMoney } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
-import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "@/lib/products";
+import { allowsFraction, formatQty, parseQuantity, roundQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { initialFormState, type FormState } from "@/lib/validation";
 import { quickCreateCustomer, searchCustomers } from "../customers/actions";
@@ -24,33 +24,19 @@ import type { orderPackageOptions } from "@/lib/inventory-packages";
 import { prepareOrderPackage } from "./package-actions";
 import { findOrderProductByCode, findOrderProducts } from "./actions";
 
-export type OrderLine = { product: OrderProduct; quantity: string; unitPrice: string; discount: string };
+export type OrderLine = { product: OrderProduct; quantity: string };
 
 export type OrderFormInitial = {
   peopleCount?: number;
+  monthlyPrice?: string;
   customer: CustomerPick | null;
   deliveryDate: string;
   deliveryAddress: string;
   areaId: string;
   contactPhone: string;
   notes: string;
-  orderDiscount: string;
   lines: OrderLine[];
 };
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-const money = (s: string) => (s.trim() === "" ? 0 : parseMoney(s));
-
-function lineMath(l: OrderLine) {
-  const q = parseQuantity(l.quantity, l.product.unit);
-  const price = parseMoney(l.unitPrice);
-  const discount = money(l.discount);
-  if (Number.isNaN(q) || Number.isNaN(price) || Number.isNaN(discount) || q <= 0) return null;
-  const gross = round2(q * price);
-  const total = round2(gross - discount);
-  const floorEach = l.product.minSellingPrice ?? l.product.sellingPrice;
-  return { q, gross, discount, total, floor: round2(q * floorEach), floorEach };
-}
 
 export function OrderForm({
   action,
@@ -80,8 +66,8 @@ export function OrderForm({
   const errors = state.fieldErrors ?? {};
 
   const [customer, setCustomer] = useState<CustomerPick | null>(initial.customer);
-  const [routeId, setRouteId] = useState("");
-  const route = routes?.find(r => r.id === routeId);
+  const [routeOverride, setRouteOverride] = useState<string | null>(null);
+  const route = routes?.find(r => r.id === (routeOverride ?? customer?.routeId));
   const [manualDate, setDeliveryDate] = useState(initial.deliveryDate);
   const deliveryDate = route?.nextVisit ?? manualDate;
   const [deliveryAddress, setDeliveryAddress] = useState(initial.deliveryAddress);
@@ -91,28 +77,19 @@ export function OrderForm({
   const [people,setPeople] = useState(String(initial.peopleCount ?? 1));
   const count = Number(people);
   const validCount = Number.isInteger(count) && count>0 && count<=1200;
-  const [orderDiscount, setOrderDiscount] = useState(initial.orderDiscount);
+  const [monthlyPrice, setMonthlyPrice] = useState(initial.monthlyPrice ?? "");
   const [packageBusy, startPackage] = useTransition();
   const [lines, setLines] = useState<OrderLine[]>(initial.lines);
 
   function pickCustomer(c: CustomerPick) {
     setCustomer(c);
+    setRouteOverride(null);
     setDeliveryAddress(c.address ?? "");
     setAreaId(c.areaId ?? "");
     setContactPhone(c.phone);
   }
 
-  const totals = lines.reduce(
-    (acc, l) => {
-      const m = lineMath(l);
-      if (!m) return acc;
-      return { gross: acc.gross + m.gross, discount: acc.discount + m.discount, floor: acc.floor + m.floor };
-    },
-    { gross: 0, discount: 0, floor: 0 },
-  );
-  const od = money(orderDiscount);
-  const total = round2(totals.gross - totals.discount - (Number.isNaN(od) ? 0 : od));
-  const belowFloor = lines.length > 0 && total < round2(totals.floor);
+  const pricing = monthlyPricing(monthlyPrice, count);
   const short = lines.filter((l) => {
     const q = parseQuantity(l.quantity, l.product.unit);
     return !Number.isNaN(q) && q > l.product.available;
@@ -124,7 +101,7 @@ export function OrderForm({
       <input
         type="hidden"
         name="lines"
-        value={JSON.stringify(lines.map((l) => ({ productId: l.product.id, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount })))}
+        value={JSON.stringify(lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })))}
       />
       {state.status === "error" && state.message && (
         <Alert variant="error" title="The order wasn't saved">
@@ -137,7 +114,7 @@ export function OrderForm({
           <CustomerPanel
             customer={customer}
             onPick={pickCustomer}
-            onClear={() => setCustomer(null)}
+            onClear={() => { setCustomer(null); setRouteOverride(null); }}
             error={errors.customerId?.[0]}
             areas={areas}
             canCreate={canCreateCustomer && !isEdit}
@@ -150,11 +127,20 @@ export function OrderForm({
               <CardDescription>{isEdit ? "Scan or search. Available = warehouse stock not already reserved for other orders." : "Select a saved package or create a new one for this order."}</CardDescription>
             </CardHeader>
             <CardContent className="grid gap-4">
-              <Field id="peopleCount" label="Number of months">
-                <Input type="number" min={1} step={1} required max={1200} name="months" id="peopleCount"
-                  value={people} onChange={e=>setPeople(e.target.value)} aria-invalid={!validCount}/>
-                <p className="mt-1 text-xs text-subtle">Prices and discounts are per month. One package is scheduled each month.</p>
-              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field id="peopleCount" label="Number of months">
+                  <Input type="number" min={1} step={1} required max={1200} name="months" id="peopleCount"
+                    value={people} onChange={e=>setPeople(e.target.value)} aria-invalid={!validCount}/>
+                </Field>
+                <Field id="monthlyPrice" label="Monthly package price (Rs)" required error={errors.monthlyPrice}>
+                  <Input id="monthlyPrice" name="monthlyPrice" inputMode="decimal" value={monthlyPrice}
+                    required placeholder="0.00" onChange={e => setMonthlyPrice(e.target.value)}
+                    aria-invalid={!!errors.monthlyPrice || (!!monthlyPrice && !pricing.valid)} />
+                </Field>
+              </div>
+              <p className="text-sm text-subtle" aria-live="polite">
+                {validCount && pricing.valid ? <>{formatMoney(pricing.price)} &times; {count} {count === 1 ? "month" : "months"} = <strong className="text-foreground">{formatMoney(pricing.total)}</strong></> : "Enter the monthly price for the entire package."}
+              </p>
               {packages && <PackagePicker options={packages} lines={lines} onChange={setLines}
                 busy={packageBusy || pending} start={startPackage} />}
               {isEdit && <ProductAdder
@@ -166,7 +152,7 @@ export function OrderForm({
                           const q = parseQuantity(l.quantity || "0", p.unit);
                           return Number.isNaN(q) ? l : { ...l, quantity: String(roundQty(q + 1)) };
                         })
-                      : [...prev, { product: p, quantity: "1", unitPrice: p.sellingPrice.toFixed(2), discount: "" }],
+                      : [...prev, { product: p, quantity: "1" }],
                   )
                 }
               />}
@@ -203,7 +189,7 @@ export function OrderForm({
               {routes && (
                 <Field id="routeId" label="Delivery route" error={errors.routeId}
                   hint={route?.nextVisit ? "The first delivery uses the next route visit." : route ? "No upcoming visit. Choose a delivery date below." : undefined}>
-                  <Select name="routeId" id="routeId" value={routeId} onChange={e=>setRouteId(e.target.value)}>
+                  <Select name="routeId" id="routeId" value={route?.id ?? ""} onChange={e=>setRouteOverride(e.target.value)}>
                     <option value="">Select a route</option>
                     {routes.map(r=><option key={r.id} value={r.id}>
                       {r.label} / {r.nextVisit ? formatDate(r.nextVisit) : "No upcoming visit"}
@@ -242,27 +228,17 @@ export function OrderForm({
             </CardHeader>
             <CardContent className="grid gap-3 text-sm">
               <div className="flex justify-between">
-                <span className="text-subtle">Items ({lines.length})</span>
-                <span className="tabular-nums">{formatMoney(totals.gross)}</span>
+                <span>Products</span>
+                <span>{lines.length}</span>
               </div>
-              {totals.discount > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-subtle">Line discounts</span>
-                  <span className="text-destructive tabular-nums">−{formatMoney(totals.discount)}</span>
-                </div>
-              )}
-              <Field id="orderDiscount" label="Discount per month (Rs)" error={errors.orderDiscount}>
-                <Input id="orderDiscount" name="orderDiscount" inputMode="decimal" value={orderDiscount} onChange={(e) => setOrderDiscount(e.target.value)} placeholder="0.00" aria-invalid={!!errors.orderDiscount} />
-              </Field>
-              <div className="flex items-baseline justify-between border-t border-border pt-3">
+              <div className="flex justify-between">
                 <span>Package per month</span>
-                <span>{formatMoney(Math.max(total,0))}</span>
+                <span>{pricing.valid ? formatMoney(pricing.price) : "-"}</span>
               </div>
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold">Total {validCount && "(x "+count+")"}</span>
-                <span className={cn("text-2xl font-extrabold tabular-nums", belowFloor && "text-destructive")}>{validCount?formatMoney(peopleValue(Math.max(total,0),count)):"Enter month count"}</span>
+                <span className="text-2xl font-extrabold tabular-nums">{pricing.valid ? formatMoney(pricing.total) : "-"}</span>
               </div>
-              {belowFloor && <p className="text-xs font-semibold text-destructive">Below the lowest allowed prices ({formatMoney(totals.floor)}). Reduce the discount.</p>}
               {short.length > 0 && (
                 <p className="flex gap-1.5 text-xs font-semibold text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
                   <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
@@ -562,7 +538,6 @@ function ProductAdder({ onAdd }: { onAdd: (p: OrderProduct) => void }) {
                   <span className="font-mono text-[11px] text-subtle">{r.sku}</span>
                 </span>
                 <span className="grid shrink-0 text-right">
-                  <span className="font-semibold tabular-nums">{formatMoney(r.sellingPrice)}</span>
                   <span className={cn("text-[11px]", r.available <= 0 ? "font-semibold text-destructive" : "text-subtle")}>
                     {r.available <= 0 ? "Out of stock" : `${formatQty(r.available, r.unit)} available`}
                   </span>
@@ -578,53 +553,24 @@ function ProductAdder({ onAdd }: { onAdd: (p: OrderProduct) => void }) {
 
 function LineRow({ line, onChange, onRemove }: { line: OrderLine; onChange: (p: Partial<OrderLine>) => void; onRemove: () => void }) {
   const p = line.product;
-  const m = lineMath(line);
   const q = parseQuantity(line.quantity, p.unit);
-  const shortBy = !Number.isNaN(q) && q > p.available ? roundQty(q - p.available) : 0;
-  const belowFloor = m ? m.total < m.floor : false;
-
   return (
-    <li className={cn("surface-muted grid gap-3 rounded-lg p-3.5", (belowFloor || shortBy > 0) && "ring-1 ring-destructive/40")}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="grid min-w-0 gap-0.5">
-          <span className="truncate text-sm font-semibold">{p.name}</span>
-          <span className="text-xs text-subtle">
-            <span className="font-mono">{p.sku}</span> · list {formatMoney(p.sellingPrice)}
-            {p.minSellingPrice != null ? ` · lowest ${formatMoney(p.minSellingPrice)}` : " · no discount"}
-          </span>
-        </div>
-        <Button variant="ghost" size="icon-sm" onClick={onRemove} aria-label={`Remove ${p.name}`}>
-          <Trash2 className="text-destructive" />
-        </Button>
+    <li className="surface-muted flex items-center gap-3 rounded-lg p-3">
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="font-semibold">{p.name}</div>
+        <div className="text-xs text-subtle">{p.sku}</div>
+        {q > p.available && <p className="text-xs text-destructive">
+          Only {formatQty(Math.max(0, p.available), p.unit)} available
+        </p>}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
-        <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-subtle">Qty ({p.unit})</span>
-          <Input value={line.quantity} onChange={(e) => onChange({ quantity: e.target.value })} inputMode={allowsFraction(p.unit) ? "decimal" : "numeric"} aria-label={`Quantity for ${p.name}`} className="h-10 text-right tabular-nums" />
-        </label>
-        <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-subtle">Unit price</span>
-          <Input value={line.unitPrice} onChange={(e) => onChange({ unitPrice: e.target.value })} inputMode="decimal" aria-label={`Unit price for ${p.name}`} className="h-10 text-right tabular-nums" />
-        </label>
-        <label className="grid gap-1">
-          <span className="text-[11px] font-semibold text-subtle">Discount (Rs)</span>
-          <Input value={line.discount} onChange={(e) => onChange({ discount: e.target.value })} inputMode="decimal" placeholder="0" aria-label={`Discount for ${p.name}`} className="h-10 text-right tabular-nums" />
-        </label>
-        <div className="grid gap-1 text-right">
-          <span className="text-[11px] font-semibold text-subtle">Line total</span>
-          <span className={cn("flex h-10 items-center justify-end font-bold tabular-nums", belowFloor && "text-destructive")}>{m ? formatMoney(m.total) : "—"}</span>
-        </div>
-      </div>
-      {(belowFloor || shortBy > 0) && (
-        <div className="grid gap-1 text-xs font-semibold">
-          {belowFloor && m && <p className="text-destructive">Below the lowest allowed price — minimum {formatMoney(m.floor)} for this line.</p>}
-          {shortBy > 0 && (
-            <p className="text-[color-mix(in_oklch,var(--chart-3)_45%,var(--foreground))]">
-              Only {formatQty(Math.max(p.available, 0), p.unit)} available — {formatQty(shortBy, p.unit)} will wait for stock.
-            </p>
-          )}
-        </div>
-      )}
+      <label className="grid w-24 gap-1 text-xs text-subtle">
+        Qty ({p.unit})
+        <Input value={line.quantity} onChange={e => onChange({ quantity: e.target.value })}
+          inputMode={allowsFraction(p.unit) ? "decimal" : "numeric"} aria-label={"Quantity for " + p.name} className="text-right" />
+      </label>
+      <Button variant="ghost" size="icon-sm" onClick={onRemove} aria-label={"Remove " + p.name}>
+        <Trash2 className="text-destructive" />
+      </Button>
     </li>
   );
 }
@@ -677,7 +623,7 @@ function PackagePicker({ options, lines, onChange, busy, start }: {
           const product = products.find(p=>p.id===item.productId)!;
           const index = next.findIndex(l=>l.product.id===product.id);
           const quantity = String(quantities.get(product.id));
-          if (index<0) next.push({product,quantity,unitPrice:product.sellingPrice.toFixed(2),discount:""});
+          if (index<0) next.push({product,quantity});
           else next[index] = {...next[index],product,quantity};
         }
         onChange(next);

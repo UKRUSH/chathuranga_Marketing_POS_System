@@ -24,7 +24,6 @@ import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format"
 import { ASSIGNABLE_STATUSES, CANCELLABLE_STATUSES, EDITABLE_STATUSES, ORDER_STATUS, RESERVING_STATUSES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 import { formatQty, qtyTotal, roundQty } from "@/lib/products";
-import { cn } from "@/lib/utils";
 import { unassignDelivery } from "../../deliveries/actions";
 import { routeAssignOptions } from "@/lib/data/routes";
 import { AssignRouteButton } from "./assign-route-dialog";
@@ -81,14 +80,21 @@ async function OrderDetail({ params, searchParams }: Props) {
   // A confirmed order can be short: what's missing is filled as stock arrives (backorder).
   const toFill = o.status === "confirmed" ? items.filter(({ item }) => item.quantity > item.reservedQuantity + 0.0005) : [];
 
+  // Line amounts are internal allocations for deliveries and returns.
+  const packageDetails = data.monthlyChild && o.total === 0
+    ? [{ label: "Package price", value: "Included in original order" }]
+    : [
+        { label: "Monthly package price", value: formatMoney(o.total / o.peopleCount) },
+        { label: "Months", value: String(o.peopleCount) },
+      ];
   const shareText = [
     `Order ${o.number} — ${status.label}`,
     `Customer: ${customerLabel} (${formatPhone(o.contactPhone)})`,
     `Delivery: ${formatDate(o.deliveryDate)}, ${o.deliveryAddress}`,
     "",
-    ...items.map(({ item }) => `• ${item.productName} × ${formatQty(item.quantity, item.unit)} = ${formatMoney(item.lineTotal)}`),
+    ...items.map(({ item }) => `• ${item.productName} × ${formatQty(item.quantity, item.unit)}`),
     "",
-    o.orderDiscount ? `Order discount: −${formatMoney(o.orderDiscount)}` : null,
+    ...packageDetails.map(({ label, value }) => label + ": " + value),
     `Total: ${formatMoney(o.total)}`,
     "Chathuranga Marketing Service",
   ]
@@ -199,9 +205,6 @@ async function OrderDetail({ params, searchParams }: Props) {
                   <TH>Product</TH>
                   <TH className="text-right">Qty</TH>
                   {toFill.length > 0 && <TH className="text-right">To fill</TH>}
-                  <TH className="text-right">Price</TH>
-                  <TH className="text-right">Discount</TH>
-                  <TH className="text-right">Total</TH>
                 </TR>
               </THead>
               <TBody>
@@ -223,34 +226,19 @@ async function OrderDetail({ params, searchParams }: Props) {
                         )}
                       </TD>
                     )}
-                    <TD className="text-right tabular-nums">{formatMoney(item.unitPrice)}</TD>
-                    <TD className={cn("text-right tabular-nums", item.discount ? "text-destructive" : "text-subtle")}>{item.discount ? `−${formatMoney(item.discount)}` : "—"}</TD>
-                    <TD className="text-right font-bold tabular-nums">{formatMoney(item.lineTotal)}</TD>
                   </TR>
                 ))}
               </TBody>
             </Table>
             <dl className="grid gap-2 border-t border-border px-5 py-4 text-sm sm:px-6">
-              <div className="flex justify-between">
-                <dt className="text-subtle">Months</dt><dd>{o.peopleCount} &times; {formatMoney(o.total/o.peopleCount)}</dd>
-              </div><div className="flex justify-between">
-                <dt className="text-subtle">Subtotal</dt>
-                <dd className="tabular-nums">{formatMoney(o.subtotal)}</dd>
-              </div>
-              {o.lineDiscountTotal > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-subtle">Line discounts</dt>
-                  <dd className="text-destructive tabular-nums">−{formatMoney(o.lineDiscountTotal)}</dd>
+              {packageDetails.map(({ label, value }) => (
+                <div key={label} className="flex items-baseline justify-between gap-3">
+                  <dt className="text-subtle">{label}</dt>
+                  <dd className="text-right font-semibold tabular-nums">{value}</dd>
                 </div>
-              )}
-              {o.orderDiscount > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-subtle">Order discount</dt>
-                  <dd className="text-destructive tabular-nums">−{formatMoney(o.orderDiscount)}</dd>
-                </div>
-              )}
+              ))}
               <div className="flex items-baseline justify-between pt-1">
-                <dt className="font-semibold">Total</dt>
+                <dt className="font-semibold">Order total</dt>
                 <dd className="text-2xl font-extrabold tabular-nums">{formatMoney(o.total)}</dd>
               </div>
               {data.remaining!==undefined && <div className="flex justify-between font-semibold"><dt>Remaining</dt><dd>{formatMoney(data.remaining)}</dd></div>}
@@ -415,9 +403,6 @@ async function OrderDetail({ params, searchParams }: Props) {
                 <th className="idx">#</th>
                 <th>Product</th>
                 <th className="num">Qty</th>
-                <th className="num">Unit price</th>
-                <th className="num">Discount</th>
-                <th className="num">Amount</th>
               </tr>
             </thead>
             <tbody>
@@ -429,9 +414,6 @@ async function OrderDetail({ params, searchParams }: Props) {
                     <span className="sub font-mono">{item.sku}</span>
                   </td>
                   <td className="num">{formatQty(item.quantity, item.unit)}</td>
-                  <td className="num">{formatMoney(item.unitPrice)}</td>
-                  <td className="num">{item.discount ? `−${formatMoney(item.discount)}` : "—"}</td>
-                  <td className="num font-semibold">{formatMoney(item.lineTotal)}</td>
                 </tr>
               ))}
             </tbody>
@@ -442,16 +424,12 @@ async function OrderDetail({ params, searchParams }: Props) {
                   {items.length} product{items.length === 1 ? "" : "s"}
                 </td>
                 <td className="num">{qtyTotal(items, ({ item }) => item.quantity, ({ item }) => item.unit)}</td>
-                <td colSpan={3} />
               </tr>
             </tfoot>
           </table>
           <DocTotals
             rows={[
-              { label: "Months", value: String(o.peopleCount) },
-              { label: "Subtotal", value: formatMoney(o.subtotal) },
-              ...(o.lineDiscountTotal > 0 ? [{ label: "Item discounts", value: `−${formatMoney(o.lineDiscountTotal)}` }] : []),
-              ...(o.orderDiscount > 0 ? [{ label: "Order discount", value: `−${formatMoney(o.orderDiscount)}` }] : []),
+              ...packageDetails,
               { label: "Order total", value: formatMoney(o.total), tone: "grand" as const },
             ]}
           >

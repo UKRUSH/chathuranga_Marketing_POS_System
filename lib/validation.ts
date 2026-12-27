@@ -319,7 +319,6 @@ export const orderHeaderSchema = z.object({
   areaId: optionalUuid("Choose a valid area"),
   contactPhone: lkPhone("contact phone", true),
   notes: optionalText(1000),
-  orderDiscount: moneyField("order discount", { allowZero: true }),
 });
 
 /* ------------------------------------------------------------------ */

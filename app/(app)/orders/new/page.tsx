@@ -53,7 +53,6 @@ async function NewOrder({ searchParams }: Pick<PageProps<"/orders/new">, "search
         areaId: usable?.areaId ?? "",
         contactPhone: usable?.phone ?? "",
         notes: "",
-        orderDiscount: "",
         lines: [],
       }}
     />

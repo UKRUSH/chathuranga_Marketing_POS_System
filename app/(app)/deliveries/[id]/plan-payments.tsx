@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LoaderCircle, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -111,7 +112,8 @@ export function PlanPayments({ plan, currentMonth, canPay, linkPayments }: { pla
 }
 
 function PaymentDialog({ plan, row, onClose }: { plan: Plan; row: PlanRow; onClose: () => void }) {
-  const suggested = Math.min(plan.remaining, Math.max(0, Math.round((row.expected - row.paid - row.pending) * 100) / 100)) || Math.min(plan.remaining, row.expected);
+  const router = useRouter();
+  const suggested = Math.min(plan.remaining, Math.max(0, Math.round((row.expected - row.paid - row.pending) * 100) / 100));
   const [method, setMethod] = useState("cash");
   const [amount, setAmount] = useState(suggested > 0 ? suggested.toFixed(2) : "");
   const [chequeNo, setChequeNo] = useState("");
@@ -123,6 +125,7 @@ function PaymentDialog({ plan, row, onClose }: { plan: Plan; row: PlanRow; onClo
     start(async () => {
       const result = await recordMonthPayment(plan.rootId, row.month, { method, amount, chequeNo, chequeDate, bankName, reference });
       if (result.status === "error") return void toast.error(result.message);
+      router.refresh();
       toast.success(result.message);
       onClose();
     });

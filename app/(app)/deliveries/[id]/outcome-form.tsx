@@ -22,14 +22,18 @@ export type OutcomeAccount = { balance: number; creditLimit: number };
 type PayMethod = "cash" | "card" | "cheque" | "none";
 
 /** What the team records at the shop: quantities handed over and who received them. */
-export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0 }: { plan:{number:string;total:number;months:number;due:number}|null;months:number;paidAhead?:number; deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
+export function OutcomeForm({ deliveryId, lines, account,installment,followUp,months,packagePrice,paidAhead=0 }: { installment: {due:number;remaining:number;paid:number;pending:number} | null; followUp:boolean;months:number;packagePrice:number;paidAhead?:number; deliveryId: string; lines: OutcomeLine[]; account: OutcomeAccount }) {
   const [delivered, setDelivered] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(l.quantity)])));
   const [receiverName, setReceiverName] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [failOpen, setFailOpen] = useState(false);
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
-  const [amount, setAmount] = useState<string | null>(null);
+  // Keep the receiver and delivery notes when a payment refreshes this page.
+  // A manual collection amount only applies to the balance it was entered against.
+  const [draft, setDraft] = useState<{ due?: number; remaining?: number; amount: string } | null>(null);
+  const amount = draft && draft.due === installment?.due && draft.remaining === installment?.remaining
+    ? draft.amount : null;
   const [cheque, setCheque] = useState({ no: "", date: "", bank: "" });
   const [cardRef, setCardRef] = useState("");
   const [pending, start] = useTransition();
@@ -39,14 +43,14 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
   const invalid = parsed.some((l) => Number.isNaN(l.value) || l.value > l.quantity);
   const short = parsed.filter((l) => !Number.isNaN(l.value) && l.value < l.quantity);
   const nothing = parsed.every((l) => l.value === 0);
-  const value = plan?.due ?? Math.max(0, Math.round((parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) - paidAhead) * 100) / 100);
+  const value = installment?.remaining ?? Math.max(0, Math.round((parsed.reduce((s, l) => s + (Number.isNaN(l.value) ? 0 : l.value * l.unitValue), 0) - paidAhead) * 100) / 100);
   const available = Math.max(0, Math.round((account.creditLimit - account.balance) * 100) / 100);
-  const minimum = plan ? 0 : Math.max(0, Math.round((value - available) * 100) / 100);
-  // Follows the delivered value until the collector types an amount.
-  const collectedText = payMethod === "none" ? "0" : (amount ?? (plan || months>1 ? Math.min(value,Math.max(minimum,(plan?.total??(value+paidAhead))/(plan?.months??months))) : value).toFixed(2));
+  const dueNow = installment?.due ?? value;
+  const minimum = followUp ? 0 : Math.max(0, Math.round((dueNow - available) * 100) / 100);
+  const collectedText = payMethod === "none" ? "0" : (amount ?? dueNow.toFixed(2));
   const collected = parseMoney(collectedText.trim() || "0");
-  const onAccount = Number.isNaN(collected) ? 0 : Math.max(0, Math.round((value - collected) * 100) / 100);
-  const payInvalid = Number.isNaN(collected) || collected > value + 0.005 || collected < minimum - 0.005 || (payMethod === "cheque" && collected > 0 && (!/^\d{4,12}$/.test(cheque.no) || !cheque.date || !cheque.bank.trim()));
+  const onAccount = Math.max(0, Math.round((value - (Number.isFinite(collected) ? collected : 0)) * 100) / 100);
+  const payInvalid = !collectedText.trim() || !Number.isFinite(collected) || collected > value + 0.005 || collected < minimum - 0.005 || (payMethod === "cheque" && collected > 0 && (!/^\d{4,12}$/.test(cheque.no) || !cheque.date || !cheque.bank.trim()));
 
   const step = (l: OutcomeLine, by: number) => {
     const current = parseQuantity(delivered[l.id] ?? "", l.unit);
@@ -61,7 +65,7 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
         lines: lines.map((l) => ({ itemId: l.id, delivered: delivered[l.id] ?? "" })),
         receiverName,
         note,
-        payment: { method: payMethod, amount: collectedText, chequeNo: cheque.no, chequeDate: cheque.date, bankName: cheque.bank, reference: cardRef },
+        payment: { method: payMethod, amount: collectedText, installmentDue: installment?.due, chequeNo: cheque.no, chequeDate: cheque.date, bankName: cheque.bank, reference: cardRef },
       });
       if (result.status === "error") {
         setError(result.message ?? "Something went wrong.");
@@ -77,7 +81,7 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
     <Card className="animate-in border-primary/40">
       <CardHeader>
         <CardTitle>Record the delivery</CardTitle>
-        <CardDescription>{plan || months>1 ? "Hand over one complete monthly package. Record a failed delivery if it cannot be handed over." : "Change a quantity if the customer took less. Anything not handed over goes back to available stock."}</CardDescription>
+        <CardDescription>{installment ? "Hand over one complete monthly package. Record a failed delivery if it cannot be handed over." : "Change a quantity if the customer took less. Anything not handed over goes back to available stock."}</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
         {error && <Alert variant="error">{error}</Alert>}
@@ -92,7 +96,7 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
                     <span className="font-mono">{l.sku}</span> · sent {formatQty(l.quantity, l.unit)}
                   </span>
                 </div>
-                {!plan && months===1 && <div className="flex items-center gap-1.5">
+                {!installment && <div className="flex items-center gap-1.5">
                   <Button variant="outline" size="icon" className="size-11" onClick={() => step(l, -1)} aria-label={`One less ${l.productName}`} disabled={pending}>
                     <Minus />
                   </Button>
@@ -114,6 +118,10 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
             );
           })}
         </ul>
+        <div className="surface-muted flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-sm">
+          <span>Monthly package price <strong>{formatMoney(packagePrice)}</strong></span>
+          <span>{months} {months === 1 ? "month" : "months"}</span>
+        </div>
         {short.length > 0 && !nothing && (
           <Alert variant="warning" title="Partly delivered">
             {short.map((l) => `${l.productName}: ${formatQty(l.value)} of ${formatQty(l.quantity, l.unit)}`).join(" · ")}
@@ -152,8 +160,8 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
             ))}
           </div>
           {payMethod !== "none" && (
-            <Field id="collected" label={`Amount (available to collect ${formatMoney(value)})`}>
-              <Input id="collected" value={collectedText} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" className="h-11 text-right text-base font-bold tabular-nums" disabled={pending} />
+            <Field id="collected" label={installment ? `Amount (due this month ${formatMoney(dueNow)})` : `Amount (available to collect ${formatMoney(value)})`}>
+              <Input id="collected" value={collectedText} onChange={(e) => setDraft({ due: installment?.due, remaining: installment?.remaining, amount: e.target.value })} inputMode="decimal" className="h-11 text-right text-base font-bold tabular-nums" disabled={pending} />
             </Field>
           )}
           {payMethod === "card" && <Input aria-label="Card approval code" value={cardRef} onChange={(e) => setCardRef(e.target.value)} placeholder="Approval code (optional)" maxLength={60} disabled={pending} />}
@@ -164,25 +172,33 @@ export function OutcomeForm({ deliveryId, lines, account,plan,months,paidAhead=0
               <Input aria-label="Cheque bank" value={cheque.bank} onChange={(e) => setCheque((c) => ({ ...c, bank: e.target.value }))} placeholder="Bank" disabled={pending} />
             </div>
           )}
-          <p className={cn("text-xs", minimum > 0 && collected < minimum - 0.005 ? "font-semibold text-destructive" : "text-subtle")}>
-            <span className="mb-1 grid grid-cols-3 gap-2 text-center">
-              <span className="surface-muted grid rounded-md px-2 py-1.5">
-                <span className="text-[11px] text-subtle">{plan?"Before payment":"Total"}</span>
-                <span className="text-sm font-bold text-foreground tabular-nums">{formatMoney(value)}</span>
-              </span>
-              <span className="surface-muted grid rounded-md px-2 py-1.5">
-                <span className="text-[11px] text-subtle">Paid now</span>
-                <span className="text-sm font-bold text-foreground tabular-nums">{formatMoney(Number.isNaN(collected) ? 0 : Math.min(collected, value))}</span>
-              </span>
-              <span className="surface-muted grid rounded-md px-2 py-1.5">
-                <span className="text-[11px] text-subtle">Remaining</span>
-                <span className={cn("text-sm font-bold tabular-nums", onAccount > 0.005 ? "text-destructive" : "text-foreground")}>{formatMoney(onAccount)}</span>
-              </span>
-            </span>
-            {plan ? "" : onAccount > 0.005 ? `${formatMoney(onAccount)} goes on the customer's account. ` : "Paid in full. "}
-            {plan ? "Order "+plan.number+" / Total "+formatMoney(plan.total) : account.creditLimit > 0 ? `Credit available: ${formatMoney(available)}.` : "Cash-only customer (no credit)."}
-            {minimum > 0 && ` Collect at least ${formatMoney(minimum)}.`}
-            {paidAhead > 0.005 && ` Already paid in advance: ${formatMoney(paidAhead)}.`}
+          <p className={cn("text-xs empty:hidden", minimum > 0 && collected < minimum - 0.005 ? "font-semibold text-destructive" : "text-subtle")}>
+            {installment ? (
+              <>
+                {collected > dueNow && collected <= value && " This exceeds this month's installment."}
+                {payMethod === "cheque" && collected > 0 && " Cheque subject to verification."}
+              </>
+            ) : (
+              <>
+                <span className="mb-1 grid grid-cols-3 gap-2 text-center">
+                  {[
+                    { label: paidAhead > 0 ? "Before payment" : "Total", amount: dueNow },
+                    { label: payMethod === "cheque" ? "Cheque now" : "Paying now", amount: Number.isNaN(collected) ? 0 : collected },
+                    { label: "Remaining", amount: onAccount, warn: onAccount > 0.005 },
+                  ].map(row => (
+                    <span key={row.label} className="surface-muted grid rounded-md px-2 py-1.5">
+                      <span className="text-[11px] text-subtle">{row.label}</span>
+                      <span className={cn("text-sm font-bold tabular-nums", row.warn ? "text-destructive" : "text-foreground")}>{formatMoney(row.amount)}</span>
+                    </span>
+                  ))}
+                </span>
+                {onAccount > 0.005 ? formatMoney(onAccount) + " goes on the customer's account. " : "Paid in full. "}
+                {account.creditLimit > 0 ? "Credit available: " + formatMoney(available) + "." : "Cash-only customer (no credit)."}
+                {paidAhead > 0.005 && " Already paid in advance: " + formatMoney(paidAhead) + "."}
+              </>
+            )}
+            {collected > value + 0.005 && " Collect at most " + formatMoney(value) + "."}
+            {minimum > 0 && collected < minimum - 0.005 && " Collect at least " + formatMoney(minimum) + "."}
           </p>
         </fieldset>
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">

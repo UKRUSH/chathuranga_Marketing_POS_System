@@ -85,14 +85,9 @@ async function applySample(tx:Transaction,root:typeof schema.orders.$inferSelect
   const [sample]=await tx.select().from(s).where(and(eq(s.id,sampleId),isNull(s.deletedAt))).for("update");
   if(!sample || sample.customerId!==root.customerId) throw new StockError("Choose a sample issued to this customer.");
   if(sample.status!=="issued") throw new StockError("SMP-"+sample.number+" is no longer with the customer. Refresh the order.");
-  if(sample.orderId && sample.orderId!==root.id) throw new StockError("SMP-"+sample.number+" belongs to another order.");
-  if(!sample.orderId){
-    if(sample.saleId || sample.planId) throw new StockError("SMP-"+sample.number+" belongs to another bill.");
-    const [other]=await tx.select({number:s.number}).from(s).where(and(eq(s.orderId,root.id),isNull(s.deletedAt)));
-    if(other) throw new StockError("This order already has sample SMP-"+other.number+".");
-  }
+  if(sample.orderId!==root.id) throw new StockError("Link this sample to this order on the Samples page first.");
   const [plan]=await tx.select({id:p.id}).from(p).where(and(eq(p.orderId,root.id),eq(p.status,"active")));
-  await tx.update(s).set({status:"used",orderId:root.id,planId:sample.planId??plan?.id??null,completedAt:new Date(),
+  await tx.update(s).set({status:"used",planId:sample.planId??plan?.id??null,completedAt:new Date(),
     completedBy:user.id,handler:user.fullName}).where(eq(s.id,sample.id));
   await tx.insert(schema.orderStatusHistory).values({orderId:root.id,fromStatus:root.status,toStatus:root.status,byId:user.id,byName:user.fullName,
     note:"Sample SMP-"+sample.number+" used for "+month.slice(0,7)+" — no delivery, collect payment only"});
@@ -102,9 +97,8 @@ async function applySample(tx:Transaction,root:typeof schema.orders.$inferSelect
 export async function usableSamples(orderId:string,customerId:string) {
   const {samples:s}=schema;
   const db=await getDb();
-  return db.select({id:s.id,number:s.number,name:s.packageName,orderId:s.orderId}).from(s)
-    .where(and(eq(s.customerId,customerId),eq(s.status,"issued"),isNull(s.deletedAt),
-      or(eq(s.orderId,orderId),and(isNull(s.orderId),isNull(s.saleId),isNull(s.planId)))))
+  return db.select({id:s.id,number:s.number,name:s.packageName}).from(s)
+    .where(and(eq(s.orderId,orderId),eq(s.customerId,customerId),eq(s.status,"issued"),isNull(s.deletedAt)))
     .orderBy(desc(s.issuedAt));
 }
 

@@ -185,8 +185,6 @@ export type OrderProduct = {
   sku: string;
   barcode: string | null;
   unit: string;
-  sellingPrice: number;
-  minSellingPrice: number | null;
   available: number;
 };
 
@@ -196,8 +194,6 @@ const orderProductColumns = {
   sku: p.sku,
   barcode: p.barcode,
   unit: p.unit,
-  sellingPrice: p.sellingPrice,
-  minSellingPrice: p.minSellingPrice,
   available: sql<number>`coalesce(${ws.onHand}, 0) - coalesce(${ws.reserved}, 0)`.mapWith(Number),
 };
 

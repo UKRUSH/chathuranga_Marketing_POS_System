@@ -13,7 +13,7 @@ type Props={
   routes:{id:string;name:string;booked:boolean}[];
   packages:{key:string;name:string;contents:string}[];
   current:string; vehicles:{id:string;name:string;team:string}[]; originalVehicle?:string|null;
-  samples:{id:string;number:number;name:string;orderId:string|null}[];
+  samples:{id:string;number:number;name:string}[];
 };
 
 export function MonthlyCall({id,date,childId,first,phone,routes,packages,current,vehicles,originalVehicle,samples}:Props) {
@@ -74,7 +74,7 @@ export function MonthlyCall({id,date,childId,first,phone,routes,packages,current
           <span className="text-subtle">No package is delivered. The sales rep only collects this month&apos;s payment.</span>
           <Select name="sample" value={sample} onChange={e=>setSample(e.target.value)} aria-label="Sample used">
             {samples.length>1 && <option value="">Select sample</option>}
-            {samples.map(s=><option key={s.id} value={s.id}>SMP-{s.number} / {s.name}{s.orderId?"":" (not linked yet)"}</option>)}
+            {samples.map(s=><option key={s.id} value={s.id}>SMP-{s.number} / {s.name}</option>)}
           </Select>
           <div className="flex justify-end">
             <Button type="submit" name="decision" value="sample" variant="outline" disabled={busy || !sample}
