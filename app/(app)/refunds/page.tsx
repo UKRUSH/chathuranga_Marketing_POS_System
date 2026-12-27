@@ -89,11 +89,7 @@ async function Refunds({ searchParams }: Pick<Props, "searchParams">) {
         <p className="rfd-tip flex items-start gap-2.5 rounded-xl px-4 py-3 text-sm">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            To record one, open the{" "}
-            <Link href="/sales" className="font-semibold underline-offset-2 hover:underline">
-              invoice
-            </Link>{" "}
-            or{" "}
+            To record one, open the invoice or{" "}
             <Link href="/orders?status=delivered" className="font-semibold underline-offset-2 hover:underline">
               delivered order
             </Link>{" "}
