@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Sparkline } from "@/components/dashboard/sparkline";
+import { StatDetails } from "@/components/dashboard/stat-visibility";
 import { ReportChart } from "@/components/report-chart";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -240,14 +241,16 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
                 <t.icon className="size-4" aria-hidden />
               </span>
             </div>
-            <div className="grid min-w-0 gap-1.5">
-              <p className="truncate text-xl font-extrabold tracking-tight tabular-nums sm:text-[26px]">{t.value}</p>
-              <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
-                {t.delta && <Delta {...t.delta} />}
-                <p className="min-w-0 truncate text-xs text-subtle">{t.hint}</p>
+            <StatDetails hasChart={!!t.spark}>
+              <div className="grid min-w-0 gap-1.5">
+                <p className="truncate text-xl font-extrabold tracking-tight tabular-nums sm:text-[26px]">{t.value}</p>
+                <div className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
+                  {t.delta && <Delta {...t.delta} />}
+                  <p className="min-w-0 truncate text-xs text-subtle">{t.hint}</p>
+                </div>
               </div>
-            </div>
-            {t.spark && <Sparkline values={t.spark} className="-mx-1 -mb-1 mt-auto h-7 w-[calc(100%+0.5rem)]" />}
+              {t.spark && <Sparkline values={t.spark} className="-mx-1 -mb-1 mt-auto h-7 w-[calc(100%+0.5rem)]" />}
+            </StatDetails>
           </>
         );
         const cls = "relative flex flex-col gap-3 overflow-hidden rounded-xl p-4 sm:p-5";
