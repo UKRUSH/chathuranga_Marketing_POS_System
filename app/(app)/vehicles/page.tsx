@@ -469,7 +469,7 @@ async function Vehicles({ searchParams }: Pick<Props, "searchParams">) {
                   <div className="grid gap-3 px-4 pb-4">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       {crews.get(v.id)?.members ? (
-                        <Link href={`/vehicles/${v.id}#crew`} className="dlv-team relative z-10" style={{ "--team-hue": teamHue(teamName ?? v.registrationNo) } as CSSProperties}>
+                        <Link href={`/vehicles/${v.id}`} className="dlv-team relative z-10" style={{ "--team-hue": teamHue(teamName ?? v.registrationNo) } as CSSProperties}>
                           <Users className="size-3.5" aria-hidden />
                           {crews.get(v.id)?.leader ?? "No leader"} · {crews.get(v.id)?.members}
                         </Link>

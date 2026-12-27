@@ -24,6 +24,8 @@ import type { Permission } from "@/lib/auth/permissions";
 
 export type NavItem = {
   label: string;
+  /** Label for crew members (team leaders, sales reps) when it differs. */
+  teamLabel?: string;
   href: string;
   icon: LucideIcon;
   /** Any one of these grants access. */
@@ -57,8 +59,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Customers", href: "/customers", icon: Users, permissions: ["customers.view"], part: 4 },
       { label: "Sample", href: "/samples", icon: Gift, permissions: ["samples.manage"], part: 4 },
       { label: "Inquiries", href: "/inquiries", icon: MessagesSquare, permissions: ["customers.view"], part: 4 },
-      { label: "Routes", href: "/routes", icon: Route, permissions: ["customers.view"], part: 4 },
-      { label: "Orders", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
+      { label: "Routes", href: "/routes", icon: Route, permissions: ["routes.view", "customers.view"], part: 4 },
+      { label: "Orders", teamLabel: "Orders and samples", href: "/orders", icon: ClipboardList, permissions: ["orders.view"], part: 4 },
       { label: "Deliveries", href: "/deliveries", icon: PackageCheck, permissions: ["delivery.view", "delivery.update"], part: 5 },
       { label: "Vehicles", href: "/vehicles", icon: Truck, permissions: ["delivery.view"], part: 5, match: ["/teams"] },
     ],
@@ -88,8 +90,12 @@ export const NAV_SECTIONS: NavSection[] = [
  */
 export function navFor(permissions: readonly Permission[], admin = false): NavSection[] {
   const has = new Set(permissions);
+  // Crew members (team leaders, sales reps) see some items under their own name.
+  const crew = has.has("delivery.update") && !has.has("delivery.manage");
   return NAV_SECTIONS.map((section) => ({
     ...section,
-    items: section.items.filter((item) => item.href === "/outlat" ? admin : item.permissions.some((p) => has.has(p))),
+    items: section.items
+      .filter((item) => item.href === "/outlat" ? admin : item.permissions.some((p) => has.has(p)))
+      .map((item) => (crew && item.teamLabel ? { ...item, label: item.teamLabel } : item)),
   })).filter((section) => section.items.length > 0);
 }

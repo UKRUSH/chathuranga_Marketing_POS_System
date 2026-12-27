@@ -54,13 +54,13 @@ export default function RoutesPage({ searchParams }: PageProps<"/routes">) {
 }
 
 async function HeaderActions() {
-  const { user, allowed } = await authorize("customers.view");
+  const { user, allowed } = await authorize("routes.view", "customers.view");
   if (!allowed || !can(user.role, "routes.manage")) return null;
   return <RouteFormButton today={todayIso()} suggestedCode={await nextRouteCode()} />;
 }
 
 async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams">) {
-  const { user, allowed } = await authorize("customers.view");
+  const { user, allowed } = await authorize("routes.view", "customers.view");
   if (!allowed) return <AccessDenied />;
   const manage = can(user.role, "routes.manage");
   const money = canSeeMoney(user.role);
@@ -213,7 +213,7 @@ async function Routes({ searchParams }: Pick<PageProps<"/routes">, "searchParams
         </div>
       )}
 
-      {routes.length > 0 && <RoutesCalendar month={month} today={today} routeOrder={routes.map((r) => r.id)} manage={manage} />}
+      {routes.length > 0 && <RoutesCalendar month={month} today={today} routeOrder={routes.map((r) => r.id)} manage={manage} admin={user.role === "admin"} />}
     </>
   );
 }

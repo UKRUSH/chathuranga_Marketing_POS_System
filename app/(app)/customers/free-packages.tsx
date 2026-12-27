@@ -31,7 +31,7 @@ export function PackageSummary({state}:{state:State}) {
 export function PackageHistory({state,manage}:{state:State;manage:boolean}) {
   return <section id="free-packages" className="surface grid scroll-mt-24 gap-3 rounded-xl p-5 text-sm">
     <h2 className="flex items-center gap-2 text-base font-bold"><Gift className="size-5 text-primary"/> Free Packages</h2>
-    {!state.gifts.length && !state.issued.length && <p className="text-subtle">No free package recorded for this customer.</p>}
+    {!state.gifts.length && !state.samples.length && <p className="text-subtle">No free package recorded for this customer.</p>}
     {state.gifts.map(g=><div key={g.id} className="grid gap-3 rounded-lg border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -50,11 +50,19 @@ export function PackageHistory({state,manage}:{state:State;manage:boolean}) {
           {manage && <ReleaseGift id={g.id} number={g.number}/>}
         </div> : <p>{g.plan?"One free package is due after the final payment is confirmed.":"An active installment plan is required."}</p>}
     </div>)}
-    {state.issued.map(s=><div key={s.id} className="surface-muted flex flex-wrap items-center justify-between gap-3 rounded-lg p-4">
+    {state.samples.map(s=><div key={s.id} className="surface-muted flex flex-wrap items-start justify-between gap-3 rounded-lg p-4">
       <div className="grid gap-1">
-        <strong className="text-primary">Sample issued / SMP-{s.number} / {formatDate(s.issuedAt)} {s.orderNumber}</strong>
-        <span>{s.name}</span>
-        <p className="text-subtle">Stock was deducted when this sample was issued.</p>
+        <strong className="text-primary">Sample SMP-{s.number} / issued {formatDate(s.issuedAt)}{s.orderNumber ? " / "+s.orderNumber : ""}</strong>
+        <span className="font-medium">{s.name}</span>
+        <ul className="text-xs">
+          {s.lines.map(l=><li key={l.productId} className="flex items-center gap-1.5">
+            {s.deliveredAt ? <CheckCircle2 size={13} className="text-success"/> : <Clock3 size={13} className="text-subtle"/>}
+            {l.name} × {formatQty(l.quantity,l.unit)} <span className="text-subtle">— {s.deliveredAt ? "delivered" : s.status==="returned" ? "returned" : "not delivered yet"}</span>
+          </li>)}
+        </ul>
+        <p className={s.deliveredAt ? "text-success" : "text-subtle"}>
+          {s.deliveredAt ? `Delivered ${formatDate(s.deliveredAt)} to ${s.receiverName ?? "—"} (by ${s.deliveredBy ?? "—"})` : s.status==="returned" ? "Returned." : "Not delivered to the customer yet."}
+        </p>
       </div>
       {manage && <Link href={"/samples?id="+s.id} className="font-semibold text-primary hover:underline">View sample</Link>}
     </div>)}

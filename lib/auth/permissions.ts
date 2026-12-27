@@ -78,6 +78,7 @@ export const PERMISSION_GROUPS = [
     permissions: {
       "customers.view": "View customers",
       "customers.manage": "Create and edit customers",
+      "routes.view": "See routes, their day sheets and load sheets (with the stops' addresses)",
       "routes.manage": "Create, edit and delete routes, and put customers on them",
       "orders.view": "View orders",
       "samples.manage": "Issue and return sample packages, release eligible gifts and export sample reports",
@@ -151,6 +152,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "inventory.view",
     "customers.view",
     "customers.manage",
+    "routes.view",
     "orders.view",
     "orders.create",
     "samples.manage",
@@ -178,7 +180,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   team_leader: [
     "dashboard.view",
     "products.view",
-    "customers.view",
+    "routes.view",
     "orders.view",
     "delivery.view",
     "delivery.update",
@@ -194,6 +196,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "dashboard.view",
     "products.view",
     "customers.view",
+    "routes.view",
     "orders.view",
     "delivery.update",
     "pos.use",
@@ -204,6 +207,18 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
 
 /** Roles whose permissions an administrator may change (Admin always has everything). */
 export const EDITABLE_ROLES = ROLES.filter((r) => r !== "admin" && r !== "outlet_employee");
+
+/**
+ * Never granted to these roles, whatever the roles page says: team leaders don't see the customer
+ * list (they get route stops through "routes.view" instead).
+ */
+export const BLOCKED_PERMISSIONS: Partial<Record<Role, readonly Permission[]>> = {
+  team_leader: ["customers.view", "customers.manage"],
+};
+
+export function isBlocked(role: Role, permission: Permission): boolean {
+  return BLOCKED_PERMISSIONS[role]?.includes(permission) ?? false;
+}
 
 /** Every role keeps these: everyone lands on the dashboard after signing in. */
 export const REQUIRED_PERMISSIONS: readonly Permission[] = ["dashboard.view"];
@@ -231,7 +246,9 @@ function buildSets(overrides: RolePermissionOverrides) {
     ROLES.map((role) => {
       if (role === "outlet_employee") return [role, new Set<Permission>()];
       const list = role === "admin" ? ALL_PERMISSIONS : (overrides[role] ?? DEFAULT_ROLE_PERMISSIONS[role]);
-      return [role, new Set<Permission>(role === "admin" ? list : normalizePermissions(list))];
+      const set = new Set<Permission>(role === "admin" ? list : normalizePermissions(list));
+      for (const p of BLOCKED_PERMISSIONS[role] ?? []) set.delete(p);
+      return [role, set];
     }),
   ) as Record<Role, Set<Permission>>;
 }

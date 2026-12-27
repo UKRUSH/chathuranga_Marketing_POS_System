@@ -19,6 +19,7 @@ function refresh(id?: string) {
   invalidate("fleet");
   revalidatePath("/vehicles", "layout");
   revalidatePath("/deliveries", "layout");
+  revalidatePath("/routes", "layout");
   revalidatePath("/dashboard");
   if (id) revalidatePath(`/vehicles/${id}`);
 }

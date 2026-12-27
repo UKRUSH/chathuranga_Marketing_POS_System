@@ -6,7 +6,8 @@ import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { DeliveryStatus, VehicleStatus } from "@/lib/db/schema";
 import { ACTIVE_DELIVERY_STATUSES } from "@/lib/delivery-labels";
-import { addDaysIso } from "@/lib/format";
+import { addDaysIso, todayIso } from "@/lib/format";
+import { dayTeamOf } from "@/lib/day-crew";
 import { normalizePhone } from "@/lib/phone";
 import { likePattern } from "./search";
 
@@ -42,7 +43,11 @@ export function isTeamScoped(user: UserScope): boolean {
 
 /** The id of the user's team as a sub-select (null when they are in no team). */
 export function myTeamIdSql(user: UserScope): SQL {
-  return sql`(select ${tm.teamId} from ${tm} where ${tm.employeeId} = ${user.employeeId})`;
+  // Today's day crew (route day sheet) first, else the regular crew.
+  return sql`coalesce(
+    (select dt.id from vehicle_day_crew dc join ${t} dt on dt.vehicle_id = dc.vehicle_id
+      where dc.employee_id = ${user.employeeId} and dc.work_date = (now() at time zone 'Asia/Colombo')::date limit 1),
+    (select ${tm.teamId} from ${tm} where ${tm.employeeId} = ${user.employeeId}))`;
 }
 
 /** Restricts a query on `deliveries` to what the user may see. */
@@ -53,6 +58,9 @@ function deliveryScope(user: CurrentUser): SQL | undefined {
 /** Pass `conn` when calling inside a transaction (the local database has a single connection). */
 export async function getMyTeam(user: CurrentUser, conn?: Database | Transaction) {
   const db = conn ?? (await getDb());
+  // On a day they are in a vehicle's day crew (set on the route's day sheet), they work with that vehicle's team.
+  const day = await dayTeamOf(db, user.employeeId, todayIso());
+  if (day) return day;
   const [row] = await db
     .select({ teamId: tm.teamId, role: tm.role, teamName: t.name, isActive: t.isActive })
     .from(tm)

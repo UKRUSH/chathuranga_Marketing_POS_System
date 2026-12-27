@@ -544,7 +544,7 @@ export async function assignOrderToRoute(orderId: string, routeId: string, date:
   const route = `${day.code} ${day.name}`;
   if (!day.hasVisit) return { status: "error", message: `${route} doesn't run on ${formatDate(date)}. Pick one of its visit days.` };
   if (!day.vehicleId) return { status: "error", message: `${route} has no vehicle on ${formatDate(date)}. Pick the vehicle for that day on the Routes page first.` };
-  if (!day.teamId) return { status: "error", message: `${day.registrationNo} (on ${route} that day) has no crew. Add its crew on the vehicle's page first.` };
+  if (!day.teamId) return { status: "error", message: `${day.registrationNo} (on ${route} that day) has no crew. Set its crew on the route's day sheet first.` };
   const result = await assignOrders([orderId], day.teamId, date);
   if (result.status === "error") return result;
   return { status: "success", message: `Sent with ${route} on ${formatDate(date)} — ${day.teamName}, ${day.registrationNo}.${result.message?.includes("Note:") ? ` ${result.message.slice(result.message.indexOf("Note:"))}` : ""}` };

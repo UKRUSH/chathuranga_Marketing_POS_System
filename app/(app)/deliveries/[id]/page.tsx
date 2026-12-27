@@ -261,7 +261,7 @@ async function DeliveryDetail({ params }: Pick<Props, "params">) {
                   <dt className="text-xs font-semibold text-subtle">Team</dt>
                   <dd>
                     {can(user.role, "delivery.view") ? (
-                      <Link href={vehicle ? `/vehicles/${vehicle.id}#crew` : "/vehicles"} className="font-semibold hover:text-primary hover:underline">
+                      <Link href={vehicle ? `/vehicles/${vehicle.id}` : "/vehicles"} className="font-semibold hover:text-primary hover:underline">
                         {team.name}
                       </Link>
                     ) : (

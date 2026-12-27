@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, FileBarChart2 } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { routeVehicleOptions, routeVisitsBetween } from "@/lib/data/routes";
@@ -13,7 +13,7 @@ import { VisitVehicleSelect } from "./visit-vehicle-select";
 const routeColor = (i: number) => ({ "--rc": `var(--chart-${(i % 5) + 1})` }) as CSSProperties;
 
 /** Month calendar of every route's visits, with the month's visits listed underneath. */
-export async function RoutesCalendar({ month, today, routeOrder, manage }: { month: string; today: string; routeOrder: string[]; manage: boolean }) {
+export async function RoutesCalendar({ month, today, routeOrder, manage, admin = false }: { month: string; today: string; routeOrder: string[]; manage: boolean; admin?: boolean }) {
   const weeks = monthGrid(month);
   const from = weeks[0][0].iso;
   const to = weeks[weeks.length - 1][6].iso;
@@ -107,9 +107,17 @@ export async function RoutesCalendar({ month, today, routeOrder, manage }: { mon
           {agenda.map(({ date, routes }) => {
             const past = date < today;
             return (
-              <li key={date} className={cn("grid gap-2 px-5 py-3 sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-6", past && "opacity-60")}>
-                <span className="pt-1 text-sm font-semibold">{describeVisit(date, today)}</span>
-                <ul className="grid gap-1.5">
+              <li key={date} className="grid gap-2 px-5 py-3 sm:grid-cols-[7rem_minmax(0,1fr)] sm:px-6">
+                <span className={cn("grid content-start gap-1.5 pt-1 text-sm font-semibold", past && "text-subtle")}>
+                  {describeVisit(date, today)}
+                  {/* Past days: the day's trips report — admins only. */}
+                  {past && admin && (
+                    <Link href={`/routes/trips?date=${date}`} className={buttonVariants({ variant: "outline", size: "sm", className: "justify-self-start" })}>
+                      <FileBarChart2 /> Trips report
+                    </Link>
+                  )}
+                </span>
+                <ul className={cn("grid gap-1.5", past && "opacity-60")}>
                   {routes.map((v) => (
                     <li key={v.routeId} className="grid grid-cols-[minmax(0,1fr)_minmax(0,10.5rem)] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,13rem)]">
                       <Link

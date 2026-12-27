@@ -355,6 +355,22 @@ export async function fillBackorders(tx: Transaction | Database, productIds: str
       byName: actor.fullName,
     });
   }
+  // Fully reserved now: put it on its route's delivery (loaded lazily — auto-assign itself uses this module).
+  const ready = orderIds.filter((id) => !stillShort.has(id));
+  if (ready.length) {
+    const [{ autoAssignConfirmed }, [who]] = await Promise.all([
+      import("@/lib/auto-assign"),
+      tx.select({ role: schema.users.role }).from(schema.users).where(eq(schema.users.id, actor.id)),
+    ]);
+    for (const id of ready) {
+      try {
+        await autoAssignConfirmed(tx, id, { ...actor, role: who?.role ?? "office" } as never);
+      } catch (error) {
+        // Never fail the stock change over this: the order simply stays confirmed for the office.
+        console.error("[backorders] could not put", id, "on a delivery", error);
+      }
+    }
+  }
 }
 
 /* ---------------- Unit barcodes ---------------- */

@@ -188,14 +188,23 @@ export async function sampleDocuments(customerIds:string[]) {
     });
 }
 
-type SampleFilters = {q?:string;id?:string;status?:string;from?:string;to?:string};
+type SampleFilters = {q?:string;id?:string;status?:string;from?:string;to?:string;route?:string;vehicleId?:string;delivered?:string};
 
-function sampleWhere({id,q,status,from,to}:SampleFilters,page?:number) {
+function sampleWhere({id,q,status,from,to,route,vehicleId,delivered}:SampleFilters,page?:number,includeFirst=false) {
   const pattern = q ? likePattern(q) : "";
   return and(
     isNull(samples.deletedAt),
-    page && !id ? sql`${samples.status} <> 'first'` : undefined,
+    page && !id && !includeFirst ? sql`${samples.status} <> 'first'` : undefined,
     id ? eq(samples.id,id):undefined,
+    delivered==="yes" ? sql`${samples.deliveredAt} is not null` : delivered==="no" ? sql`${samples.deliveredAt} is null and ${samples.status} <> 'returned'` : undefined,
+    // A crew's samples: issued on a day their vehicle ran the sample's route (as on the load sheet).
+    vehicleId ? sql`exists (select 1 from route_visits vv join routes vr on vr.id = vv.route_id
+      left join customers vc on vc.id = ${samples.customerId}
+      where vv.vehicle_id = ${vehicleId} and vv.visit_date = (${samples.issuedAt} at time zone 'Asia/Colombo')::date
+        and (vc.route_id = vv.route_id or ${samples.customer}->>'routeCode' = vr.code))` : undefined,
+    // Samples given to the route's customers (or issued on it, by the route saved with the sample).
+    route ? sql`(exists (select 1 from customers rc where rc.id = ${samples.customerId} and rc.route_id = ${route})
+      or ${samples.customer}->>'routeCode' = (select rr.code from routes rr where rr.id = ${route}))` : undefined,
     status ? eq(samples.status,status as typeof samples.$inferSelect.status):undefined,
     q ? sql`concat_ws(' ', 'SMP-' || ${samples.number}, ${samples.packageName}, ${samples.customer}->>'name',
       ${samples.customer}->>'shop',${samples.customer}->>'code',${samples.customer}->>'phone',${samples.customer}->>'route',
@@ -206,22 +215,47 @@ function sampleWhere({id,q,status,from,to}:SampleFilters,page?:number) {
 }
 
 /** How many listed samples are in each status, under the same search and dates (status ignored). */
-export async function sampleStatusCounts(filters:SampleFilters) {
+export async function sampleStatusCounts(filters:SampleFilters,includeFirst=false) {
   const db = await getDb();
   const rows = await db.select({status:samples.status,n:sql<number>`count(*)`.mapWith(Number)})
     .from(samples).leftJoin(plans,eq(plans.id,samples.planId)).leftJoin(sales,eq(sales.id,samples.saleId))
-    .leftJoin(orders,eq(orders.id,samples.orderId)).where(sampleWhere({...filters,status:undefined,id:undefined},1))
+    .leftJoin(orders,eq(orders.id,samples.orderId)).where(sampleWhere({...filters,status:undefined,id:undefined},1,includeFirst))
     .groupBy(samples.status);
   return Object.fromEntries(rows.map(r=>[r.status,r.n])) as Partial<Record<typeof samples.$inferSelect.status,number>>;
 }
 
-export async function listSamples(filters:SampleFilters,page?:number) {
+export async function listSamples(filters:SampleFilters,page?:number,opts:{includeFirst?:boolean;size?:number}={}) {
   const db = await getDb();
-  const where = sampleWhere(filters,page);
+  const where = sampleWhere(filters,page,opts.includeFirst);
   const query = db.select({sample:samples,plan:plans.number,bill:sql<string|null>`coalesce(${sales.number},${orders.number})`,
-    usedMonth:sql<string|null>`to_char(${monthlyOrders.month},'YYYY-MM-DD')`})
+    usedMonth:sql<string|null>`to_char(${monthlyOrders.month},'YYYY-MM-DD')`,
+    freeOrder:sql<string|null>`(select x.number from orders x where x.id = ${samples.freeOrderId})`,
+    // The linked order's delivery still on its way (assigned / out for delivery), if any.
+    openDelivery:sql<string|null>`(select d.id from deliveries d where d.order_id = ${samples.orderId} and d.status in ('assigned','out_for_delivery') order by d.assigned_at desc limit 1)`,
+    orderStatus:orders.status,
+    completedName:samples.handler})
     .from(samples).leftJoin(plans,eq(plans.id,samples.planId)).leftJoin(sales,eq(sales.id,samples.saleId))
     .leftJoin(monthlyOrders,eq(monthlyOrders.sampleId,samples.id))
     .leftJoin(orders,eq(orders.id,samples.orderId)).where(where).orderBy(desc(samples.number));
-  return page ? query.limit(21).offset((page-1)*20) : query;
+  const size = opts.size ?? 20;
+  return page ? query.limit(size+1).offset((page-1)*size) : query;
+}
+
+/** The crew handed the sample to the customer. */
+export async function markSampleDelivered(tx:Transaction,id:string,receiver:string,actor:Actor) {
+  const [sample] = await tx.select().from(samples).where(and(eq(samples.id,id),isNull(samples.deletedAt))).for("update");
+  if (!sample) throw new StockError("This sample no longer exists.");
+  if (sample.deliveredAt) throw new StockError("SMP-"+sample.number+" is already marked delivered.");
+  if (sample.status==="returned") throw new StockError("SMP-"+sample.number+" was returned.");
+  const [row] = await tx.update(samples).set({deliveredAt:new Date(),deliveredBy:actor.fullName,receiverName:receiver})
+    .where(eq(samples.id,id)).returning();
+  return row;
+}
+
+/** The office takes back a "delivered" recorded by mistake. */
+export async function undoSampleDelivered(tx:Transaction,id:string) {
+  const [row] = await tx.update(samples).set({deliveredAt:null,deliveredBy:null,receiverName:null})
+    .where(and(eq(samples.id,id),isNull(samples.deletedAt),sql`${samples.deliveredAt} is not null`)).returning();
+  if (!row) throw new StockError("This sample is not marked delivered.");
+  return row;
 }

@@ -19,6 +19,8 @@ const LABEL = { food: "Food", fuel: "Fuel", other: "Other" } as const;
 function refresh(vehicleId: string) {
   invalidate("money", "fleet");
   revalidatePath(`/vehicles/${vehicleId}`, "layout");
+  revalidatePath("/routes", "layout");
+  revalidatePath("/deliveries/today");
 }
 
 /** Adds a food, fuel or other expense to a vehicle's trip (day). */

@@ -48,9 +48,9 @@ export async function requireUser(options?: { allowPendingPasswordChange?: boole
 }
 
 /** Use in pages: returns the user and whether they hold the permission (render "Access denied" if not). */
-export async function authorize(permission: Permission) {
+export async function authorize(permission: Permission, ...orAny: Permission[]) {
   const user = await requireUser();
-  return { user, allowed: can(user.role, permission) };
+  return { user, allowed: can(user.role, permission) || orAny.some((p) => can(user.role, p)) };
 }
 
 export type ActionAuth =

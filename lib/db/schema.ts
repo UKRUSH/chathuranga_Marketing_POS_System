@@ -836,6 +836,28 @@ export const teamMembers = pgTable(
   ],
 );
 
+/**
+ * Who works on a vehicle on one day, when it differs from its regular crew (team_members).
+ * Set from the route's day sheet; on that day these people act as the vehicle's team.
+ */
+export const vehicleDayCrew = pgTable(
+  "vehicle_day_crew",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id").notNull().references(() => vehicles.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    employeeId: uuid("employee_id").notNull().references(() => employees.id, { onDelete: "restrict" }),
+    role: teamMemberRole("role").notNull(),
+    addedByName: text("added_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("vehicle_day_crew_person").on(t.workDate, t.employeeId),
+    uniqueIndex("vehicle_day_crew_leader").on(t.vehicleId, t.workDate).where(sql`${t.role} = 'leader'`),
+    index("vehicle_day_crew_vehicle").on(t.vehicleId, t.workDate),
+  ],
+);
+
 /** Areas / routes a team covers (used to suggest the team when assigning orders). */
 export const teamAreas = pgTable(
   "team_areas",
@@ -1750,6 +1772,10 @@ export const samples = pgTable("samples", {
   completedAt: timestamp("completed_at",{withTimezone:true}),
   completedBy: uuid("completed_by").references(()=>users.id),
   handler: text("handler"),
+  /** Handed to the customer by the crew (or recorded by the office). */
+  deliveredAt: timestamp("delivered_at",{withTimezone:true}),
+  deliveredBy: text("delivered_by"),
+  receiverName: text("receiver_name"),
 },t=>[
   uniqueIndex("samples_active_order").on(t.orderId).where(sql`${t.orderId} is not null and ${t.deletedAt} is null`),
   index("samples_customer").on(t.customerId),

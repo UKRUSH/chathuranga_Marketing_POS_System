@@ -121,12 +121,15 @@ export async function customerPackageStates(ids:string[]) {
   const [gifts,issued] = await Promise.all([
     customerRewards(ids),
     ids.length ? db.select({id:samples.id, customerId:samples.customerId, number:samples.number,
-      name:samples.packageName, issuedAt:samples.issuedAt,orderNumber:orders.number}).from(samples).leftJoin(orders,eq(orders.id,samples.orderId))
-      .where(and(inArray(samples.customerId,ids),eq(samples.status,"issued"),isNull(samples.deletedAt))).orderBy(desc(samples.issuedAt)) : [],
+      name:samples.packageName, issuedAt:samples.issuedAt,orderNumber:orders.number,orderId:samples.orderId,status:samples.status,lines:samples.lines,
+      deliveredAt:samples.deliveredAt,deliveredBy:samples.deliveredBy,receiverName:samples.receiverName}).from(samples).leftJoin(orders,eq(orders.id,samples.orderId))
+      .where(and(inArray(samples.customerId,ids),isNull(samples.deletedAt))).orderBy(desc(samples.issuedAt)) : [],
   ]);
   return ids.map(customerId=>({
     customerId,
     gifts:gifts.filter(g=>g.customerId===customerId),
-    issued:issued.filter(s=>s.customerId===customerId),
+    issued:issued.filter(s=>s.customerId===customerId && s.status==="issued"),
+    /** Every sample given to the customer, with its products and whether it was handed over. */
+    samples:issued.filter(s=>s.customerId===customerId),
   }));
 }

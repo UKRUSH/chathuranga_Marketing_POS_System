@@ -24,8 +24,10 @@ import { requestTime } from "@/lib/now";
 import { ORDER_STATUS } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
 import { OrderTable, STATUS_TONE } from "./order-table";
+import { OrderTabsFor } from "./order-tabs";
+import { getRoute } from "@/lib/data/routes";
 
-export const metadata: Metadata = { title: "Orders" };
+export const metadata: Metadata = { title: "Orders and samples" };
 
 type Props = PageProps<"/orders">;
 
@@ -45,14 +47,17 @@ export default function OrdersPage({ searchParams }: Props) {
     <div className="grid gap-6">
       <PageHeader
         eyebrow="Operations"
-        title="Orders"
-        description="Call-center orders from entry to delivery. Search by order number, customer name or phone."
+        title="Orders and samples"
+        description="Call-center orders from entry to delivery, and the sample packages handed out. Search by order number, customer name or phone."
         actions={
           <Suspense fallback={<Skeleton className="h-10 w-32 rounded-lg" />}>
             <NewButton />
           </Suspense>
         }
       />
+      <Suspense fallback={null}>
+        <OrderTabsFor />
+      </Suspense>
       <Suspense fallback={<OrdersSkeleton />}>
         <Orders searchParams={searchParams} />
       </Suspense>
@@ -87,10 +92,11 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
   if (!allowed) return <AccessDenied />;
   const sp = await searchParams;
   const status = firstParam(sp.status) || "open";
-  const f = { q: firstParam(sp.q), areaId: firstParam(sp.area), from: firstParam(sp.from), to: firstParam(sp.to) };
+  const f = { q: firstParam(sp.q), areaId: firstParam(sp.area), from: firstParam(sp.from), to: firstParam(sp.to), routeId: firstParam(sp.route) };
   const page = parsePage(sp.page);
   const now = requestTime();
   const today = todayIso();
+  const routeRow = f.routeId ? await getRoute(f.routeId) : null;
   const [{ rows, total }, counts, summary, areas] = await Promise.all([
     listOrders({ ...f, status: status === "all" ? "" : status, page }, user),
     orderStatusCounts(user),
@@ -98,11 +104,11 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
     areaOptions(),
   ]);
   const teamRole = isTeamScoped(user);
-  const filtered = Boolean(f.q || f.areaId || f.from || f.to);
+  const filtered = Boolean(f.q || f.areaId || f.from || f.to || f.routeId);
 
   const href = (overrides: Record<string, string>) => {
     const params = new URLSearchParams();
-    const merged: Record<string, string> = { status: status === "open" ? "" : status, q: f.q, area: f.areaId, from: f.from, to: f.to, ...overrides };
+    const merged: Record<string, string> = { status: status === "open" ? "" : status, q: f.q, area: f.areaId, from: f.from, to: f.to, route: f.routeId, ...overrides };
     for (const [k, v] of Object.entries(merged)) if (v) params.set(k, v);
     const qs = params.toString();
     return qs ? `/orders?${qs}` : "/orders";
@@ -131,6 +137,7 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
 
   const areaLabel = areas.find((a) => a.id === f.areaId)?.label;
   const pills = [
+    ...(routeRow ? [{ label: `Route ${routeRow.route.code} ${routeRow.route.name}`, clear: href({ route: "", page: "" }) }] : []),
     ...(f.q ? [{ label: `“${f.q}”`, clear: href({ q: "", page: "" }) }] : []),
     ...(areaLabel ? [{ label: areaLabel, clear: href({ area: "", page: "" }) }] : []),
     ...(f.from || f.to
@@ -203,6 +210,7 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
 
         <Form action="/orders" className="ord-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
           {status !== "open" && <input type="hidden" name="status" value={status} />}
+          {f.routeId && <input type="hidden" name="route" value={f.routeId} />}
           <div className="col-span-2 grid gap-1.5 md:col-span-1">
             <Label htmlFor="oq" className="text-xs">
               Search

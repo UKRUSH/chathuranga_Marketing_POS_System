@@ -18,8 +18,9 @@ import { getRoute, routeStops, routeVehicleOptions, routeVisitDates, routeVisitV
 import { firstParam } from "@/lib/data/search";
 import { formatDate, formatMoney, formatRelative, todayIso } from "@/lib/format";
 import { requestTime } from "@/lib/now";
-import { routeOrders } from "@/lib/data/orders";
-import { CUSTOMER_TYPES, ORDER_STATUS } from "@/lib/order-labels";
+import { listOrders } from "@/lib/data/orders";
+import { sampleStatusCounts } from "@/lib/samples";
+import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 import { describeVisit } from "@/lib/route-labels";
 import { cn } from "@/lib/utils";
@@ -27,7 +28,12 @@ import { moveRouteStop, removeCustomerFromRoute } from "../actions";
 import { DeleteRouteButton, RouteFormButton } from "../route-controls";
 import { RouteVisitCalendar } from "../visit-calendar";
 import { busyByDay, vehicleChoices } from "../vehicle-choices";
-import { RouteVehicleSelect } from "../visit-vehicle-select";
+import { RouteVehicleSelect, VisitVehicleSelect, type VehicleChoice } from "../visit-vehicle-select";
+import { routeDay } from "@/lib/data/route-day";
+import { dayCandidates } from "@/lib/day-crew";
+import { DayCrewEditor } from "./day-crew-editor";
+import { DayTiles, LoadTable } from "./day-sheet";
+import { ClipboardList, Printer } from "lucide-react";
 import { AssignCustomersButton } from "./assign-dialog";
 import { BackLink } from "@/components/back-link";
 
@@ -56,7 +62,7 @@ export default function RoutePage({ params, searchParams }: Props) {
 }
 
 async function RouteDetail({ params, searchParams }: Props) {
-  const { user, allowed } = await authorize("customers.view");
+  const { user, allowed } = await authorize("routes.view", "customers.view");
   if (!allowed) return <AccessDenied />;
   const { id } = await params;
   const sp = await searchParams;
@@ -67,19 +73,16 @@ async function RouteDetail({ params, searchParams }: Props) {
   const canAddCustomer = manage && can(user.role, "customers.manage");
   const money = canSeeMoney(user.role);
   const today = todayIso();
-  const [stops, visits, plannedVehicles, vehicleRows, activity] = await Promise.all([
+  const [stops, visits, plannedVehicles, vehicleRows, routeOrderList] = await Promise.all([
     routeStops(route.id),
     routeVisitDates(route.id),
     routeVisitVehicles(route.id, today),
     routeVehicleOptions(),
-    routeOrders(route, user),
+    can(user.role, "orders.view") ? listOrders({ routeId: route.id, page: 1 }, user) : Promise.resolve({ total: 0 }),
   ]);
   const showSamples = can(user.role,"samples.manage");
-  const dates = Array.from(new Set([...activity.orders, ...activity.unlinked].map(row => row.date))).sort().reverse();
-  const selected = firstParam(sp.date);
-  const day = selected && dates.includes(selected) ? selected : "";
-  const orders = activity.orders.filter(row => !day || row.date === day);
-  const samples = activity.unlinked.filter(row => !day || row.date === day);
+  const orderCount = routeOrderList.total;
+  const sampleCount = showSamples ? Object.values(await sampleStatusCounts({ route: route.id }, true)).reduce((a, b) => a + (b ?? 0), 0) : 0;
   const upcoming = visits.filter((d) => d >= today);
   const bookings = await vehicleBookings(upcoming);
   const plan = Object.fromEntries(plannedVehicles.map((p) => [p.date, p.vehicleId]));
@@ -165,6 +168,17 @@ async function RouteDetail({ params, searchParams }: Props) {
         ))}
       </div>
 
+      <DaySheetCard
+        routeId={route.id}
+        visits={visits}
+        today={today}
+        asked={firstParam(sp.day)}
+        manage={manage}
+        crewManage={can(user.role, "delivery.manage")}
+        vehicles={vehicles}
+        busy={busyByDay(bookings, route.id)}
+      />
+
       <Card className="animate-in">
         <CardHeader className="pb-4 sm:pb-4">
           <CardTitle className="flex items-center gap-2">
@@ -185,54 +199,28 @@ async function RouteDetail({ params, searchParams }: Props) {
         </CardContent>
       </Card>
 
-      {(can(user.role,"orders.view") || showSamples) && <Card id="route-orders" className="overflow-hidden">
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle>Route orders ({orders.length})</CardTitle>
-            <form action={"/routes/"+route.id+"#route-orders"} className="flex items-center gap-2">
-              <select aria-label="Filter by date" name="date" defaultValue={day} key={day}
-                className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
-                <option value="">All dates</option>
-                {dates.map(date=><option key={date} value={date}>{formatDate(date)}</option>)}
-              </select>
-              <button className={buttonVariants({size:"sm"})}>Apply</button>
-            </form>
-          </div>
-          <CardDescription>Orders by delivery date{showSamples && " and unassigned samples by issue date"}. Monthly rows show the delivery month and plan length{money && ", with the full plan total and current balance"}.</CardDescription>
-        </CardHeader>
-        {orders.length ? <Table>
-          <THead><TR>
-            <TH>Delivery date</TH><TH>Order ID</TH><TH>Customer</TH>
-            {showSamples && <TH>Sample</TH>}<TH>Status</TH><TH className="text-center">Months</TH>
-            {money && <><TH className="text-right">Total</TH><TH className="text-right">Remaining</TH></>}
-          </TR></THead>
-          <TBody>{orders.map(row=><TR key={row.id}>
-            <TD className="whitespace-nowrap">{formatDate(row.date)}</TD>
-            <TD><Link className="whitespace-nowrap font-semibold text-primary" href={"/orders/"+row.id}>{row.number}</Link></TD>
-            <TD>{row.shop || row.customer}</TD>
-            {showSamples && <TD>{row.sampleId ?
-              <Link href={"/samples?id="+row.sampleId} className="text-primary">SMP-{row.sample}
-                <span className="block text-xs text-subtle">{row.packageName} / {formatDate(row.issued)}</span>
-              </Link> : "-"}</TD>}
-            <TD><Badge variant={ORDER_STATUS[row.status].variant}>{ORDER_STATUS[row.status].label}</Badge></TD>
-            <TD className="text-center whitespace-nowrap tabular-nums">
-              {row.monthIndex ? <span aria-label={`Month ${row.monthIndex} of ${row.months}`}>
-                <strong>{row.monthIndex}</strong> / {row.months}
-              </span> : row.months}
-            </TD>
-            {money && <><TD className="text-right whitespace-nowrap tabular-nums">{formatMoney(row.total)}</TD>
-              <TD className="text-right font-semibold whitespace-nowrap tabular-nums">{row.remaining === undefined ? "-" : formatMoney(row.remaining)}</TD></>}
-          </TR>)}</TBody>
-        </Table> : <CardContent>No orders found.</CardContent>}
-        {samples.length > 0 && <CardContent className="grid gap-2 pt-4">
-          <strong>Samples awaiting an order ({samples.length})</strong>
-          {samples.map(row=><Link key={row.id} href={"/samples?id="+row.id}
-            className="flex flex-wrap gap-3 border-t border-border py-2 text-sm">
-            <span>{formatDate(row.date)}</span><strong className="text-primary">SMP-{row.number}</strong>
-            <span>{row.shop || row.customer}</span><span className="text-subtle">{row.packageName}</span>
-          </Link>)}
-        </CardContent>}
-      </Card>}
+      {(can(user.role, "orders.view") || showSamples) && (
+        <Card id="route-orders" className="animate-in">
+          <CardHeader className="pb-3 sm:pb-3">
+            <CardTitle>Orders and samples</CardTitle>
+            <CardDescription>The orders and the samples of this route&apos;s stops, on the Orders and samples pages.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-3 sm:grid-cols-2">
+            {can(user.role, "orders.view") && (
+              <Link href={`/orders?route=${route.id}&status=all`} className="surface-muted flex items-center justify-between gap-3 rounded-xl p-4 hover:bg-accent">
+                <span className="grid"><span className="text-2xl font-extrabold tabular-nums">{orderCount}</span><span className="text-sm text-subtle">Orders on this route</span></span>
+                <span className={buttonVariants({ size: "sm" })}>Open orders</span>
+              </Link>
+            )}
+            {showSamples && (
+              <Link href={`/orders/samples?route=${route.id}`} className="surface-muted flex items-center justify-between gap-3 rounded-xl p-4 hover:bg-accent">
+                <span className="grid"><span className="text-2xl font-extrabold tabular-nums">{sampleCount}</span><span className="text-sm text-subtle">Samples given on this route</span></span>
+                <span className={buttonVariants({ size: "sm" })}>Open samples</span>
+              </Link>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       <Card className="animate-in overflow-hidden">
         <CardHeader className="pb-4 sm:pb-4">
@@ -376,4 +364,65 @@ async function RouteDetail({ params, searchParams }: Props) {
       </Card>
     </>
   );
+}
+
+/* ---------------- Day sheet: vehicle, crew and what to load for one visit day ---------------- */
+
+async function DaySheetCard({ routeId, visits, today, asked, manage, crewManage, vehicles, busy }: {
+  routeId: string; visits: string[]; today: string; asked: string; manage: boolean; crewManage: boolean;
+  vehicles: VehicleChoice[]; busy: Record<string, Record<string, string>>;
+}) {
+  if (!visits.length) return null;
+  const date = visits.includes(asked) ? asked : visits.find((d) => d >= today) ?? visits[visits.length - 1];
+  const day = await routeDay(routeId, date);
+  if (!day) return null;
+  const editable = crewManage && !!day.vehicle?.isActive && date >= today;
+  const candidates = editable ? await dayCandidates(date) : [];
+  const near = visits.filter((d) => d >= addDays(today, -31) && d <= addDays(today, 62));
+  if (!near.includes(date)) near.push(date);
+  near.sort();
+  return (
+    <Card id="day-sheet" className="animate-in overflow-hidden">
+      <CardHeader className="pb-3 sm:pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2"><ClipboardList className="size-4 text-primary" aria-hidden /> Day sheet</CardTitle>
+          <div className="flex flex-wrap items-center gap-2">
+            <form action={`/routes/${routeId}#day-sheet`} className="flex gap-2">
+              <select name="day" defaultValue={date} key={date} aria-label="Visit day" className="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                {near.map((d) => <option key={d} value={d}>{formatDate(d)}{d === today ? " (today)" : ""}</option>)}
+              </select>
+              <button className={buttonVariants({ size: "sm", variant: "outline" })}>Show</button>
+            </form>
+            <Link href={`/routes/${routeId}/day?date=${date}`} className={buttonVariants({ size: "sm" })}><Printer /> Load sheet &amp; report</Link>
+          </div>
+        </div>
+        <CardDescription>The vehicle and crew for {formatDate(date)}, and everything to load: the deliveries plus the samples issued that day.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="grid gap-2">
+          <span className="text-xs font-semibold tracking-[0.06em] text-subtle uppercase">Vehicle for this day</span>
+          {manage && date >= today
+            ? <VisitVehicleSelect key={day.vehicle?.id ?? "none"} routeId={routeId} date={date} value={day.vehicle?.id ?? null} vehicles={vehicles} busy={busy[date] ?? {}} editable className="w-64" />
+            : <span className="font-mono font-semibold">{day.vehicle?.registrationNo ?? "—"}</span>}
+          {!day.vehicle && <p className="text-sm text-destructive">Choose a vehicle for this day to set its crew.</p>}
+        </div>
+        {day.vehicle && (
+          <div className="grid gap-2">
+            <span className="text-xs font-semibold tracking-[0.06em] text-subtle uppercase">Crew for {formatDate(date)} on {day.vehicle.registrationNo}</span>
+            <DayCrewEditor vehicleId={day.vehicle.id} plate={day.vehicle.registrationNo} date={date} custom={day.customCrew}
+              members={day.crew.map((m) => ({ employeeId: m.employeeId, fullName: m.fullName, phone: m.phone, role: m.role }))}
+              candidates={candidates} editable={editable} />
+          </div>
+        )}
+        <DayTiles day={day} />
+      </CardContent>
+      <LoadTable day={day} />
+    </Card>
+  );
+}
+
+function addDays(date: string, n: number) {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
 }

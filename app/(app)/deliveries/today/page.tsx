@@ -18,15 +18,18 @@ import { can } from "@/lib/auth/permissions";
 import { canWorkOnTeam, getMyTeam, isTeamScoped, teamOptions, teamRun } from "@/lib/data/delivery";
 import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { firstParam } from "@/lib/data/search";
-import { DELIVERY_STATUS, FAILURE_REASONS, VEHICLE_STATUS } from "@/lib/delivery-labels";
+import { DELIVERY_STATUS, FAILURE_REASONS, TEAM_ROLES, VEHICLE_STATUS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
 import { endTrip, startRun } from "../actions";
 import { serviceTasks } from "@/lib/inquiries";
+import { dayCrew, mySheets } from "@/lib/day-crew";
 import { ServiceStepButton } from "../../inquiries/controls";
-import { Repeat, Wrench } from "lucide-react";
+import { ClipboardList, Repeat, Wrench } from "lucide-react";
+import { getDb, schema } from "@/lib/db";
+import { and, eq } from "drizzle-orm";
 
 export const metadata: Metadata = { title: "Today's run" };
 
@@ -91,6 +94,23 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
     />
   );
 
+  const sheets = (await mySheets(user.employeeId, today)).filter((x) => x.date !== today);
+  const comingDays = sheets.length > 0 ? (
+<Card className="animate-in">
+          <CardContent className="grid gap-2 p-4 sm:p-5">
+            <h2 className="flex items-center gap-2 font-bold"><ClipboardList className="size-4 text-primary" aria-hidden /> Your coming days</h2>
+            <p className="text-xs text-subtle">The days you work on a route. Open a day for what to load, the deliveries (customer, address, package, payment) and the samples.</p>
+            <div className="flex flex-wrap gap-2">
+              {sheets.map((x) => (
+                <Link key={x.date + x.routeId} href={`/routes/${x.routeId}/day?date=${x.date}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  {formatDate(x.date)} · {x.code} {x.name} · <span className="font-mono">{x.plate}</span>
+                </Link>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+  ) : null;
+
   if (!teamId) {
     return (
       <>
@@ -109,6 +129,7 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
             }
           />
         </Card>
+        {comingDays}
       </>
     );
   }
@@ -127,6 +148,14 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
   const hasStock = vehicle ? await vehicleHasStock(vehicle.id) : false;
   const canReturn = canAct && (can(user.role, "transfers.request") || can(user.role, "returns.manage"));
   const service = vehicle ? await serviceTasks(vehicle.id, today) : [];
+  const crewToday = vehicle ? await dayCrew(vehicle.id, today) : null;
+
+  // Load sheets: every route this vehicle runs today.
+  const todaysRoutes = vehicle
+    ? await (await getDb()).select({ id: schema.routes.id, code: schema.routes.code, name: schema.routes.name }).from(schema.routeVisits)
+        .innerJoin(schema.routes, eq(schema.routes.id, schema.routeVisits.routeId))
+        .where(and(eq(schema.routeVisits.vehicleId, vehicle.id), eq(schema.routeVisits.visitDate, today)))
+    : [];
   const replacementTrips = new Set(service.flatMap((x) => (x.trip ? [x.trip.id] : [])));
 
   return (
@@ -193,6 +222,22 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
               </p>
             </div>
           )}
+          {crewToday && crewToday.members.length > 0 && (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+              <Users className="size-4 text-primary" aria-hidden />
+              <span className="font-semibold">{crewToday.custom ? "Today's crew:" : "Crew:"}</span>
+              {crewToday.members.map((m) => <span key={m.employeeId}><span className="text-subtle">{TEAM_ROLES[m.role]}</span> {m.fullName}</span>)}
+            </p>
+          )}
+          {todaysRoutes.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {todaysRoutes.map((r) => (
+                <Link key={r.id} href={`/routes/${r.id}/day?date=${today}`} className={buttonVariants({ variant: "primary", size: "sm" })}>
+                  <ClipboardList /> Load sheet · {r.code} {r.name}
+                </Link>
+              ))}
+            </div>
+          )}
           {vehicle && (hasStock || canReturn) && (
             <div className="flex flex-wrap gap-2">
               <Link href={`/vehicles/${vehicle.id}/stock`} className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -207,6 +252,8 @@ async function Today({ searchParams }: Pick<Props, "searchParams">) {
           )}
         </CardContent>
       </Card>
+
+      {comingDays}
 
       {service.length > 0 && (
         <Card className="animate-in border-[color-mix(in_oklch,var(--chart-3)_45%,var(--border))]">

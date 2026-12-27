@@ -99,7 +99,9 @@ async function OrderDetail({ params, searchParams }: Props) {
     <>
       {firstParam(sp.confirmed) && (
         <Alert variant="success" title={`Order ${o.number} confirmed`}>
-          {toFill.length ? "What is in stock is reserved." : "The stock is reserved."} Read the order back to the customer, then print or share the confirmation.
+          {toFill.length ? "What is in stock is reserved." : "The stock is reserved."}{" "}
+          {o.status === "assigned" ? <>It is already on the delivery of {formatDate(o.deliveryDate)} — see <Link href="/deliveries" className="font-semibold underline">Deliveries</Link>.</> : "It goes onto a delivery when its route visit, vehicle and stock are ready (or assign it below)."}{" "}
+          Read the order back to the customer, then print or share the confirmation.
         </Alert>
       )}
       {toFill.length > 0 && (

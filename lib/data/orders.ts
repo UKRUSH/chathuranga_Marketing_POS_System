@@ -35,6 +35,8 @@ export type OrderFilters = {
   from?: string;
   to?: string;
   customerId?: string;
+  /** Orders on this route: their plan runs on it, else their customer is on it. */
+  routeId?: string;
   mainOnly?: boolean;
   page: number;
 };
@@ -48,6 +50,7 @@ function orderWhere(f: OrderFilters, user: CurrentUser): SQL | undefined {
   else if (f.status && (schema.orderStatus.enumValues as readonly string[]).includes(f.status)) where.push(eq(o.status, f.status as OrderStatus));
   if (f.areaId && UUID_RE.test(f.areaId)) where.push(eq(o.areaId, f.areaId));
   if (f.customerId && UUID_RE.test(f.customerId)) where.push(eq(o.customerId, f.customerId));
+  if (f.routeId && UUID_RE.test(f.routeId)) where.push(sql`(${o.planRouteId} = ${f.routeId} or (${o.planRouteId} is null and ${c.routeId} = ${f.routeId}))`);
   if (f.from && DATE_RE.test(f.from)) where.push(gte(o.deliveryDate, f.from));
   if (f.to && DATE_RE.test(f.to)) where.push(lte(o.deliveryDate, f.to));
   if (f.q) {

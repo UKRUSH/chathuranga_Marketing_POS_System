@@ -131,6 +131,12 @@ async function main() {
     assert.equal(used.status, "used");
     assert.equal(used.freeOrderId, free.order.id);
 
+    // Sample deliveries list: every status, with the free package order and counts.
+    const { listSamples, sampleStatusCounts } = await import("../lib/samples");
+    const all = await listSamples({}, 1, { includeFirst: true, size: 50 });
+    assert.equal(all.length, 3);
+    assert.ok(all.some((r) => r.freeOrder === sent.order.number));
+    assert.deepEqual(await sampleStatusCounts({}, true), { free: 1, returned: 1, used: 1 });
     console.log("Free package: waiting, keep sample, return + higher package with difference, lower blocked, sample-month plans passed.");
   } finally {
     await client.close();

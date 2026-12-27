@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { replaceShipment, recordMonthlyCall, checkMonthlyEdit } from "@/lib/monthly-orders";
 import { keepSampleFree, sendFreePackage } from "@/lib/free-package";
+import { autoAssignConfirmed } from "@/lib/auto-assign";
 import { and, asc, eq, gte, inArray, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { invalidate } from "@/lib/cache";
@@ -276,6 +277,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
 
   let id: string;
   let shortages: OrderShortage[] = [];
+  let placed = false;
   try {
     ({ id } = await db.transaction(async (tx) => {
       let freed: string[] = [];
@@ -344,7 +346,11 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
         },
         tx,
       );
-      if (nextStatus === "confirmed" && previous !== "confirmed") await notifyNewOrder(tx, user, order, header.customerId, total, header.deliveryDate);
+      if (nextStatus === "confirmed" && previous !== "confirmed") {
+        await notifyNewOrder(tx, user, order, header.customerId, total, header.deliveryDate);
+        // Straight onto the route's delivery for that day (when stock, visit and crew allow).
+        placed = (await autoAssignConfirmed(tx, order.id, user)).assigned;
+      }
       return order;
     }));
   } catch (error) {
@@ -354,7 +360,7 @@ export async function saveOrder(orderId: string | null, _prev: FormState, formDa
 
   refresh(id, header.customerId);
   if (routeId) revalidatePath("/routes/"+routeId);
-  redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1${shortages.length ? "&short=1" : ""}`);
+  redirect(`/orders/${id}?${willConfirm ? "confirmed" : "saved"}=1${shortages.length ? "&short=1" : ""}${placed ? "&delivery=1" : ""}`);
 }
 
 /* ---------------- Status changes ---------------- */
@@ -367,6 +373,7 @@ export async function confirmOrder(id: string): Promise<FormState> {
   const db = await getDb();
   let customerId = "";
   let shortages: OrderShortage[] = [];
+  let placement = "";
   try {
     await db.transaction(async (tx) => {
       const [order] = await tx.select().from(schema.orders).where(eq(schema.orders.id, id)).for("update");
@@ -389,6 +396,7 @@ export async function confirmOrder(id: string): Promise<FormState> {
         tx,
       );
       await notifyNewOrder(tx, user, order, order.customerId, order.total, order.deliveryDate);
+      placement = (await autoAssignConfirmed(tx, id, user)).note;
     });
   } catch (error) {
     if (error instanceof StockError) return { status: "error", message: error.message };
@@ -397,7 +405,7 @@ export async function confirmOrder(id: string): Promise<FormState> {
   refresh(id, customerId);
   return {
     status: "success",
-    message: shortages.length ? `Order confirmed. Still to fill: ${shortText(shortages)} — reserved automatically when stock arrives.` : "Order confirmed — stock reserved.",
+    message: (shortages.length ? `Order confirmed. Still to fill: ${shortText(shortages)} — reserved automatically when stock arrives.` : "Order confirmed — stock reserved.") + (placement ? " " + placement : ""),
   };
 }
 

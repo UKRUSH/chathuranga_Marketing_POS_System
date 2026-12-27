@@ -6,7 +6,7 @@ import { LoaderCircle, Lock, RotateCcw, Save, ShieldAlert, Undo2 } from "lucide-
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { PERMISSION_GROUPS, PERMISSION_LABELS, REQUIRED_PERMISSIONS, SENSITIVE_PERMISSIONS, type Permission } from "@/lib/auth/permissions";
+import { BLOCKED_PERMISSIONS, PERMISSION_GROUPS, PERMISSION_LABELS, REQUIRED_PERMISSIONS, SENSITIVE_PERMISSIONS, type Permission, type Role } from "@/lib/auth/permissions";
 import { cn } from "@/lib/utils";
 import { saveRolePermissions } from "./actions";
 
@@ -37,8 +37,9 @@ export function RoleEditor({
   const customized = current.length !== defaults.length || current.some((p) => !defaultSet.has(p));
   const total = PERMISSION_GROUPS.reduce((n, g) => n + Object.keys(g.permissions).length, 0);
 
+  const blocked = (p: Permission) => BLOCKED_PERMISSIONS[role as Role]?.includes(p) ?? false;
   const toggle = (p: Permission, on: boolean) => {
-    if (REQUIRED_PERMISSIONS.includes(p)) return;
+    if (REQUIRED_PERMISSIONS.includes(p) || blocked(p)) return;
     setDraft((s) => {
       const next = new Set(s);
       if (on) next.add(p);
@@ -98,20 +99,26 @@ export function RoleEditor({
               </header>
               <ul className="divide-y divide-border">
                 {keys.map((p) => {
-                  const checked = draft.has(p);
+                  const never = blocked(p);
+                  const checked = draft.has(p) && !never;
                   const required = REQUIRED_PERMISSIONS.includes(p);
                   const sensitive = SENSITIVE_PERMISSIONS.includes(p);
                   const vsDefault = checked && !defaultSet.has(p) ? "added" : !checked && defaultSet.has(p) ? "removed" : null;
                   const unsaved = checked !== currentSet.has(p);
                   return (
                     <li key={p}>
-                      <label className={cn("rol-perm flex cursor-pointer items-center gap-3 px-4 py-2.5", required && "cursor-not-allowed")} data-unsaved={unsaved ? "" : undefined}>
+                      <label className={cn("rol-perm flex cursor-pointer items-center gap-3 px-4 py-2.5", (required || never) && "cursor-not-allowed opacity-70")} data-unsaved={unsaved ? "" : undefined}>
                         <span className="grid min-w-0 flex-1 leading-tight">
                           <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                             {PERMISSION_LABELS[p]}
                             {sensitive && (
                               <span className="rol-tag" data-kind="sensitive" title="A powerful permission — grant it with care">
                                 <ShieldAlert className="size-3" aria-hidden /> Sensitive
+                              </span>
+                            )}
+                            {never && (
+                              <span className="rol-tag" data-kind="removed" title="This role can never have this">
+                                <Lock className="size-3" aria-hidden /> Not for this role
                               </span>
                             )}
                             {required && (
@@ -132,7 +139,7 @@ export function RoleEditor({
                           role="switch"
                           className="rol-switch"
                           checked={checked}
-                          disabled={required || pending}
+                          disabled={required || never || pending}
                           onChange={(e) => toggle(p, e.target.checked)}
                           aria-label={`${PERMISSION_LABELS[p]} for ${label}`}
                         />

@@ -11,7 +11,7 @@ import { round2 } from "@/lib/pos-pricing";
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const { tripExpenses: x, teams: t, teamMembers: tm, employees: e } = schema;
+const { tripExpenses: x, teams: t, teamMembers: tm, employees: e, vehicleDayCrew: dc } = schema;
 
 /** Per product: quantity delivered on orders that day, and the money it brought. */
 export type TripProductSale = { quantity: number; value: number; name: string; sku: string; unit: string; sellingPrice: number };
@@ -45,7 +45,12 @@ export async function tripProductSales(vehicleId: string, date: string) {
 export async function tripCrew(vehicleId: string, date: string) {
   if (!UUID_RE.test(vehicleId)) return [];
   const db = await getDb();
-  const [crew, sellers] = await Promise.all([
+  const day = await db
+    .select({ employeeId: e.id, fullName: e.fullName, code: e.code, role: dc.role, joined: sql<string>`to_char(${dc.workDate}, 'YYYY-MM-DD')` })
+    .from(dc).innerJoin(e, eq(e.id, dc.employeeId))
+    .where(and(eq(dc.vehicleId, vehicleId), eq(dc.workDate, date)))
+    .orderBy(sql`case ${dc.role} when 'leader' then 0 when 'sales_rep' then 1 when 'driver' then 2 else 3 end`, asc(e.fullName));
+  const [regular, sellers] = await Promise.all([
     db
       .select({ employeeId: e.id, fullName: e.fullName, code: e.code, role: tm.role, joined: sql<string>`to_char(${tm.joinedAt} at time zone 'Asia/Colombo', 'YYYY-MM-DD')` })
       .from(tm)
@@ -60,6 +65,8 @@ export async function tripCrew(vehicleId: string, date: string) {
          and (completed_at at time zone 'Asia/Colombo')::date = ${date}::date
        group by completed_by_name order by completed_by_name`),
   ]);
+  // A crew set for that day (route day sheet) replaces the regular crew.
+  const crew = day.length ? day : regular;
   const sold = new Map(sellers.rows.map((r) => [r.name, { invoices: Number(r.invoices), value: round2(Number(r.value)) }]));
   // Crew members who had joined by then — or who sold that day (their role is shown either way).
   const people = crew
@@ -93,10 +100,39 @@ export async function canRecordTripExpenses(user: Pick<CurrentUser, "role" | "em
   earliest.setUTCDate(earliest.getUTCDate() - LEADER_EXPENSE_DAYS);
   if (date < earliest.toISOString().slice(0, 10)) return false;
   const db = conn ?? (await getDb());
+  // The leader of that day's crew (route day sheet) — else the vehicle's regular leader, on days without one.
+  const dayRows = await db.select({ employeeId: dc.employeeId, role: dc.role }).from(dc).where(and(eq(dc.vehicleId, vehicleId), eq(dc.workDate, date)));
+  if (dayRows.length) return dayRows.some((r) => r.employeeId === user.employeeId && r.role === "leader");
   const [row] = await db
     .select({ id: tm.id })
     .from(tm)
     .innerJoin(t, eq(t.id, tm.teamId))
     .where(and(eq(t.vehicleId, vehicleId), eq(tm.employeeId, user.employeeId), eq(tm.role, "leader")));
   return !!row;
+}
+
+/**
+ * A vehicle's money for one day: what was billed on deliveries and sold at the POS (income), the
+ * money taken (all payments recorded on the vehicle that day) and the trip's expenses.
+ */
+export async function tripMoney(vehicleId: string, date: string) {
+  if (!UUID_RE.test(vehicleId)) return null;
+  const db = await getDb();
+  const res = await db.execute<Record<string, string | null>>(sql`
+    select
+      (select coalesce(sum(d.delivered_value), 0) from deliveries d where d.vehicle_id = ${vehicleId} and d.delivery_date = ${date}::date and d.status in ('delivered', 'partially_delivered')) as delivered,
+      (select count(*) from deliveries d where d.vehicle_id = ${vehicleId} and d.delivery_date = ${date}::date and d.status in ('delivered', 'partially_delivered')) as deliveries,
+      (select coalesce(sum(s.total), 0) from sales s where s.vehicle_id = ${vehicleId} and s.status = 'completed' and (s.created_at at time zone 'Asia/Colombo')::date = ${date}::date) as pos,
+      (select coalesce(sum(p.amount), 0) from payments p where p.vehicle_id = ${vehicleId} and p.status in ('confirmed', 'pending') and (p.received_at at time zone 'Asia/Colombo')::date = ${date}::date) as collected,
+      (select coalesce(sum(p.amount), 0) from payments p where p.vehicle_id = ${vehicleId} and p.status = 'pending' and (p.received_at at time zone 'Asia/Colombo')::date = ${date}::date) as pending,
+      (select coalesce(sum(x.amount), 0) from trip_expenses x where x.vehicle_id = ${vehicleId} and x.expense_date = ${date}::date) as expenses`);
+  const r = res.rows[0] ?? {};
+  const n = (k: string) => round2(Number(r[k] ?? 0));
+  const income = round2(n("delivered") + n("pos"));
+  return {
+    delivered: n("delivered"), deliveries: Number(r.deliveries ?? 0), pos: n("pos"), income,
+    collected: n("collected"), pending: n("pending"), expenses: n("expenses"),
+    net: round2(income - n("expenses")),
+    cashLeft: round2(n("collected") - n("expenses")),
+  };
 }

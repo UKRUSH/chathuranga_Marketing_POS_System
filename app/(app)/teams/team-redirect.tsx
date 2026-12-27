@@ -13,5 +13,5 @@ export async function TeamRedirect({ params }: { params: Promise<{ id: string }>
     const [team] = await db.select({ vehicleId: schema.teams.vehicleId }).from(schema.teams).where(eq(schema.teams.id, id));
     vehicleId = team?.vehicleId ?? null;
   }
-  redirect(vehicleId ? `/vehicles/${vehicleId}#crew` : "/vehicles");
+  redirect(vehicleId ? `/vehicles/${vehicleId}` : "/vehicles");
 }

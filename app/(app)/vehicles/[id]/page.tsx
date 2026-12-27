@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Boxes, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, Gauge, Pencil, Power, PowerOff, Route as RouteIcon, ShieldCheck, StickyNote, Truck, UserMinus, Users, Wrench } from "lucide-react";
+import { Boxes, CalendarClock, CalendarDays, CircleCheck, CircleX, FileText, Gauge, Pencil, Power, PowerOff, Route as RouteIcon, ShieldCheck, StickyNote, Truck, Wrench } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -14,20 +14,18 @@ import { CardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/skeleton"
 import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getVehicle, listDeliveries } from "@/lib/data/delivery";
-import { crewCandidates, routeChoices, vehicleCrew, vehicleRoutePlan, vehicleTrips } from "@/lib/data/fleet";
+import { routeChoices, vehicleCrew, vehicleRoutePlan, vehicleTrips } from "@/lib/data/fleet";
+import { dayCrews } from "@/lib/day-crew";
 import { firstParam } from "@/lib/data/search";
-import { crewRoleOf, expiryState, TEAM_ROLES, VEHICLE_STATUS, VEHICLE_TYPES } from "@/lib/delivery-labels";
+import { expiryState, TEAM_ROLES, VEHICLE_STATUS, VEHICLE_TYPES } from "@/lib/delivery-labels";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
-import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
-import type { TeamMemberRole } from "@/lib/db/schema";
 import { describeVisit } from "@/lib/route-labels";
 import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { DeliveryTable } from "../../deliveries/delivery-table";
-import { removeCrewMember, setVehicleActive, setVehicleStatus } from "../actions";
+import { setVehicleActive, setVehicleStatus } from "../actions";
 import { removeRouteFromVehicle } from "../../routes/actions";
 import { AssignRouteButton } from "../assign-route-button";
-import { AddCrewMember } from "./crew-controls";
 import { ExpiryDate } from "../expiry-badge";
 import { BackLink } from "@/components/back-link";
 
@@ -81,7 +79,7 @@ async function VehicleDetail({ params, searchParams }: Props) {
 
   return (
     <>
-      {firstParam(sp.created) && <Alert variant="success" title="Vehicle saved">Add its crew below, then assign it a route for the days it runs.</Alert>}
+      {firstParam(sp.created) && <Alert variant="success" title="Vehicle saved">Assign it a route for the days it runs, then set its crew for each day on the route&apos;s day sheet.</Alert>}
       {firstParam(sp.updated) && <Alert variant="success">Changes saved.</Alert>}
       {docProblems.length > 0 && (
         <Alert variant="error" title="Documents expired">
@@ -230,32 +228,29 @@ async function VehicleDetail({ params, searchParams }: Props) {
           </CardContent>
         </Card>
       </div>
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Suspense fallback={<CardSkeleton />}>
-          <CrewCard vehicleId={v.id} active={v.isActive} manage={manage} />
-        </Suspense>
-        <Suspense fallback={<CardSkeleton />}>
-          <RoutePlanCard vehicleId={v.id} plate={v.registrationNo} today={today} plan={plan && v.isActive} routes={routes} />
-        </Suspense>
-      </div>
+      <Suspense fallback={<CardSkeleton />}>
+        <RoutePlanCard vehicleId={v.id} plate={v.registrationNo} today={today} plan={plan && v.isActive} routes={routes} />
+      </Suspense>
       <Suspense fallback={<TableSkeleton rows={6} />}>
         <TripsCard vehicleId={v.id} today={today} />
       </Suspense>
       <Suspense fallback={<TableSkeleton rows={5} />}>
-        <RecentDeliveries vehicleId={v.id} teamName={teamName} />
+        <RecentDeliveries vehicleId={v.id} teamName={teamName} page={Math.max(1, Math.min(10000, Number(firstParam(sp.dpage)) || 1))} />
       </Suspense>
     </>
   );
 }
 
-async function RecentDeliveries({ vehicleId, teamName }: { vehicleId: string; teamName: string | null }) {
+async function RecentDeliveries({ vehicleId, teamName, page }: { vehicleId: string; teamName: string | null; page: number }) {
   const { user } = await authorize("delivery.view");
-  const { rows, total } = await listDeliveries({ vehicleId, page: 1, pageSize: 10 }, user);
+  const size = 20;
+  const { rows, total } = await listDeliveries({ vehicleId, page, pageSize: size }, user);
+  const pages = Math.max(1, Math.ceil(total / size));
   return (
-    <Card className="animate-in overflow-hidden">
+    <Card id="deliveries" className="animate-in overflow-hidden">
       <CardHeader className="pb-4 sm:pb-4">
-        <CardTitle>Recent deliveries</CardTitle>
-        <CardDescription>{total ? `${total} deliver${total === 1 ? "y" : "ies"} with this vehicle` : "Nothing delivered with this vehicle yet"}</CardDescription>
+        <CardTitle>All deliveries</CardTitle>
+        <CardDescription>{total ? `${total} deliver${total === 1 ? "y" : "ies"} made with this vehicle so far, newest first` : "Nothing delivered with this vehicle yet"}</CardDescription>
       </CardHeader>
       {rows.length === 0 ? (
         <EmptyState icon={CircleX} title="No deliveries yet" className="py-10" />
@@ -263,80 +258,12 @@ async function RecentDeliveries({ vehicleId, teamName }: { vehicleId: string; te
         // Compact: area under the customer. The team column only matters when some went out with another team.
         <DeliveryTable rows={rows} compact showTeam={rows.some((r) => r.teamName !== teamName)} />
       )}
-    </Card>
-  );
-}
-
-/* ---------------- Crew ---------------- */
-
-async function CrewCard({ vehicleId, active, manage }: { vehicleId: string; active: boolean; manage: boolean }) {
-  const editable = manage && active;
-  const [{ members }, candidates] = await Promise.all([vehicleCrew(vehicleId), editable ? crewCandidates() : Promise.resolve([])]);
-  const leader = members.find((m) => m.role === "leader");
-  const roles = Object.keys(TEAM_ROLES) as TeamMemberRole[];
-  return (
-    <Card className="animate-in content-start" id="crew">
-      <CardHeader className="pb-3 sm:pb-3">
-        <CardTitle className="flex items-center gap-2">
-          <Users className="size-4 text-primary" aria-hidden /> Crew
-        </CardTitle>
-        <CardDescription>
-          {members.length
-            ? `${members.length} ${members.length === 1 ? "person" : "people"}${leader ? ` · led by ${leader.fullName}` : " · no leader yet"}`
-            : active
-              ? "Nobody on this vehicle yet. Add people to each role — only employees with that designation are listed."
-              : "Deactivated — no crew."}
-          {!active && members.length > 0 && " · Deactivated: the crew is kept as it is."}
-        </CardDescription>
-      </CardHeader>
-      {(members.length > 0 || editable) && (
-        <div className="divide-y divide-border border-t border-border">
-          {roles.map((role) => {
-            const inRole = members.filter((m) => m.role === role);
-            if (!editable && inRole.length === 0) return null;
-            return (
-              <section key={role} className="grid gap-2 px-5 py-3 sm:px-6" aria-label={TEAM_ROLES[role]}>
-                <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-subtle">
-                  {TEAM_ROLES[role]}
-                  <Badge variant={role === "leader" ? "default" : "muted"}>{inRole.length}</Badge>
-                </h3>
-                {inRole.length > 0 && (
-                  <ul className="grid gap-1.5">
-                    {inRole.map((m) => (
-                      <li key={m.id} className="flex items-center justify-between gap-3">
-                        <span className="grid min-w-0 leading-tight">
-                          <Link href={`/employees/${m.employeeId}`} className="font-semibold hover:text-primary">
-                            {m.fullName}
-                          </Link>
-                          <span className="text-xs text-subtle">
-                            <span className="font-mono">{m.code}</span>
-                            {m.phone ? ` · ${formatPhone(m.phone)}` : ""}
-                            {m.username ? ` · login ${m.username}` : " · no login"}
-                          </span>
-                        </span>
-                        {manage && (
-                          <ActionButton
-                            variant="ghost"
-                            size="icon-sm"
-                            className="text-destructive hover:bg-destructive/8 hover:text-destructive"
-                            action={removeCrewMember.bind(null, vehicleId, m.id)}
-                            confirm={{ title: `Remove ${m.fullName} from this crew?`, description: "They can then join another vehicle.", confirmLabel: "Remove", destructive: true }}
-                          >
-                            <UserMinus />
-                            <span className="sr-only">Remove {m.fullName}</span>
-                          </ActionButton>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {editable && !(role === "leader" && leader) && (
-                  <AddCrewMember vehicleId={vehicleId} role={role} candidates={candidates.filter((c) => crewRoleOf(c.designation) === role)} />
-                )}
-              </section>
-            );
-          })}
-        </div>
+      {pages > 1 && (
+        <nav className="flex items-center justify-end gap-3 border-t border-border px-5 py-3 text-sm" aria-label="Deliveries pages">
+          {page > 1 && <Link href={`/vehicles/${vehicleId}?dpage=${page - 1}#deliveries`} scroll={false} className="text-primary">Previous</Link>}
+          <span className="text-subtle">Page {page} of {pages}</span>
+          {page < pages && <Link href={`/vehicles/${vehicleId}?dpage=${page + 1}#deliveries`} scroll={false} className="text-primary">Next</Link>}
+        </nav>
       )}
     </Card>
   );
@@ -391,6 +318,8 @@ async function RoutePlanCard({ vehicleId, plate, today, plan, routes }: { vehicl
 
 async function TripsCard({ vehicleId, today }: { vehicleId: string; today: string }) {
   const trips = await vehicleTrips(vehicleId, today, 30);
+  const [crews, regular] = await Promise.all([dayCrews(vehicleId, trips.map((t) => t.date)), vehicleCrew(vehicleId)]);
+  const crewOf = (date: string) => crews.get(date) ?? null;
   return (
     <Card className="animate-in overflow-hidden">
       <CardHeader className="pb-4 sm:pb-4">
@@ -406,6 +335,7 @@ async function TripsCard({ vehicleId, today }: { vehicleId: string; today: strin
           <THead>
             <TR className="hover:bg-transparent">
               <TH>Date · route</TH>
+              <TH>Crew</TH>
               <TH className="text-right">Loaded</TH>
               <TH className="text-right">Deliveries</TH>
               <TH className="text-right">Delivered value</TH>
@@ -427,6 +357,13 @@ async function TripsCard({ vehicleId, today }: { vehicleId: string; today: strin
                     </Link>
                     <span className="text-xs text-subtle">{t.routes ?? "No route"}</span>
                   </div>
+                </TD>
+                <TD className="relative z-10 text-xs">
+                  {(crewOf(t.date) ?? regular.members).map((m) => (
+                    <div key={m.employeeId} className="whitespace-nowrap"><span className="text-subtle">{TEAM_ROLES[m.role]}:</span> {m.fullName}</div>
+                  ))}
+                  {!crewOf(t.date) && regular.members.length > 0 && <span className="text-subtle italic">regular crew</span>}
+                  {!crewOf(t.date) && !regular.members.length && <span className="text-subtle">—</span>}
                 </TD>
                 <TD className="text-right tabular-nums">{t.loads ? <span title={`${t.loads} loading${t.loads === 1 ? "" : "s"}`}>{formatQty(t.loadedQty)}</span> : <span className="text-subtle">—</span>}</TD>
                 <TD className="text-right whitespace-nowrap tabular-nums">
