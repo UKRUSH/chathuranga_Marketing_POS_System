@@ -11,11 +11,13 @@ import { FinancePrint } from "./finance-print";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { PrintPortal } from "@/components/print-portal";
-import { formatMoney as money, formatDateTime } from "@/lib/format";
+import { formatMoney as money, formatDate, formatDateTime } from "@/lib/format";
 import { allowsFraction } from "@/lib/products";
 import { BUSINESS } from "@/lib/business";
 import type { outletEvents, outletAssets, OutletLine } from "@/lib/db/schema";
 import { Overview } from "./overview";
+import { ProductCart } from "./product-cart";
+import { Download, Inbox, Plus, Printer, Search, type LucideIcon } from "lucide-react";
 import { ArrowDownLeft, ArrowUpRight, Banknote, BadgePercent, ReceiptText, Wallet } from "lucide-react";
 import { Pencil, Trash2, ChevronDown, ClipboardList, LayoutDashboard, ShoppingCart, Send, Boxes, PackageCheck, BriefcaseBusiness, FileBarChart2, RefreshCw, Store } from "lucide-react";
 import { saveOutlet } from "./actions";
@@ -29,9 +31,68 @@ type Props = {
   now:number; admin:boolean; locations:Location[]; current?:Location; stock:Item[]; warehouse:Item[];
   assets:(typeof outletAssets.$inferSelect)[]; history:Event[]; staff:{id:string;name:string}[];
 };
-const panel = "surface grid content-start gap-4 rounded-xl p-4 sm:p-6";
+const panel = "surface grid min-w-0 grid-cols-1 content-start gap-4 rounded-2xl p-4 sm:p-5 [overflow-wrap:anywhere]";
 const heading = "text-lg font-semibold";
-const row = "flex flex-wrap items-center justify-between gap-3 border-b border-border py-3";
+const row = "flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3 text-sm transition-colors hover:border-primary/40";
+
+function SectionTitle({icon:Icon,title,detail}:{icon:LucideIcon;title:string;detail:string}) {
+  return <div className="flex min-w-0 items-center gap-3">
+    <span className="rounded-xl bg-sky-500/10 p-2.5 text-sky-700 dark:text-sky-300"><Icon className="size-5"/></span>
+    <div><h2 className="text-lg font-bold tracking-tight">{title}</h2>
+      <p className="text-xs text-subtle">{detail}</p></div>
+  </div>;
+}
+
+function EmptyState({children}:{children:string}) {
+  return <div className="grid justify-items-center gap-3 rounded-xl border border-dashed border-border bg-canvas p-8 text-center text-sm text-subtle">
+    <Inbox className="size-8"/>{children}
+  </div>;
+}
+
+function Inventory({stock,lastIssued,request}:{stock:Item[];lastIssued:Map<string,Date>;request?:()=>void}) {
+  const [search,setSearch] = useState("");
+  const [filter,setFilter] = useState("All");
+  const status = (p:Item)=>p.balance<=0?"Out of stock":p.balance<=p.reorder?"Low stock":"In stock";
+  const colors:Record<string,string> = {
+    "In stock":"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+    "Low stock":"bg-amber-500/10 text-amber-800 dark:text-amber-300",
+    "Out of stock":"bg-destructive/10 text-destructive",
+  };
+  const term = search.trim().toLowerCase();
+  const matches = stock.filter(p=>(filter==="All" || status(p)===filter) &&
+    [p.name,p.sku,p.barcode].some(v=>v?.toLowerCase().includes(term)));
+  return <section className={panel}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <SectionTitle icon={Boxes} title="Outlet inventory" detail="Stock levels and latest issue dates"/>
+      {request && <Button onClick={request}><Plus/>Request stock</Button>}
+    </div>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap gap-2">
+        {["All",...Object.keys(colors)].map(key=><button key={key} aria-pressed={filter===key} onClick={()=>setFilter(key)}
+          className="rounded-lg bg-canvas px-3 py-2 text-xs font-semibold text-subtle ring-1 ring-border hover:ring-primary aria-pressed:bg-secondary aria-pressed:text-secondary-foreground">
+          {key} · {key==="All"?stock.length:stock.filter(p=>status(p)===key).length}
+        </button>)}
+      </div>
+      <div className="relative w-full sm:w-72"><Search className="absolute top-3 left-3 size-4 text-subtle"/>
+        <Input className="pl-10" type="search" aria-label="Search inventory" placeholder="Name, SKU or barcode" value={search} onChange={e=>setSearch(e.target.value)}/>
+      </div>
+    </div>
+    {!matches.length && <EmptyState>{stock.length?"No products match these filters.":"Stock appears here after the outlet confirms receipt."}</EmptyState>}
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      {matches.map(p=><article key={p.id} className="grid content-between gap-4 rounded-xl border border-border p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div><h3 className="font-bold">{p.name}</h3><p className="text-xs text-subtle">{p.sku}</p></div>
+          <span className={"shrink-0 rounded-full px-2 py-1 text-xs font-semibold "+colors[status(p)]}>{status(p)}</span>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
+          <strong className="text-2xl">{p.balance} <span className="text-sm text-subtle">{p.unit}</span></strong>
+          <span className="text-sm font-semibold">{money(p.price)}</span>
+        </div>
+        <p className="flex flex-wrap justify-between gap-1 border-t border-dashed border-border pt-3 text-xs text-subtle">Last issue date <b className="text-foreground">{formatDate(lastIssued.get(p.id))}</b></p>
+      </article>)}
+    </div>
+  </section>;
+}
 const labels = { asset_edit:"Asset edited", asset_delete:"Asset deleted", classify:"Asset type changed", request:"Stock requested", dispatch:"Sent", receive:"Received", sale:"Cash sale", supply:"Asset added", use:"Asset used", expense:"Expense" };
 const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Colombo"});
 const lineTotal = (line:OutletLine) => Math.round(Math.round(line.price*100)*line.qty)/100;
@@ -120,6 +181,12 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
     }
   }
   const router = useRouter();
+  const [switchingTo,setSwitchingTo] = useState("");
+  useEffect(()=>{
+    const reset = ()=>setSwitchingTo("");
+    window.addEventListener("pageshow",reset);
+    return ()=>window.removeEventListener("pageshow",reset);
+  },[]);
   const [busy,start] = useTransition();
   const [notice,setNotice] = useState("");
   const [error,setError] = useState("");
@@ -161,8 +228,18 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
   const requestItems = stock.filter(p=>p.active && Number(wanted[p.id])>0)
     .map(p=>({id:p.id,price:p.price,qty:Number(wanted[p.id])}));
   const pending = history.filter(e=>e.kind==="dispatch" && !received.has(e.id));
+  const lastIssued = new Map<string, Date>();
+  if (tab==="Stock") {
+    for (const event of history) {
+      if (event.kind!=="dispatch") continue;
+      for (const line of event.lines) {
+        const previous = lastIssued.get(line.id);
+        if (!previous || event.created > previous) lastIssued.set(line.id,event.created);
+      }
+    }
+  }
   const catalog = admin ? warehouse : stock;
-  const list = catalog.filter(p=>p.balance>0 && [p.name,p.sku,p.barcode].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase())));
+  const list = catalog.filter(p=>p.balance>0 && (admin || p.active) && [p.name,p.sku,p.barcode].some(v=>v?.toLowerCase().includes(query.trim().toLowerCase())));
   const subtotal = cart.reduce((sum,l)=>sum+lineTotal(l),0);
   const maxDiscount = Math.max(0,subtotal-cart.reduce((sum,l)=>{
     const minimum = catalog.find(p=>p.id===l.id)?.minimum ?? l.price;
@@ -267,12 +344,12 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
     <h2 className={heading}>{current.name} · Activity report</h2>
     <p>{from || "Beginning"} – {to || "Latest"} · {activityLabel}</p>
 
-    {!events.length && <p>No matching activity.</p>}
+    {!events.length && <EmptyState>No matching activity.</EmptyState>}
     {events.map(e=><div key={e.id} className={row+" break-inside-avoid"}>
       <div className="min-w-0 flex-1">
         <strong>#{e.number} · {labels[e.kind]}</strong>
         <p>{summarize(e)} {e.note}</p>
-        <small>{formatDateTime(e.created)} · {e.actor}</small>
+        <small className="text-subtle">{formatDateTime(e.created)} · {e.actor}</small>
       </div>
       {e.kind==="sale" && <strong>{money(e.total)}</strong>}
       {e.kind==="expense" && <strong>−{money(e.total)}</strong>}
@@ -298,7 +375,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
     <header className="break-inside-avoid text-center">
       <Image src={BUSINESS.logo} alt="" width={96} height={96} loading="eager" unoptimized
         className="mx-auto mb-[1mm] size-[13mm] object-contain grayscale contrast-125" />
-      <h2 className="text-[1.1em] leading-tight font-extrabold">{BUSINESS.name}</h2>
+      <h2 className="text-[1.1em] leading-tight font-extrabold">CMS Group</h2>
       <p className="mt-[1mm] text-[0.92em]">{[current.name,current.address].filter(Boolean).join(" · ")}</p>
       <div className="my-[2mm] border-y border-black py-[1.5mm] text-left">
         <div className={pair+" font-bold uppercase tracking-wide"}>
@@ -350,20 +427,28 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           profit={printing?.kind==="profit"?profit:undefined}
           activity={printActivity?{stock,assets,labels,filter:activityLabel}:undefined}/>}
     </PrintPortal>}
-    <section className="surface min-w-0 rounded-xl">
+    <section className="surface min-w-0 overflow-hidden rounded-2xl">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-5">
         <div className="flex min-w-0 items-center gap-3">
-          <span className="rounded-xl bg-primary/10 p-3 text-primary"><Store className="size-5"/></span>
+          <span className="rounded-xl bg-gradient-to-br from-slate-950 to-sky-800 p-3 text-sky-100 shadow-sm"><Store className="size-5"/></span>
           <div className="min-w-0">
             <h2 className="truncate text-lg font-bold">{current.name}</h2>
             <p className="truncate text-xs text-subtle">{current.address && current.address+" · "}Updated {formatDateTime(now)}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {admin && locations.length>1 && <Select aria-label="Switch outlet" value={current.id}
-            onChange={e=>router.push("/outlat?id="+e.target.value)}>
-            {locations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
-          </Select>}
+          {admin && locations.length>1 && <form action="/outlat" method="get" className="min-w-0">
+            <Select aria-label="Switch outlet" name="id" value={switchingTo || current.id}
+              disabled={busy}
+              onChange={e=>{
+                setSwitchingTo(e.currentTarget.value);
+                e.currentTarget.form?.requestSubmit();
+              }}>
+              {locations.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}
+            </Select>
+            <noscript><button type="submit">Switch outlet</button></noscript>
+          </form>}
+          {switchingTo && <span role="status" className="text-sm text-subtle">Loading outlet…</span>}
           {create}
           <Button variant="outline" size="icon" aria-label="Refresh outlet" title="Refresh outlet" onClick={()=>router.refresh()}><RefreshCw/></Button>
           <Button onClick={()=>open(admin?"Send products":"Sell")}>
@@ -372,7 +457,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           </Button>
         </div>
       </div>
-      <nav aria-label="Outlet sections" className="flex gap-1 overflow-x-auto border-t border-border px-3">
+      <nav aria-label="Outlet sections" className="grid grid-cols-4 gap-1 border-t border-border bg-canvas p-2 lg:flex lg:flex-wrap">
         {[
           {title:"Overview",icon:LayoutDashboard},
           {title:admin?"Send products":"Sell",icon:admin?Send:ShoppingCart},
@@ -384,56 +469,29 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           {title:"Reports",icon:FileBarChart2},
         ].map(({title,icon:Icon})=>
           <button key={title} aria-current={tab===title?"page":undefined} onClick={()=>open(title)}
-            className={"flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-sm font-semibold hover:text-primary "+(tab===title?"border-primary text-primary":"border-transparent text-subtle")}>
+            className={"relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-[11px] leading-tight font-semibold transition-colors sm:text-sm lg:flex-row lg:gap-2 lg:px-3 lg:py-3 "+(tab===title?"bg-slate-900 text-white shadow-sm dark:bg-sky-900":"text-subtle hover:bg-accent hover:text-foreground")}>
             <Icon className="size-4"/>{title}
-            {title==="Requests" && requestCount>0 && <span className="rounded-full bg-primary px-2 text-xs text-primary-foreground">{requestCount}</span>}
-            {title==="Incoming" && pending.length>0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{pending.length}</span>}
+            {title==="Requests" && requestCount>0 && <span className="absolute top-0 right-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground lg:static">{requestCount}</span>}
+            {title==="Incoming" && pending.length>0 && <span className="absolute top-0 right-0 rounded-full bg-primary px-1.5 text-xs text-primary-foreground lg:static">{pending.length}</span>}
           </button>)}
       </nav>
       {(busy || notice || error) && <div className="px-5 py-2 text-sm">{message}</div>}
     </section>
     {tab==="Overview" && <Overview {...{now,history,stock,staff,admin,locations,open}} pending={pending.length} currentId={current.id}/>}
-    {(tab==="Sell" || tab==="Send products") && <div className="grid gap-5 lg:grid-cols-2">
-      <section className={panel}>
-        <h2 className={heading}>{admin?"Available in main inventory":"Available at "+current.name}</h2>
-        <Input aria-label="Product search" placeholder="Search name, SKU or barcode" value={query} onChange={e=>setQuery(e.target.value)}/>
-        <div className="max-h-[55vh] overflow-auto">
-          {!list.length && <p>No available products.</p>}
-          {list.map(p=><div key={p.id} className={row}>
-            <div><strong>{p.name}</strong><p className="text-sm">{p.sku} · {p.balance} {p.unit} · {money(p.price)}</p></div>
-            <Button size="sm" disabled={cart.some(l=>l.id===p.id) || busy} onClick={()=>setCart([...cart,{id:p.id,name:p.name,unit:p.unit,price:p.price,qty:Math.min(1,p.balance)}])}>Add</Button>
-          </div>)}
-        </div>
-      </section>
-      <form className={panel} onSubmit={e=>{
-        e.preventDefault();
-        submit({kind:admin?"dispatch":"sale",items:cart,discount:Number(discount)});
-      }}>
-        <h2 className={heading}>{admin?"Dispatch to "+current.name:"New cash bill"}</h2>
-        {!cart.length && <p className="text-subtle">Add products to begin.</p>}
-        {cart.map(l=><div key={l.id} className={row}>
-          <div className="flex-1">{l.name}<p>{money(lineTotal(l))}</p></div>
-          <Input type="number" aria-label={l.name+" quantity"} className="w-24" required min={allowsFraction(l.unit)?0.001:1}
-            max={catalog.find(p=>p.id===l.id)?.balance} step={allowsFraction(l.unit)?0.001:1} value={l.qty || ""}
-            onChange={e=>setCart(cart.map(c=>c.id===l.id?{...c,qty:Number(e.target.value)}:c))}/>
-          <Button variant="ghost" onClick={()=>setCart(cart.filter(c=>c.id!==l.id))}>Remove</Button>
-        </div>)}
-        {!admin && <><p>Subtotal {money(subtotal)}</p>
-          <label>Bill discount (Rs) · Maximum {money(maxDiscount)}<Input type="number" min="0" max={maxDiscount.toFixed(2)} step="0.01" placeholder="0.00" value={discount} onChange={e=>setDiscount(e.target.value)}/></label>
-          <strong className="text-xl">Total {money(subtotal-Number(discount))}</strong></>}
-        <Button disabled={busy || !cart.length} type="submit">{admin?"Send and deduct from main stock":"Confirm cash payment & create bill"}</Button>
-      </form>
-    </div>}
+    {tab===(admin?"Send products":"Sell") && <ProductCart
+      {...{list,query,setQuery,cart,setCart,discount,setDiscount,subtotal,maxDiscount,busy,lineTotal}}
+      stock={catalog} destination={admin?current:undefined}
+      onConfirm={()=>submit(admin?{kind:"dispatch",items:cart}:{kind:"sale",items:cart,discount:Number(discount)})}/>}
 
-    {tab==="Requests" && <div className="grid min-w-0 gap-5">
+    {tab==="Requests" && <div className={"grid min-w-0 grid-cols-1 items-start gap-5 "+(!admin?"lg:grid-cols-[1.2fr_1fr]":"")}>
       {!admin && <form className={panel} onSubmit={e=>{
         e.preventDefault();
         submit({kind:"request",items:requestItems,note:requestNote});
       }}>
-        <h2 className={heading}>Request stock · {current.name}</h2>
+        <SectionTitle icon={ClipboardList} title="Request stock" detail={current.name}/>
         <p className="text-sm text-subtle">Enter the quantity you need. Products at or below their reorder level appear first.</p>
         <Input type="search" aria-label="Search outlet stock" placeholder="Search products or SKU" value={requestSearch} onChange={e=>setRequestSearch(e.target.value)}/>
-        <div className="max-h-96 overflow-auto">
+        <div className="max-h-96 space-y-2 overflow-auto">
           {!stock.some(p=>p.active) && <p>No active products in this outlet yet.</p>}
           {stock.filter(p=>p.active).sort((a,b)=>Number(b.balance<=b.reorder)-Number(a.balance<=a.reorder)).map(p=>
             <div key={p.id} hidden={!((p.name+" "+p.sku).toLowerCase().includes(requestSearch.trim().toLowerCase()))}>
@@ -456,8 +514,8 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         <Button type="submit" disabled={busy || !requestItems.length}>Send request ({requestItems.length})</Button>
       </form>}
       <section className={panel}>
-        <h2 className={heading}>{admin?"Pending requests · All outlets":"Request history"}</h2>
-        {(admin?requests:ownRequests).length===0 && <p className="text-subtle">No requests to show.</p>}
+        <SectionTitle icon={ClipboardList} title={admin?"Pending requests":"Request history"} detail={admin?"All outlets":current.name}/>
+        {(admin?requests:ownRequests).length===0 && <EmptyState>No requests to show.</EmptyState>}
         {(admin?requests:ownRequests.map(request=>({request,location:current.name}))).map(({request,location})=>{
           const dispatch = sent.get(request.id);
           const available = (id:string)=>warehouse.find(p=>p.id===id)?.balance??0;
@@ -471,26 +529,22 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
               <span>{l.name} · <b>{l.qty} {l.unit}</b></span>
               {admin && <span className={available(l.id)<l.qty?"text-destructive":"text-subtle"}>Main stock · {available(l.id)} {l.unit}</span>}
             </div>)}
-            {admin ? <Button disabled={busy || shortage} onClick={()=>submit({kind:"dispatch",outletId:request.outletId,requestId:request.id,items:request.lines})}>
+            {admin ? <Button className="h-auto min-h-10 whitespace-normal" disabled={busy || shortage} onClick={()=>submit({kind:"dispatch",outletId:request.outletId,requestId:request.id,items:request.lines})}>
               {shortage?"Not enough main stock":"Send to "+location+" & deduct stock"}
-            </Button> : <p className="text-sm font-semibold text-primary">{!dispatch?"Pending":received.has(dispatch.id)?"Received":"Sent · Confirm in Incoming"}</p>}
+            </Button> : <span className={"w-fit rounded-full px-3 py-1 text-xs font-bold "+(!dispatch?"bg-amber-500/10 text-amber-700 dark:text-amber-300":received.has(dispatch.id)?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":"bg-primary/10 text-primary")}>{!dispatch?"Pending":received.has(dispatch.id)?"Received":"Sent · Confirm in Incoming"}</span>}
           </article>;
         })}
       </section>
     </div>}
-    {tab==="Stock" && <section className={panel}><h2 className={heading}>Outlet inventory</h2>
-      {!admin && <Button className="justify-self-start" onClick={()=>open("Requests")}>Request stock</Button>}
-      {!stock.length && <p>Stock appears here after the outlet confirms receipt.</p>}
-      {stock.map(p=><div key={p.id} className={row}><strong>{p.name} · {p.sku}</strong><span>{money(p.price)}</span><b>{p.balance} {p.unit}</b></div>)}
-    </section>}
-    {tab==="Incoming" && <section className={panel}><h2 className={heading}>Awaiting receipt</h2>
-      {!pending.length && <p>No outstanding deliveries.</p>}
+    {tab==="Stock" && <Inventory stock={stock} lastIssued={lastIssued} request={admin?undefined:()=>open("Requests")}/>}
+    {tab==="Incoming" && <section className={panel}><SectionTitle icon={PackageCheck} title="Incoming stock" detail={pending.length+" awaiting receipt"}/>
+      {!pending.length && <EmptyState>No outstanding deliveries.</EmptyState>}
       {pending.map(e=><details key={e.id} className="group min-w-0 overflow-hidden rounded-xl border border-border open:border-primary/50">
         <summary className="flex cursor-pointer list-none items-center gap-3 p-3 hover:bg-accent focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset sm:p-4 [&::-webkit-details-marker]:hidden">
           <span className="hidden rounded-xl bg-primary/10 p-3 text-primary sm:block"><Boxes className="size-5"/></span>
           <span className="min-w-0 flex-1">
             <strong className="block">Dispatch #{e.number}</strong>
-            <span className="text-sm text-subtle [overflow-wrap:anywhere]">{formatDateTime(e.created)} · {e.actor}</span>
+            <span className="text-sm text-subtle [overflow-wrap:anywhere]">Issue date · {formatDateTime(e.created)} · {e.actor}</span>
           </span>
           <span className="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             {e.lines.length} {e.lines.length===1?"product":"products"}
@@ -523,7 +577,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
       </details>)}
     </section>}
     {tab==="Assets" && <section className={panel}>
-      <h2 className={heading}>Outlet assets</h2>
+      <SectionTitle icon={BriefcaseBusiness} title="Outlet assets" detail={current.name}/>
       {admin && <form className="flex flex-wrap gap-3" onSubmit={e=>{
         e.preventDefault(); const form = new FormData(e.currentTarget);
         submit({kind:"supply",fixed:form.get("type")==="fixed",name:form.get("name"),qty:Number(form.get("qty"))},e.currentTarget);
@@ -538,9 +592,10 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         <Input className="w-28" required name="qty" type="number" min="1" placeholder="Quantity" aria-label="Quantity"/>
         <Button type="submit" disabled={busy}>Add assets</Button>
       </form>}
-      {!assets.length && <p>No assets issued yet.</p>}
-      {[false,true].map(fixed=><section key={String(fixed)} className="rounded-xl border border-border p-4">
-        <h3 className="font-bold">{fixed?"Fixed Assets":"Consumables"}</h3>
+      {!assets.length && <EmptyState>No assets issued yet.</EmptyState>}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      {[false,true].map(fixed=><section key={String(fixed)} className="grid min-w-0 gap-3 rounded-xl bg-canvas p-3 sm:p-4">
+        <h3 className="flex items-center justify-between font-bold">{fixed?"Fixed assets":"Consumables"}<span className="rounded-lg bg-surface px-3 py-1 text-sm">{assets.filter(a=>a.fixed===fixed).length}</span></h3>
         <p className="text-sm text-subtle">{fixed?"Equipment such as printers. Recording use keeps the quantity unchanged.":"Supplies such as pens. Recording use reduces the available quantity."}</p>
         {assets.filter(a=>a.fixed===fixed).map(a=><div key={a.id} className={row}>
           <strong>{a.name} · {a.balance} {fixed?"owned":"available"}</strong>
@@ -584,6 +639,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         </form>}
       </div>)}
       </section>)}
+      </div>
     </section>}
     {tab==="Bill History" && <section className={panel}>
       {bill ? <>
@@ -602,19 +658,19 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
         <Button variant="outline" onClick={()=>setBillId("")}>Back to bill history</Button>
       </div></> : <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className={heading}>{current.name} · Bill History</h2>
-          <span className="text-sm text-subtle">{bills.length} {bills.length===1?"bill":"bills"} · {money(outletTotals(bills).income)}</span>
+          <SectionTitle icon={ReceiptText} title="Bill history" detail={current.name}/>
+          <span className="rounded-xl bg-gradient-to-br from-slate-950 to-sky-900 px-4 py-3 text-sm font-bold text-white tabular-nums">{bills.length} {bills.length===1?"bill":"bills"} · {money(outletTotals(bills).income)}</span>
         </div>
-        <div className="flex flex-wrap items-end gap-3 text-sm">
-          <label className="grow">Search bills<Input type="search" placeholder="Bill number, cashier or product" value={billSearch} onChange={e=>setBillSearch(e.target.value)}/></label>
+        <div className="flex flex-wrap items-end gap-3 rounded-xl bg-canvas p-3 text-sm">
+          <label className="min-w-0 grow">Search bills<Input type="search" placeholder="Bill number, cashier or product" value={billSearch} onChange={e=>setBillSearch(e.target.value)}/></label>
           <label>From<Input type="date" max={billTo} value={billFrom} onChange={e=>setBillFrom(e.target.value)}/></label>
           <label>To<Input type="date" min={billFrom} value={billTo} onChange={e=>setBillTo(e.target.value)}/></label>
           <Button variant="outline" onClick={()=>{setBillSearch("");setBillFrom("");setBillTo("");}}>Clear</Button>
         </div>
-        {!bills.length && <p className="py-6 text-center text-subtle">No matching bills.</p>}
-        <div>{bills.map(e=><div key={e.id} className={row}>
-          <div className="min-w-0 flex-1">
-            <strong>#{String(e.number).padStart(5,"0")}</strong>
+        {!bills.length && <EmptyState>No matching bills.</EmptyState>}
+        <div className="grid min-w-0 grid-cols-1 gap-2">{bills.map(e=><div key={e.id} className={row}>
+          <div className="min-w-0 basis-full sm:flex-1">
+            <strong className="flex items-center gap-2"><ReceiptText className="size-4 text-primary"/>#{String(e.number).padStart(5,"0")}</strong>
             <p className="text-sm">{formatDateTime(e.created)} · {e.actor}</p>
             <p className="truncate text-sm text-subtle">{summarize(e)}</p>
           </div>
@@ -624,7 +680,8 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
       </>}
     </section>}
     {tab==="Reports" && <section className="grid min-w-0 grid-cols-1 gap-4">
-        <div className="surface flex flex-wrap items-end gap-3 rounded-xl p-4">
+        <div className="surface flex min-w-0 flex-wrap items-end gap-3 rounded-2xl p-4 text-sm sm:p-5">
+          <div className="w-full"><SectionTitle icon={FileBarChart2} title="Reports" detail="Filter outlet activity and export records"/></div>
           <label>From<Input type="date" max={to} value={from} onChange={e=>setFrom(e.target.value)}/></label>
           <label>To<Input type="date" min={from} value={to} onChange={e=>setTo(e.target.value)}/></label>
           <Select aria-label="Activity" value={filter} onChange={e=>setFilter(e.target.value)}>
@@ -637,10 +694,10 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>
           <div className="flex w-full flex-wrap items-center gap-3">
             <span className="mr-auto text-sm" aria-live="polite">{events.length} matching {events.length===1?"entry":"entries"}</span>
-            <Button variant="outline" disabled={!!printing || invalidRange} onClick={()=>printReport("activity")}>Print activity</Button>
+            <Button variant="outline" disabled={!!printing || invalidRange} onClick={()=>printReport("activity")}><Printer/>Print activity</Button>
             <Button disabled={invalidRange || !events.length} onClick={()=>exportActivity(current.name,events,
               `outlet-${current.id.slice(0,8)}-${filter || "activity"}-${from || "start"}-${to || "latest"}.csv`)}>
-              Export activity CSV
+              <Download/>Export activity CSV
             </Button>
           </div>
         </div>
@@ -648,7 +705,7 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className={heading}>{current.name} · {from || to ? "Selected period" : "All time"}</h2>
             {invalidRange ? <p role="alert">Check the date range.</p> :
-              <Button disabled={!!printing} onClick={()=>printReport("finance")}>Income &amp; expenses · Print / Save PDF</Button>}
+              <Button className="h-auto min-h-10 whitespace-normal" disabled={!!printing} onClick={()=>printReport("finance")}>Income &amp; expenses · Print / Save PDF</Button>}
           </div>
           {statistics}
           {profit && <ProfitReport profit={profit} outlet={current} from={from} to={to}

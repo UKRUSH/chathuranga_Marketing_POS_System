@@ -8,7 +8,7 @@ import { audit, diff } from "@/lib/audit";
 import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { customerPick, searchCustomersQuick, type CustomerPick } from "@/lib/data/customers";
-import { getDb, schema, type Database, type Transaction } from "@/lib/db";
+import { getDb, schema, type Transaction } from "@/lib/db";
 import { formatPhone } from "@/lib/phone";
 import { lockRoute, nextStop, renumberStops } from "@/lib/routes";
 import { areaSchema, customerSchema, formValues, validationError, type CustomerInput, type FormState } from "@/lib/validation";
@@ -72,7 +72,7 @@ async function checkRoute(routeId: string | null | undefined): Promise<Record<st
   return row ? null : { routeId: ["This route no longer exists"] };
 }
 
-async function nextCustomerCode(tx: Database | Transaction) {
+async function nextCustomerCode(tx: Transaction) {
   const result = await tx.execute<{ n: string }>(sql.raw(`select nextval('customer_code_seq')::text as n`));
   return `CUS-${result.rows[0].n.padStart(5, "0")}`;
 }
@@ -103,33 +103,11 @@ async function resolveArea(user: CurrentUser, values: Record<string, string>): P
   });
 }
 
-const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9 ._/-]{0,19}$/;
-
-/** The customer ID typed on the new-customer form ("" = assign automatically). */
-async function checkCode(raw: string | undefined): Promise<{ code: string | null; error?: string }> {
-  const code = (raw ?? "").trim();
-  if (!code) return { code: null };
-  if (!CODE_RE.test(code)) return { code: null, error: "Up to 20 letters, numbers, spaces or - . _ /" };
-  const db = await getDb();
-  const [clash] = await db
-    .select({ name: schema.customers.name })
-    .from(schema.customers)
-    .where(sql`lower(${schema.customers.code}) = lower(${code})`);
-  return clash ? { code: null, error: `Already used by ${clash.name}` } : { code };
-}
-
-async function insertCustomer(user: CurrentUser, data: CustomerInput, routeId?: string | null, chosenCode?: string | null) {
+async function insertCustomer(user: CurrentUser, data: CustomerInput, routeId?: string | null) {
   const db = await getDb();
   return db.transaction(async (tx) => {
-    let code: string;
-    if (chosenCode) {
-      code = chosenCode;
-      // A typed CUS-00068 moves the counter on, so the next automatic number can't repeat it.
-      const n = Number(/^CUS-(\d{1,9})$/i.exec(chosenCode)?.[1] ?? 0);
-      if (n > 0) await tx.execute(sql`select setval('customer_code_seq', greatest(${n}, (select last_value from customer_code_seq)), true)`);
-    } else {
-      code = await nextCustomerCode(tx);
-    }
+    // Two people can see the same preview. Only nextval assigns the final code.
+    const code = await nextCustomerCode(tx);
     const route = routeId ? await lockRoute(tx, routeId) : null;
     const [created] = await tx
       .insert(schema.customers)
@@ -163,15 +141,14 @@ export async function createCustomer(_prev: FormState, formData: FormData): Prom
   const parsed = readCustomer(values);
   if (!parsed.success) return validationError(parsed.error, values);
   const route = readRoute(auth.user, values);
-  const idCheck = await checkCode(values.code);
   const problems =
-    (await checkCustomer(parsed.data)) ?? (route.error ? { routeId: [route.error] } : null) ?? (await checkRoute(route.routeId)) ?? (idCheck.error ? { code: [idCheck.error] } : null);
+    (await checkCustomer(parsed.data)) ?? (route.error ? { routeId: [route.error] } : null) ?? (await checkRoute(route.routeId));
   if (problems) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors: problems, values };
 
   const area = await resolveArea(auth.user, values);
   if (area.error) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors: { areaName: [area.error] }, values };
 
-  const id = await insertCustomer(auth.user, { ...parsed.data, areaId: area.areaId ?? parsed.data.areaId }, route.routeId, idCheck.code);
+  const id = await insertCustomer(auth.user, { ...parsed.data, areaId: area.areaId ?? parsed.data.areaId }, route.routeId);
   invalidate("customers");
   revalidatePath("/customers");
   if (route.routeId) revalidatePath("/routes", "layout");

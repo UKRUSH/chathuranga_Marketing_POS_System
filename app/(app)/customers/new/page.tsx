@@ -21,7 +21,7 @@ export default function NewCustomerPage({ searchParams }: PageProps<"/customers/
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <BackLink href="/customers" />
-      <PageHeader title="New customer" description="The customer ID is suggested automatically. The mobile number must be unique." />
+      <PageHeader title="New customer" description="Customer IDs are generated automatically. The mobile number must be unique." />
       <Suspense fallback={<CardSkeleton className="min-h-96" />}>
         <NewCustomer searchParams={searchParams} />
       </Suspense>

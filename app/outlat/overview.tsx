@@ -21,7 +21,7 @@ type Props = {
 
 const day = new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Colombo"});
 const shortDay = new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Colombo",day:"numeric",month:"short"});
-const card = "surface min-w-0 rounded-xl p-4 sm:p-5";
+const card = "surface min-w-0 rounded-2xl p-4 sm:p-5";
 const heading = "text-base font-bold";
 const names = { asset_edit:"Asset edited", asset_delete:"Asset deleted", classify:"Asset type changed", request:"Stock requested", sale:"Cash sale", expense:"Expense", dispatch:"Stock sent", receive:"Stock received", supply:"Asset added", use:"Asset used" };
 
@@ -47,8 +47,8 @@ export function Overview({now,history,stock,pending,locations,currentId,staff,ad
   ];
   return <div className="grid min-w-0 gap-5">
     <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      {metrics.map(({title,value,hint,icon:Icon,color})=><div key={title} className={card}>
-        <div className="flex items-center justify-between gap-1 text-sm font-medium text-subtle">
+      {metrics.map(({title,value,hint,icon:Icon,color},index)=><div key={title} className={index===0?"min-w-0 rounded-2xl bg-gradient-to-br from-slate-950 via-slate-900 to-sky-900 p-4 text-white sm:p-5 [&_.text-subtle]:text-sky-100 [&_svg]:text-emerald-300":card}>
+        <div className="flex items-center justify-between gap-1 text-xs font-medium text-subtle sm:text-sm">
           {title}<span className={"rounded-lg p-1.5 "+color}><Icon className="size-4" /></span>
         </div>
         <p className="my-2 text-lg font-bold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{value}</p>
@@ -94,8 +94,9 @@ export function Overview({now,history,stock,pending,locations,currentId,staff,ad
           {title:"Stock",hint:"Products in stock",value:available,icon:Boxes},
           {title:"Stock",hint:"Out of stock",value:stock.length-available,icon:PackageOpen},
         ].map(({hint,title,value,icon:Icon})=><button key={hint} onClick={()=>open(title)}
-          className="flex w-full items-center gap-3 border-b border-border py-4 text-left text-sm last:border-0 hover:text-primary">
-          <Icon className="size-5 text-primary"/>{hint}<strong className="ml-auto text-lg">{value}</strong><ChevronRight className="size-4 text-subtle"/>
+          className="mt-2 flex w-full items-center gap-3 rounded-xl p-2 text-left text-sm hover:bg-accent">
+          <span className={"rounded-xl p-2 "+(title==="Incoming"?"bg-sky-500/10 text-sky-600":Icon===Boxes?"bg-emerald-500/10 text-emerald-600":"bg-amber-500/10 text-amber-600")}><Icon className="size-5"/></span>
+          {hint}<strong className="ml-auto text-lg">{value}</strong><ChevronRight className="size-4 text-subtle"/>
         </button>)}
         {admin && <div className="flex flex-wrap gap-2 text-xs font-medium text-primary">
           {staff.map(s=><Link key={s.id} href={"/employees/"+s.id}>{s.name}</Link>)}
@@ -113,7 +114,7 @@ export function Overview({now,history,stock,pending,locations,currentId,staff,ad
           className="flex w-full items-center gap-2 border-b border-border py-3 text-left text-sm last:border-0 hover:text-primary">
           <span className="min-w-0 flex-1"><b>{names[e.kind]} #{e.number}</b>
             <span className="block truncate text-xs text-subtle">{formatDateTime(e.created)} · {e.actor} {e.note}</span></span>
-          <span className="font-semibold tabular-nums">{e.kind==="expense"?"− "+money(e.total):e.kind==="sale"?money(e.total):e.lines[0]?.name}</span>
+          <span className={"max-w-[45%] truncate font-semibold tabular-nums "+(e.kind==="expense"?"text-destructive":e.kind==="sale"?"text-emerald-700 dark:text-emerald-300":"")}>{e.kind==="expense"?"− "+money(e.total):e.kind==="sale"?money(e.total):e.lines[0]?.name}</span>
           <ChevronRight className="size-4 shrink-0 text-subtle"/>
         </button>)}
       </section>

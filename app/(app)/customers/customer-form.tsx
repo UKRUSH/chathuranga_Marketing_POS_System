@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Save } from "lucide-react";
+import { LockKeyhole, Save } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardFooter } from "@/components/ui/card";
@@ -29,7 +29,7 @@ export function CustomerForm({
   routes?: { id: string; label: string; hint?: string }[];
   /** Where to go after saving, when the form was opened from a route. */
   returnTo?: string;
-  /** New customers only: the customer ID to offer (editable). Leave out when editing. */
+  /** Read-only preview for new customers. The sequence assigns the ID on save. */
   suggestedCode?: string;
   submitLabel: string;
   cancelHref: string;
@@ -48,8 +48,12 @@ export function CustomerForm({
           <fieldset className="grid gap-5 sm:grid-cols-2">
             <legend className="mb-4 text-sm font-bold tracking-wide text-primary uppercase">Customer</legend>
             {suggestedCode !== undefined && (
-              <Field id="code" label="Customer ID" error={errors.code} hint="Given automatically — you can change it. Must be unique.">
-                <Input id="code" name="code" defaultValue={state.values?.code ?? suggestedCode} autoComplete="off" className="font-mono" {...invalid("code")} />
+              <Field id="code" label="Customer ID" hint="Preview only. The next available ID is assigned when you save.">
+                <output id="code" aria-describedby="code-hint" className="flex h-10 items-center gap-2 text-sm">
+                  <LockKeyhole aria-hidden className="size-4 text-subtle" />
+                  <span className="font-mono font-semibold">{suggestedCode}</span>
+                  <span className="rounded-full bg-primary/10 px-2 py-1 text-xs font-semibold">Automatic</span>
+                </output>
               </Field>
             )}
             <Field id="phone" label="Mobile number" error={errors.phone} hint="Used to find the customer when they call" required>
