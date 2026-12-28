@@ -729,12 +729,14 @@ async function SalesCard() {
           <CardTitle>{scoped ? (can(user.role, "discounts.authorize") ? "Team sales" : "My sales") : "Field sales"}</CardTitle>
           <CardDescription>{formatMoney(s.monthValue)} this month</CardDescription>
         </div>
-        <Link href="/sales" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-          Sales <ArrowRight />
-        </Link>
+        {can(user.role, "reports.view") && (
+          <Link href="/reports/sales-summary" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+            Report <ArrowRight />
+          </Link>
+        )}
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-2">
-        <Link href="/sales" className="surface-muted flex items-center gap-3 rounded-lg p-3.5 transition-colors hover:bg-accent/50">
+        <div className="surface-muted flex items-center gap-3 rounded-lg p-3.5">
           <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
             <ReceiptIcon className="size-5" aria-hidden />
           </span>
@@ -745,7 +747,7 @@ async function SalesCard() {
               {s.todayVoided ? ` · ${s.todayVoided} voided` : ""}
             </span>
           </span>
-        </Link>
+        </div>
       </CardContent>
     </Card>
   );

@@ -29,7 +29,7 @@ type Props = PageProps<"/sales/[id]">;
 export default function SalePage({ params }: Props) {
   return (
     <div className="grid gap-6">
-      <BackLink href="/sales" />
+      <BackLink href="/payments" />
       <Suspense
         fallback={
           <div className="grid gap-6">

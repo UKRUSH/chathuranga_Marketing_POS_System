@@ -661,6 +661,8 @@ export const orders = pgTable(
     planRouteId: uuid("plan_route_id").references(()=>routes.id,{onDelete:"restrict"}),
     shipmentPackage: text("shipment_package"),
     planStart: date("plan_start"),
+    /** On a free package order: the plan order it was given for (one per plan). */
+    freeForOrderId: uuid("free_for_order_id").references((): AnyPgColumn => orders.id),
     peopleCount: integer("people_count").notNull().default(1),
     id: uuid("id").primaryKey().defaultRandom(),
     /** ORD-2026-000123 */
@@ -695,6 +697,7 @@ export const orders = pgTable(
     index("orders_customer_idx").on(t.customerId, t.createdAt),
     index("orders_area_idx").on(t.areaId),
     index("orders_delivery_date_idx").on(t.deliveryDate),
+    uniqueIndex("orders_free_for_order_key").on(t.freeForOrderId).where(sql`${t.freeForOrderId} is not null`),
   ],
 );
 

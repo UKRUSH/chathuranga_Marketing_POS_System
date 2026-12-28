@@ -132,7 +132,7 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
         hint: `${plural(s.todayInvoices, "invoice")} · ${plural(s.todayDeliveries, "delivery", "deliveries")}`,
         icon: TrendingUp,
         accent: "blue",
-        href: "/sales",
+        href: can(user.role, "reports.view") ? "/reports/sales-summary" : undefined,
         delta: { now: s.today, before: yesterday, label: "vs yesterday" },
       },
     );
@@ -143,7 +143,7 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
         hint: `${plural(s.monthInvoices, "invoice")} · ${plural(s.monthDeliveries, "delivery", "deliveries")}`,
         icon: ReceiptText,
         accent: "green",
-        href: can(user.role, "reports.view") ? "/reports/sales-summary" : "/sales",
+        href: can(user.role, "reports.view") ? "/reports/sales-summary" : undefined,
         spark: daily.slice(-14),
       });
     }

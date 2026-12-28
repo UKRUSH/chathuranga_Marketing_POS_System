@@ -323,6 +323,13 @@
       "when": 1798502400000,
       "tag": "0039_route_visit_override",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798588800000,
+      "tag": "0040_order_free_package",
+      "breakpoints": true
     }
   ]
 }

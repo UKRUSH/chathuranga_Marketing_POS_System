@@ -9,7 +9,6 @@ import {
   Package,
   PackageCheck,
   Gift,
-  Receipt,
   Route,
   ScrollText,
   ShieldCheck,
@@ -68,7 +67,6 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: "Sales & Money",
     items: [
-      { label: "Sales", href: "/sales", icon: Receipt, permissions: ["sales.view"], part: 7 },
       { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8, match: ["/cash-handovers", "/refunds"] },
       // The delivery team (delivery.update) sees the reports about their own vehicle.
       { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view", "reports.financial", "delivery.update"], part: 9 },

@@ -470,9 +470,9 @@ export async function monthlyCall(id:string,_prev:FormState,form:FormData):Promi
   return {status:"success",message:"Call saved."};
 }
 
-/* ---------------- Free package at the end of a plan that came with a sample ---------------- */
+/* ---------------- Free package (after 6 months) for a plan that came with a sample ---------------- */
 
-export async function giveFreePackage(id:string,input:{mode:"keep"}|{mode:"send";packageId:string;version:string;difference:number}):Promise<FormState> {
+export async function giveFreePackage(id:string,input:{mode:"keep"}|{mode:"send";packageId:string;version:string;difference:number;date:string}):Promise<FormState> {
   const auth=await authorizeAction("samples.manage");
   if(!auth.ok) return {status:"error",message:auth.error};
   const user=auth.user;
@@ -480,6 +480,7 @@ export async function giveFreePackage(id:string,input:{mode:"keep"}|{mode:"send"
   if(!uuid.safeParse(id).success) return {status:"error",message:"This order no longer exists."};
   if(input.mode==="send" && (!uuid.safeParse(input.packageId).success || !/^\d+$/.test(String(input.version)) || !Number.isFinite(input.difference) || input.difference<0))
     return {status:"error",message:"Select an available package."};
+  if(input.mode==="send" && !/^\d{4}-\d{2}-\d{2}$/.test(String(input.date))) return {status:"error",message:"Choose the month to send the free package."};
   if(input.mode!=="keep" && input.mode!=="send") return {status:"error",message:"Choose how to give the free package."};
   const db=await getDb();
   let message="";
@@ -492,12 +493,12 @@ export async function giveFreePackage(id:string,input:{mode:"keep"}|{mode:"send"
         message="SMP-"+sample.number+" kept by the customer as the free package.";
         await audit({actor:actorOf(user),action:"sample.free",entityType:"order",entityId:id,summary:message,metadata:{sampleId:sample.id}},tx);
       } else {
-        const result=await sendFreePackage(tx,id,{id:input.packageId,version:input.version,difference:input.difference},user);
+        const result=await sendFreePackage(tx,id,{id:input.packageId,version:input.version,difference:input.difference,date:input.date},user);
         customerId=result.order.customerId;
         message=result.order.number+" created for the free package"+(result.difference>0?` — customer pays ${formatMoney(result.difference)}`:" — no charge")+"."
           +(result.shortages.length?" Waiting for stock before it can be assigned.":" Assign it to a route to deliver.");
         await audit({actor:actorOf(user),action:"sample.free",entityType:"order",entityId:id,summary:message,
-          metadata:{freeOrderId:result.order.id,packageId:input.packageId,difference:result.difference}},tx);
+          metadata:{freeOrderId:result.order.id,packageId:input.packageId,difference:result.difference,deliveryDate:input.date}},tx);
         await notifyNewOrder(tx,user,result.order,result.order.customerId,result.order.total,result.order.deliveryDate);
       }
     });

@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Discount limit" };
 export default function SalesSettingsPage() {
   return (
     <div className="mx-auto grid w-full max-w-2xl gap-6">
-      <BackLink href="/sales" />
+      <BackLink href="/dashboard" />
       <PageHeader title="POS discount limit" description="Prices can never go below a product's lowest allowed price. Within that, this sets how much a sales rep may give away alone." />
       <Suspense fallback={<CardSkeleton />}>
         <Settings />

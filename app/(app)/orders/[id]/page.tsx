@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -31,6 +31,7 @@ import { DocumentPayments } from "@/components/document-payments";
 import { MonthlyOrders } from "./monthly-orders";
 import { FreePackageForm } from "./free-package";
 import { freePackageState } from "@/lib/free-package";
+import { formatMonth } from "@/lib/route-labels";
 import { confirmOrder } from "../actions";
 import { CancelOrderButton, ShareOrderButton } from "./order-actions";
 import { BackLink } from "@/components/back-link";
@@ -195,7 +196,7 @@ async function OrderDetail({ params, searchParams }: Props) {
       </Card>
 
       <MonthlyOrders order={o} user={user}/>
-      {data.sample && <FreePackageCard orderId={o.id} manage={can(user.role,"samples.manage")}/>}
+      <FreePackageCard orderId={o.id} manage={can(user.role,"samples.manage")}/>
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="grid content-start gap-6 lg:col-span-2">
           <Card className="animate-in overflow-hidden">
@@ -444,7 +445,7 @@ async function OrderDetail({ params, searchParams }: Props) {
   );
 }
 
-/* ---------------- Free package at the end of the plan ---------------- */
+/* ---------------- Free package (after 6 months of the plan) ---------------- */
 
 async function FreePackageCard({ orderId, manage }: { orderId: string; manage: boolean }) {
   const state = await freePackageState(orderId);
@@ -456,22 +457,27 @@ async function FreePackageCard({ orderId, manage }: { orderId: string; manage: b
         <CardTitle className="flex flex-wrap items-center gap-2">
           <Gift className="size-4 text-primary" aria-hidden /> Free package
           <Badge variant={state.stage === "done" ? "success" : state.stage === "ready" ? "default" : "muted"}>
-            {state.stage === "done" ? "Given" : state.stage === "ready" ? "Available now" : "Not yet"}
+            {state.stage === "done" ? "Given" : state.stage === "ready" ? "Available now" : "Free item due · not yet"}
           </Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3 text-sm">
         <p className="text-subtle">
-          Sample SMP-{sample.number} / {sample.packageName} · {sample.status === "issued" ? "not used yet" : sampleLabels[sample.status].toLowerCase()}
+          {sample
+            ? <>Sample SMP-{sample.number} / {sample.packageName} · {sample.status === "issued" ? "not used yet" : sampleLabels[sample.status].toLowerCase()}</>
+            : "The order's monthly package or a higher-priced package, free up to the order's package value."}
         </p>
-        {state.stage === "waiting" && (
-          <div className="grid gap-1">
-            <span>Available when the outstanding is zero.</span>
-            <span className="flex flex-wrap gap-x-4 gap-y-1">
-              <span>Outstanding <strong className={state.outstanding > 0 ? "text-destructive" : undefined}>{formatMoney(state.outstanding)}</strong></span>
-              {state.pending > 0 && <span>Unverified payments <strong>{formatMoney(state.pending)}</strong></span>}
-            </span>
-          </div>
+        {state.stage !== "done" && (
+          <ul className="grid gap-1.5">
+            <Condition ok={state.conditions.sixMonths}>
+              6 months of the plan complete{state.conditions.sixMonths ? "" : <> · from <strong>{formatMonth(state.conditions.unlockMonth)}</strong></>}
+            </Condition>
+            <Condition ok={state.conditions.paid}>
+              Order fully paid
+              {state.conditions.outstanding > 0 && <> · outstanding <strong className="text-destructive">{formatMoney(state.conditions.outstanding)}</strong></>}
+              {state.conditions.pending > 0 && <> · unverified payments <strong>{formatMoney(state.conditions.pending)}</strong></>}
+            </Condition>
+          </ul>
         )}
         {state.stage === "done" && (
           state.freeOrder ? (
@@ -479,12 +485,22 @@ async function FreePackageCard({ orderId, manage }: { orderId: string; manage: b
               Sent as <Link className="font-semibold text-primary" href={"/orders/" + state.freeOrder.id}>{state.freeOrder.number}</Link>
               {state.freeOrder.packageName ? ` · ${state.freeOrder.packageName}` : ""} · {state.freeOrder.total > 0 ? `customer pays ${formatMoney(state.freeOrder.total)}` : "no charge"} · {ORDER_STATUS[state.freeOrder.status].label}
             </p>
-          ) : <p>The customer kept SMP-{sample.number} as the free package.</p>
+          ) : <p>The customer kept {sample ? "SMP-" + sample.number : "the sample"} as the free package.</p>
         )}
-        {state.stage === "ready" && (manage
-          ? <FreePackageForm orderId={orderId} sample={sample} sampleValue={state.sampleValue} packages={state.packages} />
+        {state.stage === "blocked" && <p className="text-destructive">{state.message}</p>}
+        {(state.stage === "ready" || state.stage === "waiting") && (manage
+          ? <FreePackageForm orderId={orderId} sample={sample} baseValue={state.baseValue} baseName={state.baseName} packages={state.packages} dates={state.dates} locked={state.stage !== "ready"} />
           : <p>Ask someone who manages samples to give the free package.</p>)}
       </CardContent>
     </Card>
+  );
+}
+
+function Condition({ ok, children }: { ok: boolean; children: ReactNode }) {
+  return (
+    <li className={ok ? "flex items-start gap-2 text-success" : "flex items-start gap-2 text-subtle"}>
+      {ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> : <Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden />}
+      <span>{children}</span>
+    </li>
   );
 }
