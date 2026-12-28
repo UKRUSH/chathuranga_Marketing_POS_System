@@ -46,11 +46,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { CardSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { requireUser } from "@/lib/auth/dal";
 import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
-import { recentAuditLogs, failedLoginsSince } from "@/lib/data/audit";
 import { viewerOf } from "@/lib/cache";
 import * as cached from "@/lib/data/cached";
-import { deliveryDashboardStats, getMyTeam, isTeamScoped } from "@/lib/data/delivery";
-import { salesSummary } from "@/lib/data/pos";
+import { isTeamScoped } from "@/lib/data/delivery";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { formatQty, roundQty } from "@/lib/products";
@@ -353,7 +351,8 @@ async function Stats() {
   const showSecurity = can(user.role, "audit.view");
   const [stats, failed] = await Promise.all([
     cached.coreStats(),
-    showSecurity ? failedLoginsSince(new Date(requestTime() - 24 * 60 * 60 * 1000)) : Promise.resolve(0),
+    // Rounded to 5 minutes so every viewer shares one cached count (each sign-in failure expires it).
+    showSecurity ? cached.failedLoginsSince(Math.floor(requestTime() / 300_000) * 300_000) : Promise.resolve(0),
   ]);
 
   const tiles = [
@@ -419,7 +418,7 @@ async function Stats() {
 async function RecentActivity() {
   const user = await requireUser();
   const canAudit = can(user.role, "audit.view");
-  const entries = await recentAuditLogs(8, canAudit ? {} : { userId: user.id });
+  const entries = await cached.recentAuditLogs(8, canAudit ? null : user.id);
 
   return (
     <Card className="animate-in">
@@ -640,7 +639,7 @@ async function DeliverySummary() {
   if (!can(user.role, "delivery.view") && !can(user.role, "delivery.update")) return null;
   const today = todayIso();
   const scoped = isTeamScoped(user);
-  const [stats, myTeam] = await Promise.all([deliveryDashboardStats(today, user), scoped ? getMyTeam(user) : Promise.resolve(null)]);
+  const [stats, myTeam] = await Promise.all([cached.deliveryDashboardStats(today, viewerOf(user)), scoped ? cached.teamOnDay(user.employeeId, today) : Promise.resolve(null)]);
   const d = stats.deliveries;
   const items = [
     {
@@ -720,7 +719,7 @@ async function DeliverySummary() {
 async function SalesCard() {
   const user = await requireUser();
   if (!can(user.role, "sales.view")) return null;
-  const s = await salesSummary(todayIso(), user);
+  const s = await cached.salesSummary(todayIso(), viewerOf(user));
   const scoped = isTeamScoped(user);
   return (
     <Card className="animate-in">

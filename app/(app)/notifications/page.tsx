@@ -15,6 +15,7 @@ import { formatDayHeading } from "@/lib/format";
 import { NOTIFICATION_GROUPS, NOTIFICATION_TYPES, notificationMeta, type NotificationGroup, type NotificationItem } from "@/lib/notification-labels";
 import { listNotifications, notificationStats } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
+import { ScrollNav } from "@/components/scroll-nav";
 
 export const metadata: Metadata = { title: "Notifications" };
 
@@ -110,12 +111,12 @@ async function Content({ searchParams }: Pick<PageProps<"/notifications">, "sear
             </SegmentLink>
           </nav>
           <span className="hidden h-6 w-px bg-border lg:block" aria-hidden />
-          <nav aria-label="Notification type" className="notif-tabs -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 sm:-mx-5 sm:px-5 lg:mx-0 lg:px-0">
+          <ScrollNav current={group} aria-label="Notification type" className="notif-tabs -mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 sm:-mx-5 sm:px-5 lg:mx-0 lg:px-0">
             <GroupChip href={href({ group: "", page: 1 })} active={!group} icon={Inbox} label="Everything" count={sum.unread} />
             {(Object.keys(NOTIFICATION_GROUPS) as NotificationGroup[]).map((g) => (
               <GroupChip key={g} href={href({ group: g, page: 1 })} active={group === g} icon={GROUP_ICONS[g]} label={NOTIFICATION_GROUPS[g]} count={groupUnread[g]} />
             ))}
-          </nav>
+          </ScrollNav>
         </div>
 
         {items.length === 0 ? (

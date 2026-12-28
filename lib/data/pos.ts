@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, ilike, lte, or, sql, type SQL } from "drizzle-orm";
-import type { CurrentUser } from "@/lib/auth/dal";
+import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema } from "@/lib/db";
 import { addDaysIso } from "@/lib/format";
@@ -75,7 +75,7 @@ export type PosProduct = Awaited<ReturnType<typeof posProducts>>[number];
  * Office and Admin see every sale. A team leader sees the team's sales; a sales rep sees the
  * sales they made.
  */
-export function saleScope(user: CurrentUser): SQL | undefined {
+export function saleScope(user: UserScope): SQL | undefined {
   if (!isTeamScoped(user)) return undefined;
   if (can(user.role, "discounts.authorize")) return sql`${s.teamId} = ${myTeamIdSql(user)}`;
   return eq(s.sellerId, user.id);
@@ -236,7 +236,7 @@ export type ReceiptData = NonNullable<Awaited<ReturnType<typeof getSaleByToken>>
 /* Summaries                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function salesSummary(today: string, user: CurrentUser) {
+export async function salesSummary(today: string, user: UserScope) {
   const db = await getDb();
   const monthStart = `${today.slice(0, 7)}-01`;
   const [row] = await db

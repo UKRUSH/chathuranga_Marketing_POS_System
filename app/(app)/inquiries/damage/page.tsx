@@ -16,6 +16,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
 import { ServiceStepButton } from "../controls";
+import { ScrollNav } from "@/components/scroll-nav";
 
 export const metadata = { title: "Damage" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -70,7 +71,7 @@ async function DamageList({ searchParams }: Props) {
         <Button type="submit" variant="outline"><Search /> Search</Button>
         {(q || stage || action) && <Link href="/inquiries/damage" className={buttonVariants({ variant: "ghost" })}>Clear</Link>}
       </form>
-      <nav aria-label="Replace or repair" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
+      <ScrollNav current={action} aria-label="Replace or repair" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
         {[{ value: "", label: "Replace & repair" }, { value: "replace", label: "Replace" }, { value: "repair", label: "Repair" }].map((x) => {
           const active = action === x.value;
           return (
@@ -79,8 +80,8 @@ async function DamageList({ searchParams }: Props) {
             </Link>
           );
         })}
-      </nav>
-      <nav aria-label="Filter by stage" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+      </ScrollNav>
+      <ScrollNav current={stage} aria-label="Filter by stage" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
         {CHIPS.map((x) => {
           const active = stage === x.value;
           return (
@@ -89,7 +90,7 @@ async function DamageList({ searchParams }: Props) {
             </Link>
           );
         })}
-      </nav>
+      </ScrollNav>
       <Table aria-label="Damaged items">
         <THead>
           <TR>

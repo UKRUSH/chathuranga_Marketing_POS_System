@@ -30,6 +30,7 @@ export const CACHE_DOMAINS = [
   "money", // POS sales, payments, hand-overs, refunds
   "people", // employees, logins
   "notifications",
+  "audit", // audit log (expired by every audit() write)
 ] as const;
 export type CacheDomain = (typeof CACHE_DOMAINS)[number];
 
