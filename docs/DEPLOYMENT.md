@@ -19,12 +19,16 @@ database backs up everything.
 
 **Hosting.** Any host that runs a Node.js server works (a small VPS, Render, Railway, or
 Vercel). Notes:
-- Live notifications keep one connection open per open browser tab. The server closes each
-  connection after 5 minutes and the browser reconnects immediately, so hosts that limit how
-  long a request may run (serverless) are fine.
-- With several server instances, a notification created on one instance reaches tabs on
-  another within 30 seconds (each connection re-checks the database every 30 s); on a single
-  instance it is instant.
+- Live updates keep one connection open per visible browser tab (a tab in the background for a
+  minute disconnects and catches up when shown). The server closes each connection after 14
+  minutes and the browser reconnects at once.
+- **No polling.** Pages update only when data changes: every Server Action that changes data
+  pushes a `change` event to open tabs, and the dashboard re-renders then (from the cache). An
+  idle app sends the database no queries at all, so Neon can scale to zero and stop billing
+  compute.
+- Run **one** server instance. With several, set `LIVE_POLL_SECONDS=30` so notifications from
+  another instance arrive (one small query every 30 s while tabs are open); data changes made on
+  another instance show at the next page load.
 - PGlite is for development only. Production must have `DATABASE_URL`.
 
 ---
@@ -40,6 +44,7 @@ is git-ignored and must never be committed).
 | `INITIAL_ADMIN_USERNAME` | first start only | Login name of the first administrator (default `admin`) |
 | `INITIAL_ADMIN_PASSWORD` | first start only | A strong temporary password. The admin must change it at first sign-in. Remove it after launch. |
 | `NODE_ENV` | set by the host | `production` (turns on secure cookies and HSTS) |
+| `LIVE_POLL_SECONDS` | no | Only with several server instances: how often (seconds, ≥ 5) to check for notifications made on another instance. Default off. |
 
 The first administrator is created automatically only when the database has **no users at
 all**. In production, if `INITIAL_ADMIN_PASSWORD` is empty, no account is created and the log
@@ -110,8 +115,9 @@ reverse proxy is used, disable response buffering for `/api/notifications/stream
 (Nginx: `proxy_buffering off;` — the app also sends `X-Accel-Buffering: no`).
 
 **Health check:** `GET /api/health` → `200 {"status":"ok","database":"ok"}` when the app can
-reach the database, `503` when it can't. Point the host's health check or an uptime monitor
-(e.g. UptimeRobot, every 5 minutes) at it. It needs no login and reveals nothing else.
+reach the database, `503` when it can't. Railway uses it only while deploying. It needs no login
+and reveals nothing else. Each call runs one database query, so an outside uptime monitor keeps
+Neon awake: if you add one, check every 30–60 minutes, not every 5.
 
 ---
 

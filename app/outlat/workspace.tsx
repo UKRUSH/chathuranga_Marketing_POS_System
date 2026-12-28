@@ -373,8 +373,8 @@ export function Workspace({now,requests,admin,locations,current,stock,warehouse,
     className="mx-auto bg-white text-black leading-[1.3] tabular-nums [overflow-wrap:anywhere]"
     style={{width:letter?"100%":paper+"mm",padding:letter?"14mm":paper==="58"?"3mm":"4mm",fontSize:paper==="58"?"8.5pt":paper==="80"?"10pt":"11pt"}}>
     <header className="break-inside-avoid text-center">
-      <Image src={BUSINESS.logo} alt="" width={96} height={96} loading="eager" unoptimized
-        className="mx-auto mb-[1mm] size-[13mm] object-contain grayscale contrast-125" />
+      <Image src={BUSINESS.groupLogo} alt="CMS Group" width={600} height={432} loading="eager" unoptimized
+        className="mx-auto mb-[1mm] h-[16mm] w-auto max-w-full object-contain grayscale contrast-125" />
       <h2 className="text-[1.1em] leading-tight font-extrabold">CMS Group</h2>
       <p className="mt-[1mm] text-[0.92em]">{[current.name,current.address].filter(Boolean).join(" · ")}</p>
       <div className="my-[2mm] border-y border-black py-[1.5mm] text-left">

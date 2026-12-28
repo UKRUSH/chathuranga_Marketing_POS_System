@@ -16,6 +16,8 @@ export const BUSINESS = {
   email: env(process.env.NEXT_PUBLIC_BUSINESS_EMAIL, "buddhikac433@gmail.com"),
   /** Company logo (round badge, transparent corners) — app header and thermal receipts. */
   logo: "/brand/cms-logo.png",
+  /** CMS Group logo (house + "CMS GROUP", 600×432, from public/CMS-Group-Square-4K.png) — outlet bill. */
+  groupLogo: "/brand/cms-group-logo.png",
   /** Full A4 letterhead (header, watermark, footer) behind every A4 printed document. */
   letterhead: "/brand/letterhead.png",
   /** Just the letterhead's header band, without its rule — for the report PDFs (landscape). */

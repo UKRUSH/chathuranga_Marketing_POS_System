@@ -12,6 +12,11 @@ import { NotificationIcon, TimeAgo } from "./notification-visuals";
 
 /** Fired on window for every new notification, so pages (the dashboard) can refresh live. */
 export const NOTIFICATION_EVENT = "cms:notification";
+/** Fired on window when data changed on the server (`detail.domains`), so pages refresh only then. */
+export const DATA_CHANGE_EVENT = "cms:data-change";
+
+/** A tab in the background this long closes its live connection; it reconnects and catches up when shown. */
+const HIDDEN_CLOSE_MS = 60_000;
 
 const KEEP = 15;
 
@@ -28,6 +33,8 @@ export function NotificationBell({ initialItems, initialUnread, since }: { initi
   const ref = useRef<HTMLDivElement>(null);
   const known = useRef(new Set(initialItems.map((i) => i.id)));
   const latest = useRef(initialItems[0]?.createdAt ?? since);
+  /** Server time of the last `hello` / `change`, so a reconnect can ask "did anything change since?". */
+  const changesSeen = useRef(0);
 
   // A fresh server render (navigation, refresh) brings fresh numbers.
   const [prev, setPrev] = useState({ initialItems, initialUnread });
@@ -58,11 +65,20 @@ export function NotificationBell({ initialItems, initialUnread, since }: { initi
   useEffect(() => {
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
+    let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 
+    const disconnect = () => {
+      clearTimeout(retry);
+      source?.close();
+      source = null;
+      setLive(false);
+    };
+
     const connect = () => {
-      if (stopped) return;
-      source = new EventSource(`/api/notifications/stream?since=${encodeURIComponent(latest.current)}`);
+      if (stopped || source) return;
+      const changes = changesSeen.current ? `&changes=${changesSeen.current}` : "";
+      source = new EventSource(`/api/notifications/stream?since=${encodeURIComponent(latest.current)}${changes}`);
       source.onopen = () => setLive(true);
       source.addEventListener("notification", (e) => {
         const item = JSON.parse((e as MessageEvent).data) as NotificationItem;
@@ -77,24 +93,44 @@ export function NotificationBell({ initialItems, initialUnread, since }: { initi
         window.dispatchEvent(new CustomEvent(NOTIFICATION_EVENT, { detail: item }));
       });
       source.addEventListener("unread", (e) => setUnread((JSON.parse((e as MessageEvent).data) as { count: number }).count));
+      source.addEventListener("hello", (e) => {
+        changesSeen.current ||= (JSON.parse((e as MessageEvent).data) as { at: number }).at;
+      });
+      source.addEventListener("change", (e) => {
+        const data = JSON.parse((e as MessageEvent).data) as { domains: string[]; at: number };
+        changesSeen.current = Math.max(changesSeen.current, data.at);
+        window.dispatchEvent(new CustomEvent(DATA_CHANGE_EVENT, { detail: data }));
+      });
       // The server ends each connection after a few minutes: reconnect with a fresh `since`.
       source.addEventListener("bye", () => {
         source?.close();
+        source = null;
         connect();
       });
       source.onerror = () => {
         setLive(false);
         if (source?.readyState === EventSource.CLOSED) {
           // Signed out or server restarting: try again a little later.
+          source = null;
           retry = setTimeout(connect, 15_000);
         }
       };
     };
+
+    // Background tabs don't hold a connection (or make the server read anything) for long.
+    const onVisibility = () => {
+      clearTimeout(hiddenTimer);
+      if (document.visibilityState === "hidden") hiddenTimer = setTimeout(disconnect, HIDDEN_CLOSE_MS);
+      else connect();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     connect();
+    if (document.visibilityState === "hidden") hiddenTimer = setTimeout(disconnect, HIDDEN_CLOSE_MS);
     return () => {
       stopped = true;
-      clearTimeout(retry);
-      source?.close();
+      clearTimeout(hiddenTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      disconnect();
     };
   }, [openItem]);
 
