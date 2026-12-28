@@ -1,0 +1,13 @@
+# Keep secrets, local databases and build output out of the image build.
+.env
+.env.*
+!.env.example
+.data
+.git
+.next
+node_modules
+npm-debug.log*
+*.tsbuildinfo
+shotsLogin
+Dockerfile
+.dockerignore

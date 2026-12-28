@@ -39,6 +39,7 @@ import { categoryOptions, listCategories, listProducts, PRODUCT_PAGE_SIZE, PRODU
 import { firstParam, parsePage } from "@/lib/data/search";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ScrollNav } from "@/components/scroll-nav";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -329,12 +330,12 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
 
       {/* Category quick chips */}
       {chips.length > 0 && (
-        <nav aria-label="Categories" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border bg-[var(--surface-muted-bg)] px-4 py-2.5 sm:px-5">
+        <ScrollNav current={category} aria-label="Categories" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border bg-[var(--surface-muted-bg)] px-4 py-2.5 sm:px-5">
           <CategoryChip href={href({ category: "" })} active={!category} label="All" />
           {chips.map((c) => (
             <CategoryChip key={c.id} href={href({ category: c.id })} active={category === c.id} label={c.name} count={c.count} />
           ))}
-        </nav>
+        </ScrollNav>
       )}
 
       {/* Result summary */}

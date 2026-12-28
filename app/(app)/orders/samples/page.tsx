@@ -22,6 +22,7 @@ import { MarkSampleDelivered, UndoSampleDelivered } from "./delivery-controls";
 import { getMyTeam, isTeamScoped } from "@/lib/data/delivery";
 import { getDb, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
+import { ScrollNav } from "@/components/scroll-nav";
 
 export const metadata: Metadata = { title: "Sample deliveries" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -90,13 +91,13 @@ async function SampleDeliveries({ searchParams }: Props) {
         {(f.q || f.from || f.to || f.status || f.route) && <Link href="/orders/samples" className={buttonVariants({ variant: "ghost" })}>Clear</Link>}
         {allowed && <a href={"/samples/report?" + new URLSearchParams(Object.entries(parsed.data).filter(([, v]) => v) as [string, string][])} className={buttonVariants({ variant: "ghost" })}>Sample PDF</a>}
       </form>
-      <nav aria-label="Delivered or not" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
+      <ScrollNav current={f.delivered ?? ""} aria-label="Delivered or not" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
         {[{ value: "", label: "Delivered and not" }, { value: "no", label: "Not delivered yet" }, { value: "yes", label: "Delivered" }].map((x) => {
           const active = (f.delivered ?? "") === x.value;
           return <Link key={x.value || "any"} href={href({ delivered: x.value, page: "" })} scroll={false} className="prod-chip" aria-current={active ? "page" : undefined} data-active={active ? "" : undefined}>{x.label}</Link>;
         })}
-      </nav>
-      <nav aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+      </ScrollNav>
+      <ScrollNav current={f.status ?? ""} aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
         {CHIPS.map((c) => {
           const active = (f.status ?? "") === c.value;
           return (
@@ -105,7 +106,7 @@ async function SampleDeliveries({ searchParams }: Props) {
             </Link>
           );
         })}
-      </nav>
+      </ScrollNav>
       <Table aria-label="Sample deliveries">
         <THead>
           <TR>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useActiveTabInView } from "@/lib/use-active-tab-in-view";
 import { cn } from "@/lib/utils";
 
 export type SectionTab = { href: string; label: string };
@@ -23,8 +24,9 @@ function TabsBar({ tabs, label, pathname }: { tabs: SectionTab[]; label: string;
   const active = tabs
     .filter((t) => pathname === t.href || pathname.startsWith(`${t.href}/`))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+  const ref = useActiveTabInView<HTMLElement>(pathname);
   return (
-    <nav aria-label={label} className="surface -mx-1 flex gap-1 overflow-x-auto rounded-xl p-1 print:hidden">
+    <nav ref={ref} aria-label={label} className="surface -mx-1 flex gap-1 overflow-x-auto rounded-xl p-1 print:hidden">
       {tabs.map((tab) => (
         <Link
           key={tab.href}

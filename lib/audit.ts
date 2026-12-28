@@ -2,6 +2,7 @@ import "server-only";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { Role } from "@/lib/auth/permissions";
 import { getRequestMeta } from "@/lib/request";
+import { cacheTags, expireTags } from "@/lib/cache";
 
 /**
  * Audit log writer. Every security event now, and every stock / financial transaction in later
@@ -35,6 +36,8 @@ export async function audit(entry: AuditEntry, tx?: Database | Transaction) {
     ipAddress: meta.ipAddress,
     userAgent: meta.userAgent,
   });
+  // The dashboard's activity and failed-sign-in figures are cached; every log entry expires them.
+  expireTags(cacheTags.domain("audit"));
 }
 
 /** `{ field: { from, to } }` for the fields that actually changed. */

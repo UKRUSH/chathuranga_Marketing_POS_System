@@ -1140,18 +1140,15 @@ Database scripts: `npm run db:generate` (create a migration after editing `lib/d
 `npm run db:migrate` (apply migrations to `DATABASE_URL`), `npm run db:seed` (demo data, see
 below), `npm run db:studio`.
 
-**Demo data:** `npm run db:seed` fills an **empty** database with a realistic demo: 17 products in
-7 categories with stock received, 5 areas, 10 customers (with credit limits), 9 staff (7 logins,
-password `Demo@12345`), 2 teams with vehicles plus a bike in maintenance, orders in every state
-(delivered, partly delivered, today's run, waiting for a team, draft, cancelled), a loaded van
-with POS sales (cash, card, part paid on account), payments (cash handed over, a cheque and a bank
-transfer awaiting verification), a pending stock adjustment and a damage record.
-- By default it seeds the **local** database (`.data/pglite`, or `PGLITE_DATA_DIR`) and ignores
+**Seed:** `npm run db:seed` creates only the first administrator account — no demo data (the
+demo-data seed was removed on 28 Dec 2026). It applies pending migrations, then, when the database
+has no users, creates `INITIAL_ADMIN_USERNAME` (default `admin`) with `INITIAL_ADMIN_PASSWORD`
+(locally `Admin@12345` when not set); the password must be changed at first sign-in. Running it again
+changes nothing.
+- By default it uses the **local** database (`.data/pglite`, or `PGLITE_DATA_DIR`) and ignores
   `DATABASE_URL`, so it can't touch Neon by accident.
-- `npm run db:seed -- --remote` seeds the database in `DATABASE_URL` (run `db:migrate` first);
-  remote logins must change the password at first sign-in.
-- It refuses to run when products already exist, and runs in one transaction (all or nothing).
-  To start over locally: stop the app, delete the local database folder, run `db:seed` again.
+- `npm run db:seed -- --remote` uses the database in `DATABASE_URL` and requires
+  `INITIAL_ADMIN_PASSWORD` to be set.
 
 Local PGlite note: only one process can open the local database folder at a time. Stop
 `npm run dev` before running `db:migrate` / `db:studio` against the local database.

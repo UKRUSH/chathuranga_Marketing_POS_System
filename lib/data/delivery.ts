@@ -51,21 +51,26 @@ export function myTeamIdSql(user: UserScope): SQL {
 }
 
 /** Restricts a query on `deliveries` to what the user may see. */
-function deliveryScope(user: CurrentUser): SQL | undefined {
+function deliveryScope(user: UserScope): SQL | undefined {
   return isTeamScoped(user) ? sql`${d.teamId} = ${myTeamIdSql(user)}` : undefined;
 }
 
 /** Pass `conn` when calling inside a transaction (the local database has a single connection). */
 export async function getMyTeam(user: CurrentUser, conn?: Database | Transaction) {
+  return teamOnDay(user.employeeId, todayIso(), conn);
+}
+
+/** The team someone works with on `date` (the cached dashboard read passes the date as its key). */
+export async function teamOnDay(employeeId: string, date: string, conn?: Database | Transaction) {
   const db = conn ?? (await getDb());
   // On a day they are in a vehicle's day crew (set on the route's day sheet), they work with that vehicle's team.
-  const day = await dayTeamOf(db, user.employeeId, todayIso());
+  const day = await dayTeamOf(db, employeeId, date);
   if (day) return day;
   const [row] = await db
     .select({ teamId: tm.teamId, role: tm.role, teamName: t.name, isActive: t.isActive })
     .from(tm)
     .innerJoin(t, eq(t.id, tm.teamId))
-    .where(eq(tm.employeeId, user.employeeId));
+    .where(eq(tm.employeeId, employeeId));
   return row ?? null;
 }
 
@@ -555,7 +560,7 @@ export async function teamRun(teamId: string, date: string) {
 /* Dashboard                                                           */
 /* ------------------------------------------------------------------ */
 
-export async function deliveryDashboardStats(today: string, user: CurrentUser) {
+export async function deliveryDashboardStats(today: string, user: UserScope) {
   const db = await getDb();
   const scope = deliveryScope(user);
   const soon = addDaysIso(today, 30);

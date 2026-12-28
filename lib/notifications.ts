@@ -67,9 +67,11 @@ export async function notify(tx: Database | Transaction, input: NotifyInput) {
 /**
  * Open notification streams subscribe here instead of each polling the database:
  * - a change made in this process wakes only the streams it is meant for (role, user or team);
- * - one shared check per process (every 30 s, only while a stream is open) reads the newest
- *   notification time — an index lookup — and wakes streams that are behind it, which covers
- *   notifications created by another server instance.
+ * - with several server instances, set LIVE_POLL_SECONDS (e.g. 30): one shared check per process
+ *   (only while a stream is open) reads the newest notification time and wakes streams behind it,
+ *   which covers notifications created on another instance. Off by default — with one instance
+ *   (Railway) every change is signalled in-process, and an idle app then sends the database no
+ *   queries at all, so a scale-to-zero database (Neon) can sleep.
  */
 
 type Signal = { roles: Role[]; userIds: string[]; teamId: string | null };
@@ -82,11 +84,15 @@ export type LiveSubscriber = {
   wake: () => void;
 };
 
-const WATERMARK_MS = 30_000;
+const pollSeconds = Number(process.env.LIVE_POLL_SECONDS ?? 0);
+const WATERMARK_MS = Number.isFinite(pollSeconds) && pollSeconds >= 5 ? pollSeconds * 1000 : 0;
 
-type Hub = { subs: Set<LiveSubscriber>; timer: ReturnType<typeof setInterval> | null; newest: number; checking: boolean };
+type Hub = { subs: Set<LiveSubscriber>; timer: ReturnType<typeof setInterval> | null; newest: number; checking: boolean; lastSignalAt: number; startedAt: number };
 const globalForHub = globalThis as unknown as { __cmsNotifyHub?: Hub };
-const hub: Hub = (globalForHub.__cmsNotifyHub ??= { subs: new Set(), timer: null, newest: 0, checking: false });
+const hub: Hub = (globalForHub.__cmsNotifyHub ??= { subs: new Set(), timer: null, newest: 0, checking: false, lastSignalAt: 0, startedAt: Date.now() });
+// A hub kept across a dev hot-reload may predate these fields.
+hub.lastSignalAt ??= 0;
+hub.startedAt ??= Date.now();
 
 function matches(sub: LiveSubscriber, signal: Signal) {
   // Team membership is resolved when the stream reads, so any team notification wakes everyone.
@@ -94,6 +100,7 @@ function matches(sub: LiveSubscriber, signal: Signal) {
 }
 
 function dispatch(signal: Signal) {
+  hub.lastSignalAt = Date.now();
   for (const sub of hub.subs) if (matches(sub, signal)) sub.wake();
 }
 
@@ -118,7 +125,7 @@ async function checkWatermark() {
 /** Register an open stream; returns the unsubscribe function. */
 export function subscribeLive(sub: LiveSubscriber): () => void {
   hub.subs.add(sub);
-  hub.timer ??= setInterval(() => void checkWatermark(), WATERMARK_MS);
+  if (WATERMARK_MS) hub.timer ??= setInterval(() => void checkWatermark(), WATERMARK_MS);
   return () => {
     hub.subs.delete(sub);
     if (!hub.subs.size && hub.timer) {
@@ -126,6 +133,15 @@ export function subscribeLive(sub: LiveSubscriber): () => void {
       hub.timer = null;
     }
   };
+}
+
+/**
+ * Could a stream that has seen everything up to `since` (ms) be missing something? False only when
+ * this process has run since before `since` and signalled nothing after it (single instance), so a
+ * reconnecting tab can skip its catch-up reads. Always true when cross-instance polling is on.
+ */
+export function mayHaveMissed(since: number) {
+  return !!WATERMARK_MS || !Number.isFinite(since) || since < hub.startedAt || hub.lastSignalAt >= since;
 }
 
 function signalAfterCommit(signal: Signal) {

@@ -1,6 +1,7 @@
 import "server-only";
 import { revalidateTag, updateTag } from "next/cache";
 import { permissionsFor, type Permission, type Role } from "@/lib/auth/permissions";
+import { emitDataChange } from "@/lib/live-changes";
 
 /**
  * Cache-first reads — the one place that names cache tags.
@@ -30,6 +31,7 @@ export const CACHE_DOMAINS = [
   "money", // POS sales, payments, hand-overs, refunds
   "people", // employees, logins
   "notifications",
+  "audit", // audit log (expired by every audit() write)
 ] as const;
 export type CacheDomain = (typeof CACHE_DOMAINS)[number];
 
@@ -56,6 +58,8 @@ export function invalidate(...domains: CacheDomain[]) {
   // Stock coming in fills orders waiting for it (backorders), so a stock change can change orders.
   const all = domains.includes("stock") ? [...domains, "orders" as const] : domains;
   expireTags(...new Set(all.map(cacheTags.domain)));
+  // Tell open tabs (their pages refresh on this instead of polling).
+  emitDataChange([...new Set(all)]);
 }
 
 export function expireTags(...tags: string[]) {

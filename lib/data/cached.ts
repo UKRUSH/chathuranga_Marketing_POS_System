@@ -1,12 +1,14 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import { cacheTags, SALES_DOMAINS, tagsFor, type Viewer } from "@/lib/cache";
+import * as audit from "@/lib/data/audit";
 import * as dashboard from "@/lib/data/dashboard";
 import * as delivery from "@/lib/data/delivery";
 import * as installments from "@/lib/data/installments";
 import * as inventory from "@/lib/data/inventory";
 import * as orders from "@/lib/data/orders";
 import * as payments from "@/lib/data/payments";
+import * as pos from "@/lib/data/pos";
 import * as products from "@/lib/data/products";
 import * as vehicleStock from "@/lib/data/vehicle-stock";
 import { listNotifications, unreadCount } from "@/lib/notifications";
@@ -168,6 +170,48 @@ export async function orderDashboardStats(today: string) {
   cacheLife("live");
   cacheTag(...tagsFor("orders", "deliveries"));
   return orders.orderDashboardStats(today);
+}
+
+/** Delivery counts (team-scoped for crews) and vehicle availability. */
+export async function deliveryDashboardStats(today: string, viewer: Viewer) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("deliveries", "fleet"));
+  return delivery.deliveryDashboardStats(today, viewer);
+}
+
+/** The team someone works with today — their day crew, else their regular crew. */
+export async function teamOnDay(employeeId: string, today: string) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("fleet", "people"));
+  return delivery.teamOnDay(employeeId, today);
+}
+
+/** POS sales today / this month, scoped like the Sales page. */
+export async function salesSummary(today: string, viewer: Viewer) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("money"));
+  return pos.salesSummary(today, viewer);
+}
+
+/* ---------------- Audit (dashboard) ---------------- */
+
+/** Latest log entries: everyone's for auditors (`userId` null), otherwise the viewer's own. */
+export async function recentAuditLogs(limit: number, userId: string | null) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("audit"));
+  return audit.recentAuditLogs(limit, userId ? { userId } : {});
+}
+
+/** Failed / locked sign-ins in the 24 h before `asOf` (ms, rounded by the caller so it can be shared). */
+export async function failedLoginsSince(asOf: number) {
+  "use cache";
+  cacheLife("live");
+  cacheTag(...tagsFor("audit"));
+  return audit.failedLoginsSince(new Date(asOf - 24 * 60 * 60 * 1000));
 }
 
 /* ---------------- Reports ---------------- */

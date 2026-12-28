@@ -2,11 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { NOTIFICATION_EVENT } from "@/components/notifications/notification-bell";
+import { DATA_CHANGE_EVENT, NOTIFICATION_EVENT } from "@/components/notifications/notification-bell";
 
 /**
- * Keeps the dashboard current: refreshes its figures when a notification arrives (something
- * changed) and every minute while the tab is visible.
+ * Keeps the dashboard current without polling: it re-renders only when the server says data
+ * changed (a `change` on the live stream, or a new notification). No timer — an idle dashboard
+ * sends the server and the database nothing. A tab that was in the background gets the change
+ * it missed when its live connection comes back.
  */
 export function LiveRefresh({ renderedAt }: { renderedAt: string }) {
   const router = useRouter();
@@ -17,15 +19,12 @@ export function LiveRefresh({ renderedAt }: { renderedAt: string }) {
       clearTimeout(timer.current);
       timer.current = setTimeout(() => router.refresh(), 800);
     };
-    const onVisible = () => document.visibilityState === "visible" && refresh();
-    const id = setInterval(() => document.visibilityState === "visible" && router.refresh(), 60_000);
     window.addEventListener(NOTIFICATION_EVENT, refresh);
-    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(DATA_CHANGE_EVENT, refresh);
     return () => {
-      clearInterval(id);
       clearTimeout(timer.current);
       window.removeEventListener(NOTIFICATION_EVENT, refresh);
-      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(DATA_CHANGE_EVENT, refresh);
     };
   }, [router]);
 

@@ -16,6 +16,7 @@ import { sampleFilter, sampleLabels } from "@/lib/sample-labels";
 import { sampleOrders, listSamples, sampleStatusCounts } from "@/lib/samples";
 import { orderPackageOptions } from "@/lib/inventory-packages";
 import { AssignOrder, IssueForm, SampleActions, SampleRow } from "./controls";
+import { ScrollNav } from "@/components/scroll-nav";
 
 export const metadata = {title:"Sample"};
 const monthName=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"});
@@ -65,7 +66,7 @@ async function List({searchParams}:Props) {
       <a href={"/samples/report?"+query} className={buttonVariants()}><Download/> Sample PDF</a>
     </form>
     <section className="surface min-w-0 overflow-hidden rounded-xl">
-      <nav aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
+      <ScrollNav current={f.status ?? ""} aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
         {chips.map(c=>{
           const active=(f.status??"")===c.value && !f.id;
           return <Link key={c.value||"all"} href={chipHref(c.value)} className="prod-chip" scroll={false}
@@ -73,7 +74,7 @@ async function List({searchParams}:Props) {
             {c.label}<span className="prod-chip-count">{c.value?counts[c.value]??0:total}</span>
           </Link>;
         })}
-      </nav>
+      </ScrollNav>
       <Table aria-label="Samples">
         <THead>
           <TR>

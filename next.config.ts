@@ -13,7 +13,7 @@ const nextConfig: NextConfig = {
    * figure can be when the change was made by another server instance.
    * - live: dashboard figures, menu counters, reports, notification bell. Older than 30 s →
    *   served at once and re-read in the background; unused for 5 min → re-read before serving.
-   *   (The dashboard refreshes itself every 60 s, so it is always answered from memory.)
+   *   (The dashboard re-renders only when the live stream reports a change — no timer.)
    * - reference: names for pickers — teams, categories, areas, vehicles (minutes).
    * `stale` (client reuse) stays at the router's 30 s minimum so pages never feel out of date.
    */

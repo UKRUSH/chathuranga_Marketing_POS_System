@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowLeftRight, Boxes, ClipboardCheck, ClipboardList, Package, PackageX, Truck } from "lucide-react";
+import { useActiveTabInView } from "@/lib/use-active-tab-in-view";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -25,8 +26,9 @@ export function InventoryTabsFallback() {
 }
 
 function TabsBar({ pathname }: { pathname: string }) {
+  const ref = useActiveTabInView<HTMLElement>(pathname);
   return (
-    <nav aria-label="Inventory sections" className="inv-tabs surface -mx-1 flex gap-1 overflow-x-auto rounded-xl p-1 print:hidden">
+    <nav ref={ref} aria-label="Inventory sections" className="inv-tabs surface -mx-1 flex gap-1 overflow-x-auto rounded-xl p-1 print:hidden">
       {TABS.map((tab) => {
         const active = tab.exact
           ? pathname === tab.href || (/^\/inventory\/[0-9a-f-]{36}$/.test(pathname) && tab.href === "/inventory")
