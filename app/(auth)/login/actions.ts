@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { audit } from "@/lib/audit";
 import { LOCKOUT_MS, MAX_FAILED_LOGINS } from "@/lib/auth/constants";
 import { getDummyHash, verifyPassword } from "@/lib/auth/password";
+import { isRole } from "@/lib/auth/permissions";
 import { createSession, setSessionCookie } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { getRequestMeta } from "@/lib/request";
@@ -111,7 +112,7 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   }
 
   // Correct password from here on, so it's safe to say why access is refused.
-  if (!user.isActive || user.employeeStatus !== "active") {
+  if (!isRole(user.role) || !user.isActive || user.employeeStatus !== "active") {
     await audit({
       actor,
       action: "auth.login_failed",

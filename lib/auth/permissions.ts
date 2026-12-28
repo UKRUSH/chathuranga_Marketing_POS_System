@@ -12,8 +12,9 @@
  * Shared by server and client code — keep it free of server-only imports.
  */
 
-export const ROLES = ["admin", "office", "inventory", "team_leader", "sales_rep", "outlet_employee"] as const;
-export type Role = (typeof ROLES)[number];
+export const ROLES = ["admin", "office", "inventory", "team_leader", "outlet_employee"] as const;
+// Keep retired roles readable on existing accounts and audit records.
+export type Role = (typeof ROLES)[number] | "sales_rep";
 
 export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
   admin: {
@@ -37,8 +38,8 @@ export const ROLE_INFO: Record<Role, { label: string; description: string }> = {
     description: "Access only the assigned outlet dashboard. Assign a location under Outlat access.",
   },
   sales_rep: {
-    label: "Sales Rep",
-    description: "Field sales from the assigned vehicle using the mobile POS and collects payments.",
+    label: "Sales Rep (retired)",
+    description: "Sign-in is disabled. Choose another role to restore access.",
   },
 };
 
@@ -192,17 +193,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "reports.view",
   ],
   outlet_employee: [],
-  sales_rep: [
-    "dashboard.view",
-    "products.view",
-    "customers.view",
-    "routes.view",
-    "orders.view",
-    "delivery.update",
-    "pos.use",
-    "sales.view",
-    "payments.collect",
-  ],
+  sales_rep: [],
 };
 
 /** Roles whose permissions an administrator may change (Admin always has everything). */
@@ -243,8 +234,8 @@ export function normalizePermissions(list: readonly unknown[]): Permission[] {
 
 function buildSets(overrides: RolePermissionOverrides) {
   return Object.fromEntries(
-    ROLES.map((role) => {
-      if (role === "outlet_employee") return [role, new Set<Permission>()];
+    ([...ROLES, "sales_rep"] as const).map((role) => {
+      if (role === "outlet_employee" || role === "sales_rep") return [role, new Set<Permission>()];
       const list = role === "admin" ? ALL_PERMISSIONS : (overrides[role] ?? DEFAULT_ROLE_PERMISSIONS[role]);
       const set = new Set<Permission>(role === "admin" ? list : normalizePermissions(list));
       for (const p of BLOCKED_PERMISSIONS[role] ?? []) set.delete(p);
@@ -282,7 +273,7 @@ export function defaultPermissionsFor(role: Role): readonly Permission[] {
   return DEFAULT_ROLE_PERMISSIONS[role];
 }
 
-export function isRole(value: unknown): value is Role {
+export function isRole(value: unknown): value is (typeof ROLES)[number] {
   return typeof value === "string" && (ROLES as readonly string[]).includes(value);
 }
 

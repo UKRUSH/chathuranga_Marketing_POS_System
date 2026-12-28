@@ -9,8 +9,7 @@ import { authorizeAction, type CurrentUser } from "@/lib/auth/dal";
 import { vehicleHasStock } from "@/lib/data/vehicle-stock";
 import { ensureVehicleTeam } from "@/lib/crew";
 import { getDb, schema, type Transaction } from "@/lib/db";
-import type { TeamMemberRole } from "@/lib/db/schema";
-import { crewRoleOf, TEAM_ROLES, VEHICLE_STATUS } from "@/lib/delivery-labels";
+import { crewRoleOf, isCrewRole, TEAM_ROLES, VEHICLE_STATUS } from "@/lib/delivery-labels";
 import { formValues, validationError, vehicleSchema, type FormState, type VehicleInput } from "@/lib/validation";
 
 const actorOf = (u: CurrentUser) => ({ id: u.id, fullName: u.fullName, role: u.role });
@@ -201,9 +200,7 @@ export async function setVehicleActive(id: string, active: boolean): Promise<For
 
 /* ---------------- Crew (the vehicle's delivery team) ---------------- */
 
-const ROLES = ["leader", "sales_rep", "driver", "helper"] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isRole = (r: string): r is TeamMemberRole => (ROLES as readonly string[]).includes(r);
 
 class CrewError extends Error {}
 
@@ -235,7 +232,7 @@ async function crewChange(vehicleId: string, change: (tx: Transaction, team: typ
 
 export async function addCrewMember(vehicleId: string, employeeId: string, role: string): Promise<FormState> {
   if (!UUID_RE.test(employeeId)) return { status: "error", message: "Choose a person." };
-  if (!isRole(role)) return { status: "error", message: "Choose their role." };
+  if (!isCrewRole(role)) return { status: "error", message: "Choose their role." };
   return crewChange(vehicleId, async (tx, team) => {
     const [person] = await tx
       .select({ fullName: schema.employees.fullName, designation: schema.employees.designation, status: schema.employees.status, inTeam: schema.teamMembers.teamId, teamName: schema.teams.name, plate: schema.vehicles.registrationNo })

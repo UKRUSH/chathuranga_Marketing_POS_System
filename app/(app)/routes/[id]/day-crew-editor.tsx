@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { TEAM_ROLES } from "@/lib/delivery-labels";
+import { CREW_ROLES, TEAM_ROLES } from "@/lib/delivery-labels";
 import type { TeamMemberRole } from "@/lib/db/schema";
 import { formatPhone } from "@/lib/phone";
 import { addDayCrewMember, removeDayCrewMember, restoreRegularCrew } from "../day-crew-actions";
@@ -25,7 +25,7 @@ export function DayCrewEditor({ vehicleId, plate, date, custom, members, candida
       if (result.status === "error") toast.error(result.message ?? "Could not save.");
       else toast.success(result.message ?? "Saved.");
     });
-  const roles = Object.keys(TEAM_ROLES) as TeamMemberRole[];
+  const roles = !editable && members.some((m) => m.role === "sales_rep") ? [...CREW_ROLES, "sales_rep" as const] : CREW_ROLES;
   const leader = members.find((m) => m.role === "leader");
   return (
     <div className="grid gap-3 text-sm">

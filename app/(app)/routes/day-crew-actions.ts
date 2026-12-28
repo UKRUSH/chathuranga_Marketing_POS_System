@@ -6,13 +6,12 @@ import { audit } from "@/lib/audit";
 import { authorizeAction } from "@/lib/auth/dal";
 import { addDayCrew, removeDayCrew, resetDayCrew } from "@/lib/day-crew";
 import { getDb, type Transaction } from "@/lib/db";
-import type { TeamMemberRole } from "@/lib/db/schema";
+import { isCrewRole } from "@/lib/delivery-labels";
 import { todayIso } from "@/lib/format";
 import { StockError } from "@/lib/inventory";
 import type { FormState } from "@/lib/validation";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ROLES = ["leader", "sales_rep", "driver", "helper"];
 
 async function change(vehicleId: string, date: string, run: (tx: Transaction, by: string) => Promise<string>): Promise<FormState> {
   const auth = await authorizeAction("delivery.manage");
@@ -40,8 +39,8 @@ async function change(vehicleId: string, date: string, run: (tx: Transaction, by
 }
 
 export async function addDayCrewMember(vehicleId: string, date: string, employeeId: string, role: string) {
-  if (!UUID_RE.test(employeeId) || !ROLES.includes(role)) return { status: "error", message: "Choose a person." } as FormState;
-  return change(vehicleId, date, (tx, by) => addDayCrew(tx, vehicleId, date, employeeId, role as TeamMemberRole, by));
+  if (!UUID_RE.test(employeeId) || !isCrewRole(role)) return { status: "error", message: "Choose a person." } as FormState;
+  return change(vehicleId, date, (tx, by) => addDayCrew(tx, vehicleId, date, employeeId, role, by));
 }
 
 export async function removeDayCrewMember(vehicleId: string, date: string, employeeId: string) {

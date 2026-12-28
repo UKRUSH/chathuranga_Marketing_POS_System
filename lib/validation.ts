@@ -102,7 +102,6 @@ export const DESIGNATIONS = [
   "Store Keeper",
   "Outlet Employee",
   "Team Leader",
-  "Sales Representative",
   "Driver",
   "Helper",
 ] as const;

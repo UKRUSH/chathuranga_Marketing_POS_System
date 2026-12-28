@@ -36,6 +36,7 @@ import { viewerOf } from "@/lib/cache";
 import * as cached from "@/lib/data/cached";
 import { salesScopeOf } from "@/lib/data/dashboard";
 import { isTeamScoped } from "@/lib/data/delivery";
+import { crewRoleOf } from "@/lib/delivery-labels";
 import { DELIVERY_STATUS } from "@/lib/delivery-labels";
 import { formatDate, formatMoney } from "@/lib/format";
 import { round2 } from "@/lib/reports/core";
@@ -134,7 +135,9 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
         href: can(user.role, "reports.view") ? "/reports/sales-summary" : undefined,
         delta: { now: s.today, before: yesterday, label: "vs yesterday" },
       },
-      {
+    );
+    if (user.role !== "sales_rep" && user.role !== "team_leader" && crewRoleOf(user.designation) !== "driver") {
+      tiles.push({
         label: `${who} this month`,
         value: formatMoney(s.month),
         hint: `${plural(s.monthInvoices, "invoice")} · ${plural(s.monthDeliveries, "delivery", "deliveries")}`,
@@ -142,8 +145,8 @@ export async function KpiRow({ user, today }: { user: CurrentUser; today: string
         accent: "green",
         href: can(user.role, "reports.view") ? "/reports/sales-summary" : undefined,
         spark: daily.slice(-14),
-      },
-    );
+      });
+    }
   }
   if (can(user.role, "inventory.view") && !can(user.role, "sales.view")) {
     const inv = await stockSummary();
