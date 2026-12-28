@@ -80,8 +80,8 @@ says so.
    | 0007_payments | 8 | payments, allocations, refunds, cash hand-overs (back-fills POS cash payments) |
    | 0008_notifications | 10 | notifications, notification reads |
 
-4. Do **not** load demo data into the production database. (`npm run db:seed` only touches the
-   local database unless `--remote` is given; never use `--remote` against production.)
+4. `npm run db:seed` only creates the first admin account (no demo data). The app does the same on
+   first start, so production doesn't need it; with `--remote` it requires `INITIAL_ADMIN_PASSWORD`.
 
 ---
 
@@ -92,6 +92,18 @@ npm ci
 npm run build
 npm start              # listens on port 3000 (PORT=xxxx to change)
 ```
+
+**Railway (Docker).** The repo has a `Dockerfile` and `railway.json`, so Railway builds the
+container by itself:
+1. New project → Deploy from GitHub repo → pick this repository (and the branch to deploy).
+2. Service → Variables: `DATABASE_URL` (Neon), and for the first start `INITIAL_ADMIN_USERNAME` /
+   `INITIAL_ADMIN_PASSWORD`. Optional: `NEXT_PUBLIC_BUSINESS_ADDRESS` / `_PHONE` / `_EMAIL` (baked in
+   at build time — redeploy after changing them). Don't set `PORT`; Railway provides it.
+3. Settings → Networking → Generate Domain (HTTPS is included).
+Railway checks `/api/health` before switching traffic to a new deploy. Migrations run on the first
+connection. Keep **one replica**: the app's cache is per process (see section 1).
+The image build never connects to `DATABASE_URL`; to try it locally:
+`docker build -t chathuranga-erp . && docker run -p 3000:3000 -e DATABASE_URL=... chathuranga-erp`.
 
 Put it behind HTTPS (the host's certificate, or a reverse proxy such as Caddy/Nginx). If a
 reverse proxy is used, disable response buffering for `/api/notifications/stream`
@@ -208,6 +220,6 @@ Do these in order on launch day.
 - `docs/PROJECT_PLAN.md` — scope, every part's features, data and verification.
 - `docs/DEPLOYMENT.md` — this document.
 - `docs/USER_GUIDE.md` — training guide for each role.
-- Database migrations in `drizzle/`; demo data script `scripts/seed.ts` (local training only).
+- Database migrations in `drizzle/`; first-admin seed `scripts/seed.ts`.
 - Accounts to hand over: Neon project, hosting account, domain — owned by the client, with the
   developer added as a member during the support period.

@@ -11,7 +11,7 @@ Next.js 16 · PostgreSQL (Neon in production, embedded PGlite for development) �
 ```bash
 npm install
 npm run dev            # http://localhost:3000 — creates the local database on first request
-npm run db:seed        # optional: demo data in the LOCAL database (logins printed at the end)
+npm run db:seed        # optional: create the first admin in the LOCAL database without opening the app
 ```
 
 Sign in as `admin` / `Admin@12345` and choose a new password.
@@ -31,5 +31,5 @@ Sign in as `admin` / `Admin@12345` and choose a new password.
 | `npm run dev` / `npm run build` / `npm start` | Develop / build / run in production |
 | `npm run db:migrate` | Apply migrations to `DATABASE_URL` (or the local database) |
 | `npm run db:generate` | Create a migration after changing `lib/db/schema.ts` |
-| `npm run db:seed` | Demo data (local database only unless `--remote`) |
+| `npm run db:seed` | First admin account only, no demo data (local database only unless `--remote`) |
 | `npm run lint` | ESLint |
