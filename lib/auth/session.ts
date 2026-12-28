@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb, schema, hasOutletTables } from "@/lib/db";
-import type { Role } from "./permissions";
+import { isRole, type Role } from "./permissions";
 import {
   SESSION_COOKIE,
   SESSION_REFRESH_THRESHOLD_MS,
@@ -86,7 +86,7 @@ export async function validateSessionToken(token: string): Promise<SessionUser |
   if (!row) return null;
 
   const now = Date.now();
-  if (row.expiresAt.getTime() <= now || !row.isActive || row.employeeStatus !== "active") {
+  if (row.expiresAt.getTime() <= now || !isRole(row.role) || !row.isActive || row.employeeStatus !== "active") {
     await db.delete(schema.sessions).where(eq(schema.sessions.id, sessionId));
     return null;
   }

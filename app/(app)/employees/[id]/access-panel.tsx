@@ -178,6 +178,7 @@ function RoleSelector({ account, disabled }: { account: AccountView; disabled: b
           disabled={disabled || pending}
           className="h-10"
         >
+          {role === "sales_rep" && <option disabled value={role}>Choose a new role?</option>}
           {ROLES.map((r) => (
             <option key={r} value={r}>
               {ROLE_INFO[r].label}

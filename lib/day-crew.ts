@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import type { TeamMemberRole } from "@/lib/db/schema";
-import { crewRoleOf, TEAM_ROLES } from "@/lib/delivery-labels";
+import { crewRoleOf, isCrewRole, TEAM_ROLES } from "@/lib/delivery-labels";
+import { todayIso } from "@/lib/format";
 import { StockError } from "@/lib/inventory";
 
 const { vehicleDayCrew: dc, employees: e, teamMembers: tm, teams: t, vehicles: v } = schema;
@@ -31,8 +32,8 @@ export async function dayCrew(vehicleId: string, date: string, conn?: Database |
     .innerJoin(e, eq(e.id, dc.employeeId))
     .where(and(eq(dc.vehicleId, vehicleId), eq(dc.workDate, date)))
     .orderBy(ROLE_ORDER, asc(e.fullName));
-  if (rows.length) return { custom: true, members: rows };
-  return { custom: false, members: await regular(db, vehicleId) };
+  const members = rows.length ? rows : await regular(db, vehicleId);
+  return { custom: rows.length > 0, members: date < todayIso() ? members : members.filter((m) => isCrewRole(m.role)) };
 }
 
 /** Day crews of a vehicle for many days (only the days that have one). */
@@ -55,7 +56,7 @@ async function ensureCustom(tx: Transaction, vehicleId: string, date: string, by
   const [any] = await tx.select({ id: dc.id }).from(dc).where(and(eq(dc.vehicleId, vehicleId), eq(dc.workDate, date))).limit(1);
   if (any) return;
   const members = await regular(tx, vehicleId);
-  for (const m of members)
+  for (const m of members.filter((member) => isCrewRole(member.role)))
     await tx.insert(dc).values({ vehicleId, workDate: date, employeeId: m.employeeId, role: m.role, addedByName: by }).onConflictDoNothing();
 }
 
@@ -144,13 +145,13 @@ export async function mySheets(employeeId: string, from: string, days = 14) {
       from vehicle_day_crew dc
       join route_visits rv on rv.vehicle_id = dc.vehicle_id and rv.visit_date = dc.work_date
       join routes r on r.id = rv.route_id join vehicles v on v.id = rv.vehicle_id, window_days w
-     where dc.employee_id = ${employeeId} and dc.work_date between w.a and w.b
+     where dc.role <> 'sales_rep' and dc.employee_id = ${employeeId} and dc.work_date between w.a and w.b
     union all
     select to_char(rv.visit_date, 'YYYY-MM-DD'), r.id, r.code, r.name, v.registration_no, false
       from team_members m join teams t on t.id = m.team_id
       join route_visits rv on rv.vehicle_id = t.vehicle_id
       join routes r on r.id = rv.route_id join vehicles v on v.id = rv.vehicle_id, window_days w
-     where m.employee_id = ${employeeId} and rv.visit_date between w.a and w.b
+     where m.role <> 'sales_rep' and m.employee_id = ${employeeId} and rv.visit_date between w.a and w.b
        and not exists (select 1 from vehicle_day_crew x where x.vehicle_id = t.vehicle_id and x.work_date = rv.visit_date)
        and not exists (select 1 from vehicle_day_crew y where y.employee_id = ${employeeId} and y.work_date = rv.visit_date)
     order by 1, 3`);

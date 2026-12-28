@@ -194,7 +194,7 @@ async function main() {
       if (s.role) {
         const [user] = await tx
           .insert(schema.users)
-          .values({ employeeId: employee.id, username: s.key, passwordHash, role: s.role, mustChangePassword: remote, createdAt: at(Math.max(s.joined, 70), 9, 30) })
+          .values({ employeeId: employee.id, username: s.key, passwordHash, role: s.role, isActive: s.role !== "sales_rep", mustChangePassword: remote, createdAt: at(Math.max(s.joined, 70), 9, 30) })
           .returning({ id: schema.users.id });
         userId = user.id;
       }
@@ -468,13 +468,10 @@ async function main() {
     const [teamA, teamB, teamC] = teams;
     await tx.insert(schema.teamMembers).values([
       { teamId: teamA.id, employeeId: people.kamal.employeeId, role: "leader" },
-      { teamId: teamA.id, employeeId: people.nimal.employeeId, role: "sales_rep" },
       { teamId: teamA.id, employeeId: people.saman.employeeId, role: "driver" },
       { teamId: teamB.id, employeeId: people.pradeep.employeeId, role: "leader" },
-      { teamId: teamB.id, employeeId: people.chaminda.employeeId, role: "sales_rep" },
       { teamId: teamB.id, employeeId: people.ajith.employeeId, role: "helper" },
       { teamId: teamC.id, employeeId: people.lahiru.employeeId, role: "leader" },
-      { teamId: teamC.id, employeeId: people.dilshan.employeeId, role: "sales_rep" },
       { teamId: teamC.id, employeeId: people.ranjith.employeeId, role: "driver" },
     ]);
     await tx.insert(schema.teamAreas).values(teams.flatMap((t) => t.areas.map((a) => ({ teamId: t.id, areaId: areas[a] }))));
@@ -1416,9 +1413,6 @@ async function main() {
     ["kamal", "Team leader — Malabe Route"],
     ["pradeep", "Team leader — Battaramulla Route"],
     ["lahiru", "Team leader — Kottawa Route"],
-    ["nimal", "Sales rep — Malabe Route"],
-    ["chaminda", "Sales rep — Battaramulla Route"],
-    ["dilshan", "Sales rep — Kottawa Route"],
   ]) {
     console.log(`  ${username.padEnd(10)} ${role}`);
   }
