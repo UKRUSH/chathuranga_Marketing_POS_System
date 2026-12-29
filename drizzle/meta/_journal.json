@@ -330,6 +330,13 @@
       "when": 1798588800000,
       "tag": "0040_order_free_package",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798675200000,
+      "tag": "0041_receipt_selling_price",
+      "breakpoints": true
     }
   ]
 }

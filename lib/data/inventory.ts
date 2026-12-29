@@ -239,6 +239,8 @@ export type PickerProduct = {
   reserved: number;
   damaged: number;
   costPrice: number;
+  sellingPrice: number;
+  minSellingPrice: number | null;
 };
 
 const pickerColumns = {
@@ -251,6 +253,8 @@ const pickerColumns = {
   reserved,
   damaged,
   costPrice: p.costPrice,
+  sellingPrice: p.sellingPrice,
+  minSellingPrice: p.minSellingPrice,
 };
 
 export async function searchPickerProducts(q: string): Promise<PickerProduct[]> {
@@ -354,6 +358,7 @@ export async function getReceipt(id: string) {
       quantity: schema.stockReceiptItems.quantity,
       unitCost: schema.stockReceiptItems.unitCost,
       lineTotal: schema.stockReceiptItems.lineTotal,
+      newSellingPrice: schema.stockReceiptItems.sellingPrice,
       name: p.name,
       sku: p.sku,
       barcode: p.barcode,
@@ -362,6 +367,8 @@ export async function getReceipt(id: string) {
       reserved,
       damaged,
       costPrice: p.costPrice,
+      sellingPrice: p.sellingPrice,
+      minSellingPrice: p.minSellingPrice,
     })
     .from(schema.stockReceiptItems)
     .innerJoin(p, eq(p.id, schema.stockReceiptItems.productId))

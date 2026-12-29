@@ -6,9 +6,10 @@
  * is reserved for it: 100 units → serials 000101–000200, say. Serials come from one counter for the
  * whole business, so two blocks never overlap, whatever the product.
  *
- * Each serial is printed as an EAN-13 in the GS1 "restricted circulation" range (20–29 is reserved
- * for in-store use and never appears on manufacturers' packs): 21 + 10-digit serial + check digit.
- * In-store *product* barcodes use 200…, so the two can't collide.
+ * Each serial is printed as a Code 128 barcode: CMS21 + the 10-digit serial, so the code ends with
+ * the unit's serial and consecutive units have consecutive codes (CMS210000000101, CMS210000000102, …).
+ * Older labels carry 21 + serial (12 digits) or an EAN-13 (21 + serial + check digit); those still scan.
+ * Product barcodes may not use either shape (lib/products.ts barcodeError), so the two can't collide.
  */
 import { gs1CheckDigit } from "./products";
 
@@ -25,18 +26,27 @@ export function tracksUnitBarcodes(unit: string): boolean {
   return !MEASURED_UNITS.has(unit);
 }
 
-/** Serial → the 13-digit code that is printed and scanned. */
+/** Printed in front of every unit barcode. */
+export const UNIT_BARCODE_BRAND = "CMS";
+
+/** Serial → the code that is printed (Code 128) and scanned, e.g. CMS210000000101; it ends with the serial. */
 export function unitBarcode(serial: number): string {
-  const body = UNIT_BARCODE_PREFIX + String(serial).padStart(SERIAL_DIGITS, "0");
-  return body + gs1CheckDigit(body);
+  return UNIT_BARCODE_BRAND + UNIT_BARCODE_PREFIX + String(serial).padStart(SERIAL_DIGITS, "0");
 }
 
-/** The scanned / typed code → its serial, or null when it isn't a valid unit barcode. */
+/** Unit barcodes are always drawn as Code 128 (it carries the letters). */
+export const UNIT_BARCODE_FORMAT = "CODE128";
+
+/**
+ * The scanned / typed code → its serial, or null when it isn't a unit barcode.
+ * Accepts the current CMS code and the older ones: 12 digits, or the 13-digit EAN-13 (with its check digit).
+ */
 export function parseUnitBarcode(code: string): number | null {
-  const c = code.trim();
-  if (!/^21\d{11}$/.test(c)) return null;
-  if (Number(c[12]) !== gs1CheckDigit(c.slice(0, 12))) return null;
-  const serial = Number(c.slice(2, 12));
+  const c = code.trim().replace(/^CMS/i, "");
+  let serial: number;
+  if (/^21\d{10}$/.test(c)) serial = Number(c.slice(2));
+  else if (/^21\d{11}$/.test(c) && Number(c[12]) === gs1CheckDigit(c.slice(0, 12))) serial = Number(c.slice(2, 12));
+  else return null;
   return serial >= 1 ? serial : null;
 }
 

@@ -11,8 +11,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Pagination } from "@/components/ui/pagination";
 import { Skeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
-import { canSeeCost } from "@/lib/auth/permissions";
+import { can, canSeeCost } from "@/lib/auth/permissions";
 import { getStockPosition, listMovements, MOVEMENT_PAGE_SIZE } from "@/lib/data/inventory";
+import { productUnitBatches } from "@/lib/data/unit-barcodes";
+import { tracksUnitBarcodes } from "@/lib/unit-barcodes";
 import { firstParam, parsePage } from "@/lib/data/search";
 import { formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { formatQty, roundQty } from "@/lib/products";
@@ -53,7 +55,10 @@ async function StockCard({ params, searchParams }: Props) {
   const sp = await searchParams;
   const filters = { type: firstParam(sp.type), from: firstParam(sp.from), to: firstParam(sp.to) };
   const page = parsePage(sp.page);
-  const { rows, total } = await listMovements({ ...filters, productId, page });
+  const [{ rows, total }, batches] = await Promise.all([
+    listMovements({ ...filters, productId, page }),
+    tracksUnitBarcodes(position.unit) ? productUnitBatches(productId) : Promise.resolve([]),
+  ]);
   const showCost = canSeeCost(user.role);
   const available = roundQty(position.onHand - position.reserved);
   const base = `/inventory/${productId}`;
@@ -128,7 +133,15 @@ async function StockCard({ params, searchParams }: Props) {
         {rows.length === 0 ? (
           <EmptyState icon={History} title="No movements yet" description="Receive goods or enter opening stock to start the stock card." />
         ) : (
-          <MovementTable rows={rows} showCost={showCost} />
+          <MovementTable
+            rows={rows}
+            showCost={showCost}
+            canPrintBarcodes={can(user.role, "products.manage")}
+            barcodeProduct={{ name: position.name, sellingPrice: position.sellingPrice }}
+            barcodeBlocks={Object.fromEntries(
+              batches.filter((b) => b.receiptId).map((b) => [b.receiptId!, { id: b.id, firstSerial: b.firstSerial, lastSerial: b.lastSerial }]),
+            )}
+          />
         )}
         {total > 0 && <Pagination page={page} pageSize={MOVEMENT_PAGE_SIZE} total={total} hrefFor={hrefFor} />}
       </Card>

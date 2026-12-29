@@ -132,7 +132,8 @@ async function Receipt({ params, searchParams }: Props) {
             <TR className="hover:bg-transparent">
               <TH>Product</TH>
               <TH className="text-right">Quantity</TH>
-              {showCost && <TH className="text-right">Unit cost</TH>}
+              {showCost && <TH className="text-right">Buying price</TH>}
+              <TH className="text-right">Selling price</TH>
               {showCost && <TH className="text-right">Line total</TH>}
               {countable && <TH>Unit barcodes</TH>}
             </TR>
@@ -148,6 +149,7 @@ async function Receipt({ params, searchParams }: Props) {
                 </TD>
                 <TD className="text-right font-semibold tabular-nums">{formatQty(i.quantity, i.unit)}</TD>
                 {showCost && <TD className="text-right tabular-nums">{formatMoney(i.unitCost)}</TD>}
+                <TD className="text-right tabular-nums">{i.newSellingPrice != null ? formatMoney(i.newSellingPrice) : <span className="text-subtle">—</span>}</TD>
                 {showCost && <TD className="text-right font-semibold tabular-nums">{formatMoney(i.lineTotal)}</TD>}
                 {countable && (
                   <TD>
@@ -158,7 +160,7 @@ async function Receipt({ params, searchParams }: Props) {
             ))}
             {showCost && (
               <TR className="hover:bg-transparent">
-                <TD colSpan={3} className="text-right text-sm font-bold">
+                <TD colSpan={4} className="text-right text-sm font-bold">
                   Total
                 </TD>
                 <TD className="text-right text-lg font-extrabold tabular-nums">{formatMoney(receipt.totalCost)}</TD>

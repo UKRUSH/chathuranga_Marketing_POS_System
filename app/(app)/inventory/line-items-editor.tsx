@@ -11,11 +11,17 @@ import { allowsFraction, formatQty, parseMoney, parseQuantity, roundQty } from "
 import { cn } from "@/lib/utils";
 import { findInventoryProduct, searchInventoryProducts } from "./actions";
 
-export type EditorLine = { product: PickerProduct; quantity: string; unitCost: string };
+export type EditorLine = {
+  product: PickerProduct;
+  quantity: string;
+  unitCost: string;
+  /** Receipts only: the selling price to set when the stock is posted. */
+  sellingPrice?: string;
+};
 
 /**
  * Product lines for inventory documents.
- * mode "receipt": quantity received + unit cost; "adjustment": signed change (+5 / −3).
+ * mode "receipt": quantity received + unit cost (buying price) + selling price; "adjustment": signed change (+5 / −3).
  * The lines are submitted as JSON in a hidden input named "lines". It joins the form through the
  * `form` attribute, so the editor can sit outside a form that remounts after errors (lines survive).
  */
@@ -68,6 +74,7 @@ export function LineItemsEditor({
           product,
           quantity: mode === "adjustment" ? "" : "1",
           unitCost: mode === "receipt" ? product.costPrice.toFixed(2) : "",
+          sellingPrice: mode === "receipt" ? product.sellingPrice.toFixed(2) : undefined,
         },
       ];
     });
@@ -104,7 +111,7 @@ export function LineItemsEditor({
         type="hidden"
         form={formId}
         name="lines"
-        value={JSON.stringify(lines.map((l) => ({ productId: l.product.id, quantity: l.quantity, unitCost: l.unitCost })))}
+        value={JSON.stringify(lines.map((l) => ({ productId: l.product.id, quantity: l.quantity, unitCost: l.unitCost, sellingPrice: l.sellingPrice ?? "" })))}
       />
 
       <div className="relative">
@@ -163,6 +170,10 @@ export function LineItemsEditor({
             const qtyInvalid = line.quantity !== "" && (Number.isNaN(q) || (mode !== "adjustment" && q <= 0) || q === 0 || (mode === "load" && q > free));
             const after = Number.isNaN(q) ? null : mode === "load" ? roundQty(free - q) : roundQty(p.onHand + q);
             const cost = parseMoney(line.unitCost);
+            const price = line.sellingPrice ? parseMoney(line.sellingPrice) : NaN;
+            const priceInvalid =
+              !!line.sellingPrice && (Number.isNaN(price) || price <= 0 || (p.minSellingPrice != null && price < p.minSellingPrice));
+            const priceChanged = !Number.isNaN(price) && price !== p.sellingPrice;
             return (
               <li key={p.id} className="surface-muted grid gap-3 rounded-lg p-3.5 sm:grid-cols-[1fr_auto] sm:items-center">
                 <div className="grid min-w-0 gap-0.5">
@@ -187,13 +198,31 @@ export function LineItemsEditor({
                   </label>
                   {mode === "receipt" && showCost && (
                     <label className="grid gap-1">
-                      <span className="text-[11px] font-semibold text-subtle">Unit cost (Rs)</span>
+                      <span className="text-[11px] font-semibold text-subtle">Buying price (Rs)</span>
                       <Input
                         value={line.unitCost}
                         onChange={(e) => update(p.id, { unitCost: e.target.value })}
                         inputMode="decimal"
-                        aria-label={`Unit cost for ${p.name}`}
+                        aria-label={`Buying price for ${p.name}`}
                         aria-invalid={line.unitCost !== "" && Number.isNaN(cost)}
+                        className="h-10 w-32 text-right tabular-nums"
+                      />
+                    </label>
+                  )}
+                  {mode === "receipt" && showCost && (
+                    <label className="grid gap-1">
+                      <span className="text-[11px] font-semibold text-subtle">
+                        Selling price (Rs)
+                        {priceChanged && <span className="ml-1 font-normal text-primary">was {p.sellingPrice.toFixed(2)}</span>}
+                      </span>
+                      <Input
+                        value={line.sellingPrice ?? ""}
+                        onChange={(e) => update(p.id, { sellingPrice: e.target.value })}
+                        inputMode="decimal"
+                        placeholder={p.sellingPrice.toFixed(2)}
+                        aria-label={`Selling price for ${p.name}`}
+                        aria-invalid={priceInvalid}
+                        title={p.minSellingPrice != null ? `Minimum Rs ${p.minSellingPrice.toFixed(2)}` : undefined}
                         className="h-10 w-32 text-right tabular-nums"
                       />
                     </label>

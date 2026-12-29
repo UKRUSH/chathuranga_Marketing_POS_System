@@ -47,7 +47,7 @@ export async function saveReceipt(receiptId: string | null, _prev: FormState, fo
 
   const raw = readLines(formData);
   if (!raw) return { status: "error", message: "The product lines could not be read. Reload the page and try again.", values };
-  const parsed = await parseLines(raw, { mode: "in", withCost: true });
+  const parsed = await parseLines(raw, { mode: "in", withCost: true, withSellingPrice: true });
   if (!parsed.ok) return { status: "error", message: parsed.errors.join(" "), values };
   const lines = parsed.lines as (ParsedLine & { unitCost: number })[];
   const totalCost = round2(lines.reduce((sum, l) => sum + l.quantity * l.unitCost, 0));
@@ -95,6 +95,7 @@ export async function saveReceipt(receiptId: string | null, _prev: FormState, fo
             quantity: l.quantity,
             unitCost: l.unitCost,
             lineTotal: round2(l.quantity * l.unitCost),
+            sellingPrice: l.sellingPrice,
           })),
         )
         .returning({
@@ -102,6 +103,7 @@ export async function saveReceipt(receiptId: string | null, _prev: FormState, fo
           productId: schema.stockReceiptItems.productId,
           quantity: schema.stockReceiptItems.quantity,
           unitCost: schema.stockReceiptItems.unitCost,
+          sellingPrice: schema.stockReceiptItems.sellingPrice,
         });
 
       if (intent === "post") {

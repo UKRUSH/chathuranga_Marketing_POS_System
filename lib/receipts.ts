@@ -5,13 +5,15 @@ import { allocateUnitBarcodes, lockUnitBarcodes, nextDocumentNumber, postMovemen
 import { tracksUnitBarcodes } from "@/lib/unit-barcodes";
 
 /** A saved receipt line, as stored in stock_receipt_items. */
-export type ReceiptLine = { id: string; productId: string; quantity: number; unitCost: number };
+export type ReceiptLine = { id: string; productId: string; quantity: number; unitCost: number; sellingPrice?: number | null };
 
 /**
  * Posts a draft receipt: adds each line's stock to the warehouse, gives every countable unit its
  * own barcode (one new block of serials per line — earlier blocks are never touched), and marks
  * the receipt posted. Runs inside the caller's transaction, after the caller has checked the
  * receipt is still a draft (under FOR UPDATE), so a receipt can only ever be posted once.
+ * The product's cost price becomes the latest purchase cost, and a selling price entered on the
+ * line becomes its new selling price; either change is written to the price history.
  */
 export async function postReceiptLines(
   tx: Transaction,
@@ -20,7 +22,13 @@ export async function postReceiptLines(
   user: { id: string; fullName: string },
 ) {
   const products = await tx
-    .select({ id: schema.products.id, unit: schema.products.unit })
+    .select({
+      id: schema.products.id,
+      unit: schema.products.unit,
+      costPrice: schema.products.costPrice,
+      sellingPrice: schema.products.sellingPrice,
+      minSellingPrice: schema.products.minSellingPrice,
+    })
     .from(schema.products)
     .where(inArray(schema.products.id, [...new Set(lines.map((l) => l.productId))]));
   const unitOf = new Map(products.map((p) => [p.id, p.unit]));
@@ -48,6 +56,30 @@ export async function postReceiptLines(
       receipt: { id: receipt.id, number: receipt.number, itemId: line.id },
       actor: user,
     });
+  }
+
+  const byId = new Map(products.map((p) => [p.id, p]));
+  for (const line of lines) {
+    const product = byId.get(line.productId);
+    if (!product) continue;
+    const costPrice = line.unitCost > 0 ? line.unitCost : product.costPrice;
+    const sellingPrice = line.sellingPrice != null && line.sellingPrice > 0 ? line.sellingPrice : product.sellingPrice;
+    if (costPrice === product.costPrice && sellingPrice === product.sellingPrice) continue;
+    await tx
+      .update(schema.products)
+      .set({ costPrice, sellingPrice, updatedAt: new Date() })
+      .where(eq(schema.products.id, product.id));
+    await tx.insert(schema.productPriceHistory).values({
+      productId: product.id,
+      costPrice,
+      sellingPrice,
+      minSellingPrice: product.minSellingPrice,
+      reason: `Restock ${receipt.number}`,
+      changedById: user.id,
+      changedByName: user.fullName,
+    });
+    product.costPrice = costPrice;
+    product.sellingPrice = sellingPrice;
   }
 
   await tx

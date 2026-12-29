@@ -6,6 +6,7 @@ import { formatDateTime, formatMoney } from "@/lib/format";
 import { MOVEMENT_LABELS } from "@/lib/inventory-labels";
 import { formatQty } from "@/lib/products";
 import { cn } from "@/lib/utils";
+import { MovementBarcodes, type BarcodeBlock, type BarcodeProduct } from "./movement-barcodes";
 
 const TYPE_VARIANT: Partial<Record<StockMovementType, BadgeVariant>> = {
   receipt: "success",
@@ -42,10 +43,18 @@ export function MovementTable({
   rows,
   showProduct,
   showCost,
+  barcodeBlocks,
+  barcodeProduct,
+  canPrintBarcodes = false,
 }: {
   rows: { movement: StockMovement; productName?: string; productSku?: string; unit: string }[];
   showProduct?: boolean;
   showCost?: boolean;
+  /** Goods receipt id → the unit barcode block it gave this product; adds a "Barcodes" button to those rows. */
+  barcodeBlocks?: Record<string, BarcodeBlock>;
+  /** Name and price printed on those labels (the stock card's one product). */
+  barcodeProduct?: BarcodeProduct;
+  canPrintBarcodes?: boolean;
 }) {
   return (
     <Table>
@@ -65,6 +74,7 @@ export function MovementTable({
       <TBody>
         {rows.map(({ movement: m, productName, productSku, unit }) => {
           const href = referenceHref(m.referenceType, m.referenceId);
+          const block = m.referenceType === "receipt" && m.referenceId ? barcodeBlocks?.[m.referenceId] : undefined;
           return (
             <TR key={m.id}>
               <TD className="text-xs whitespace-nowrap text-subtle">{formatDateTime(m.createdAt)}</TD>
@@ -82,6 +92,11 @@ export function MovementTable({
                     {MOVEMENT_LABELS[m.type]}
                   </Badge>
                   {m.note && <span className="max-w-64 text-xs text-subtle">{m.note}</span>}
+                  {block && barcodeProduct && (
+                    <span className="justify-self-start">
+                      <MovementBarcodes block={block} product={barcodeProduct} reference={m.referenceNumber ?? "Receipt"} canPrint={canPrintBarcodes} />
+                    </span>
+                  )}
                 </div>
               </TD>
               <TD className="font-mono text-xs">

@@ -23,7 +23,7 @@ export function Packages({rows,manage}:{rows:Row[];manage:boolean}) {
     start(async()=>{
       const products = await editProducts(pkg.lines.map(l=>l.productId));
       const lines = pkg.lines.map(l=>({
-        product:products.find(p=>p.id===l.productId) ?? {id:l.productId,name:l.name,unit:l.unit,sku:"Unavailable",barcode:null,onHand:0,reserved:0,damaged:0,costPrice:0},
+        product:products.find(p=>p.id===l.productId) ?? {id:l.productId,name:l.name,unit:l.unit,sku:"Unavailable",barcode:null,onHand:0,reserved:0,damaged:0,costPrice:0,sellingPrice:0,minSellingPrice:null},
         quantity:String(l.quantity),unitCost:"",
       }));
       setEditing({pkg,lines}); setCreating(true); setNotice({});

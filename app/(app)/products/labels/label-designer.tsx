@@ -13,7 +13,7 @@ import type { LabelProduct } from "@/lib/data/products";
 import type { LabelBatch } from "@/lib/data/unit-barcodes";
 import { formatMoney } from "@/lib/format";
 import { barcodeFormat } from "@/lib/products";
-import { formatSerial, formatSerialRange, labelSerials, MAX_LABELS_PER_PRINT, tracksUnitBarcodes, unitBarcode } from "@/lib/unit-barcodes";
+import { formatSerialRange, labelSerials, MAX_LABELS_PER_PRINT, tracksUnitBarcodes, unitBarcode } from "@/lib/unit-barcodes";
 import { searchLabelProducts } from "./actions";
 
 /** One print page is one roll row or one A4 sheet. Sizes in millimetres. */
@@ -477,10 +477,9 @@ function Sheets({
                     </p>
                   )}
                   <BarcodeSvg value={cell.code} compact={compact} roll={roll} />
-                  {(showPrice || cell.serial) && (
+                  {showPrice && (
                     <p className={roll ? "shrink-0 text-[7pt] leading-tight font-bold" : compact ? "text-[8pt] font-bold" : "text-[10pt] font-bold"}>
-                      {showPrice && formatMoney(cell.price)}
-                      {cell.serial && <span className="font-mono text-[7pt] font-semibold">{showPrice ? " · " : ""}No. {formatSerial(cell.serial)}</span>}
+                      {formatMoney(cell.price)}
                     </p>
                   )}
                 </>

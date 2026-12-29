@@ -407,6 +407,8 @@ export const stockReceiptItems = pgTable(
     quantity: qty("quantity").notNull(),
     unitCost: money("unit_cost").notNull(),
     lineTotal: money("line_total").notNull(),
+    /** New selling price set with this restock; applied to the product when the receipt is posted. Null = unchanged. */
+    sellingPrice: money("selling_price"),
   },
   (t) => [index("stock_receipt_items_receipt_idx").on(t.receiptId)],
 );

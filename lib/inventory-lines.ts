@@ -8,8 +8,8 @@ import { allowsFraction, parseMoney, parseQuantity } from "@/lib/products";
  * against the product's real unit (decimals only for kg / l), and products must be active.
  */
 
-export type RawLine = { productId?: unknown; quantity?: unknown; unitCost?: unknown };
-export type LineProduct = { id: string; name: string; unit: string; isActive: boolean };
+export type RawLine = { productId?: unknown; quantity?: unknown; unitCost?: unknown; sellingPrice?: unknown };
+export type LineProduct = { id: string; name: string; unit: string; isActive: boolean; minSellingPrice: number | null };
 
 export function readLines(formData: FormData): RawLine[] | null {
   try {
@@ -25,21 +25,35 @@ export async function loadLineProducts(ids: string[]): Promise<Map<string, LineP
   if (!valid.length) return new Map();
   const db = await getDb();
   const rows = await db
-    .select({ id: schema.products.id, name: schema.products.name, unit: schema.products.unit, isActive: schema.products.isActive })
+    .select({ id: schema.products.id, name: schema.products.name, unit: schema.products.unit, isActive: schema.products.isActive, minSellingPrice: schema.products.minSellingPrice })
     .from(schema.products)
     .where(inArray(schema.products.id, valid));
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-export type ParsedLine = { productId: string; name: string; unit: string; quantity: number; unitCost: number | null };
+export type ParsedLine = {
+  productId: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  unitCost: number | null;
+  /** Only with withSellingPrice: the new selling price, or null when left blank. */
+  sellingPrice: number | null;
+};
 
 /**
  * Returns parsed lines or a list of human-readable problems.
- * mode "in": positive quantity (+ unit cost when withCost); "signed": non-zero +/− quantity.
+ * mode "in": positive quantity (+ unit cost when withCost, + optional selling price when withSellingPrice);
+ * "signed": non-zero +/− quantity.
  */
 export async function parseLines(
   raw: RawLine[],
-  { mode, withCost = false, maxLines = 200 }: { mode: "in" | "signed"; withCost?: boolean; maxLines?: number },
+  {
+    mode,
+    withCost = false,
+    withSellingPrice = false,
+    maxLines = 200,
+  }: { mode: "in" | "signed"; withCost?: boolean; withSellingPrice?: boolean; maxLines?: number },
 ): Promise<{ ok: true; lines: ParsedLine[] } | { ok: false; errors: string[] }> {
   if (raw.length === 0) return { ok: false, errors: ["Add at least one product."] };
   if (raw.length > maxLines) return { ok: false, errors: [`At most ${maxLines} products per document.`] };
@@ -73,7 +87,18 @@ export async function parseLines(
       unitCost = parseMoney(String(line.unitCost ?? ""));
       if (Number.isNaN(unitCost) || unitCost > 99_999_999) return void errors.push(`${label}: enter a valid unit cost.`);
     }
-    lines.push({ productId: product.id, name: product.name, unit: product.unit, quantity, unitCost });
+    let sellingPrice: number | null = null;
+    const rawPrice = String(line.sellingPrice ?? "").trim();
+    if (withSellingPrice && rawPrice !== "") {
+      sellingPrice = parseMoney(rawPrice);
+      if (Number.isNaN(sellingPrice) || sellingPrice <= 0 || sellingPrice > 99_999_999) {
+        return void errors.push(`${label}: enter a valid selling price.`);
+      }
+      if (product.minSellingPrice != null && sellingPrice < product.minSellingPrice) {
+        return void errors.push(`${label}: the selling price can't be below its minimum price (Rs ${product.minSellingPrice.toFixed(2)}).`);
+      }
+    }
+    lines.push({ productId: product.id, name: product.name, unit: product.unit, quantity, unitCost, sellingPrice });
   });
 
   return errors.length ? { ok: false, errors } : { ok: true, lines };

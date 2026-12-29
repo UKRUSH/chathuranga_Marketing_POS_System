@@ -63,7 +63,7 @@ export function ReceiptForm({
       <Card className="animate-in">
         <CardHeader>
           <CardTitle>Products received</CardTitle>
-          <CardDescription>Scan each item or search by name. The unit cost starts at the product&apos;s cost price — change it to the invoice price.</CardDescription>
+          <CardDescription>Scan each item or search by name, then enter the quantity, the buying price from the invoice and the selling price. Both prices start at the product&apos;s current ones; posting saves any change to the product.</CardDescription>
         </CardHeader>
         <CardContent>
           <LineItemsEditor formId={FORM_ID} mode="receipt" initial={initialLines} />

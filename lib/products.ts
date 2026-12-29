@@ -36,6 +36,8 @@ export type BarcodeFormat = "EAN13" | "EAN8" | "UPC" | "CODE128";
 
 /** Which symbology a barcode value should be printed with. */
 export function barcodeFormat(value: string): BarcodeFormat {
+  // 21 + 10 digits is a unit barcode (lib/unit-barcodes.ts), printed as Code 128.
+  if (/^21\d{10}$/.test(value)) return "CODE128";
   if (/^\d{13}$/.test(value)) return "EAN13";
   if (/^\d{12}$/.test(value)) return "UPC";
   if (/^\d{8}$/.test(value)) return "EAN8";
@@ -49,12 +51,12 @@ export function barcodeFormat(value: string): BarcodeFormat {
  */
 export function barcodeError(value: string): string | null {
   if (!/^[\x21-\x7E]{4,48}$/.test(value)) return "Use 4–48 letters, digits or symbols without spaces";
+  // [CMS] 21 + 10 or 11 digits is the unit-barcode range (lib/unit-barcodes.ts): one of those is a single unit's label.
+  if (/^(CMS)?21\d{10,11}$/i.test(value)) return "That is a unit barcode (starts with 21). Scan the product's pack barcode, or generate one";
   if (/^\d{8}$|^\d{12}$|^\d{13}$/.test(value)) {
     const expected = gs1CheckDigit(value.slice(0, -1));
     if (Number(value.at(-1)) !== expected) return `Check digit is wrong (expected ${expected}) — please re-scan`;
   }
-  // 21 + 11 digits is the unit-barcode range (lib/unit-barcodes.ts): one of those is a single unit's label.
-  if (/^21\d{11}$/.test(value)) return "That is a unit barcode (starts with 21). Scan the product's pack barcode, or generate one";
   return null;
 }
 

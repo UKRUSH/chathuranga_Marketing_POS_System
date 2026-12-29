@@ -57,9 +57,12 @@ async function EditReceipt({ params }: Pick<Props, "params">) {
             reserved: i.reserved,
             damaged: i.damaged,
             costPrice: i.costPrice,
+            sellingPrice: i.sellingPrice,
+            minSellingPrice: i.minSellingPrice,
           },
           quantity: String(i.quantity),
           unitCost: i.unitCost.toFixed(2),
+          sellingPrice: (i.newSellingPrice ?? i.sellingPrice).toFixed(2),
         }))}
         maxDate={todayIso()}
         cancelHref={`/inventory/receipts/${receipt.id}`}

@@ -39,7 +39,7 @@ async function NewReceipt({ searchParams }: Pick<PageProps<"/inventory/receipts/
     <ReceiptForm
       action={saveReceipt.bind(null, null)}
       defaults={{ supplierName: "", supplierReference: "", receivedOn: today, notes: "" }}
-      initialLines={products.map((product) => ({ product, quantity: "", unitCost: product.costPrice.toFixed(2) }))}
+      initialLines={products.map((product) => ({ product, quantity: "", unitCost: product.costPrice.toFixed(2), sellingPrice: product.sellingPrice.toFixed(2) }))}
       maxDate={today}
       cancelHref="/inventory/receipts"
     />
