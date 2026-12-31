@@ -65,8 +65,14 @@ async function DailyReport({ params, searchParams }: Props) {
   ]);
   if (!report) notFound();
   const { vehicle: v, products, deliveries, discrepancies, returns } = report;
-  const deliveredValue = deliveries.reduce((s, d) => s + d.deliveredValue, 0);
+  // What the trip billed: each order's value, or on a monthly plan just that month's installment.
+  const deliveredValue = deliveries.reduce((s, d) => s + d.billValue, 0);
   const completed = deliveries.filter((d) => d.status !== "failed").length;
+  // Monthly plans: what is left for the coming months (scheduled, not owed today).
+  const planDeliveries = deliveries.filter((d) => d.status !== "failed" && d.plan);
+  const planBalance = Math.round(planDeliveries.reduce((s, d) => s + (d.plan?.balance ?? 0), 0) * 100) / 100;
+  const planNote = (d: (typeof deliveries)[number]) =>
+    d.plan ? `Monthly plan${d.plan.seq ? ` · month ${d.plan.seq} of ${d.plan.months}` : ""} · ${formatMoney(d.plan.balance)} left on the plan` : "";
   const shortValue = discrepancies.filter((x) => x.discrepancy.quantity < 0).reduce((s, x) => s - x.discrepancy.value, 0);
 
   // Products: what went on board, what was sold or delivered, what came back — and what it earned.
@@ -99,7 +105,7 @@ async function DailyReport({ params, searchParams }: Props) {
   const discounts = Math.round((productTotal - income) * 100) / 100;
   // Delivery bills: paid when handed over vs. left on the customers' accounts.
   const deliveryPaid = Math.round(deliveries.reduce((t, d) => t + d.collectedAmount, 0) * 100) / 100;
-  const deliveryRemaining = Math.round((deliveredValue - deliveryPaid) * 100) / 100;
+  const deliveryRemaining = Math.round(deliveries.reduce((t, d) => t + (d.status === "failed" ? 0 : d.remaining), 0) * 100) / 100;
   const expenseBy = (c: "food" | "fuel" | "other") => expenses.filter((e) => e.category === c).reduce((t, e) => t + e.amount, 0);
   const expenseTotal = Math.round(expenses.reduce((t, e) => t + e.amount, 0) * 100) / 100;
   const net = Math.round((income - expenseTotal) * 100) / 100;
@@ -108,7 +114,7 @@ async function DailyReport({ params, searchParams }: Props) {
   const routeText = routes.length ? routes.map((r) => `${r.code} ${r.name}`).join(", ") : "No route";
   // The day at a glance: what was billed, paid and still owed on it, the costs and what is left.
   const billPaid = deliveryPaid;
-  const billRemaining = Math.round(Math.max(0, income - billPaid) * 100) / 100;
+  const billRemaining = deliveryRemaining;
   const summary: { label: string; value: string; note?: string; tone?: "good" | "bad" | "strong" }[] = [
     { label: "Route", value: routeText, note: crew.length ? `${crew.length} in the crew` : undefined },
     { label: "Deliveries", value: `${completed} delivered`, note: deliveries.length - completed ? `${deliveries.length - completed} not delivered` : "none failed" },
@@ -117,6 +123,9 @@ async function DailyReport({ params, searchParams }: Props) {
     { label: "Remaining", value: formatMoney(billRemaining), note: "on the customers' accounts", tone: billRemaining > 0.005 ? "bad" : undefined },
     { label: "Expenses", value: formatMoney(expenseTotal), note: expenses.length ? `${expenses.length} item${expenses.length === 1 ? "" : "s"}` : "none recorded" },
     { label: "Total (income − expenses)", value: formatMoney(net), tone: "strong" },
+    ...(planDeliveries.length
+      ? [{ label: "Monthly plans", value: formatMoney(planBalance), note: `left for coming months · ${planDeliveries.length} plan${planDeliveries.length === 1 ? "" : "s"}` }]
+      : []),
     ...(shortValue ? [{ label: "Shortages", value: formatMoney(shortValue), note: "missing stock at the return", tone: "bad" as const }] : []),
   ];
 
@@ -201,8 +210,6 @@ async function DailyReport({ params, searchParams }: Props) {
                 <TH className="text-right">Loaded</TH>
                 <TH className="text-right">Sold</TH>
                 <TH className="text-right">Returned</TH>
-                <TH className="text-right">Price</TH>
-                <TH className="text-right">Total</TH>
               </TR>
             </THead>
             <TBody>
@@ -215,16 +222,14 @@ async function DailyReport({ params, searchParams }: Props) {
                   <TD className="text-right tabular-nums">{r.loaded ? formatQty(r.loaded, r.unit) : <span className="text-subtle">—</span>}</TD>
                   <TD className="text-right font-semibold tabular-nums">{r.sold ? formatQty(r.sold, r.unit) : <span className="font-normal text-subtle">—</span>}</TD>
                   <TD className="text-right tabular-nums">{r.returned ? formatQty(r.returned, r.unit) : <span className="text-subtle">—</span>}</TD>
-                  <TD className="text-right whitespace-nowrap tabular-nums">{formatMoney(r.price)}</TD>
-                  <TD className="text-right font-bold whitespace-nowrap tabular-nums">{r.value ? formatMoney(r.value) : <span className="font-normal text-subtle">—</span>}</TD>
                 </TR>
               ))}
             </TBody>
             <tfoot>
               <tr className="border-t-2 border-border bg-[var(--surface-muted-bg)]">
-                <td className="px-4 py-3 font-bold first:pl-6">Total · {productRows.length} product{productRows.length === 1 ? "" : "s"}</td>
-                <td colSpan={4} />
-                <td className="px-4 py-3 text-right text-base font-extrabold whitespace-nowrap tabular-nums last:pr-6">{formatMoney(productTotal)}</td>
+                <td className="px-4 py-3 font-bold first:pl-6" colSpan={4}>
+                  {productRows.length} product{productRows.length === 1 ? "" : "s"}
+                </td>
               </tr>
             </tfoot>
           </Table>
@@ -252,6 +257,13 @@ async function DailyReport({ params, searchParams }: Props) {
                     {formatMoney(deliveryPaid)} · <span className={deliveryRemaining > 0.005 ? "font-semibold text-destructive" : ""}>{formatMoney(deliveryRemaining)}</span>
                   </dd>
                 </div>
+                {planDeliveries.length > 0 && (
+                  <div className="flex justify-between gap-3 text-xs text-subtle">
+                    <dt>
+                      {planDeliveries.length} monthly plan{planDeliveries.length === 1 ? "" : "s"}: only this month&apos;s installment is counted · {formatMoney(planBalance)} left for coming months
+                    </dt>
+                  </div>
+                )}
                 {discounts > 0.005 && (
                   <div className="flex justify-between gap-3 text-xs text-subtle">
                     <dt>(after {formatMoney(discounts)} invoice / order discounts)</dt>
@@ -352,15 +364,18 @@ async function DailyReport({ params, searchParams }: Props) {
                     </Link>
                     <span className="block font-mono text-xs text-subtle">{d.orderNumber}</span>
                   </TD>
-                  <TD>{d.businessName ?? d.customerName}</TD>
+                  <TD>
+                    {d.businessName ?? d.customerName}
+                    {d.status !== "failed" && d.plan && <span className="block text-xs text-subtle">{planNote(d)}</span>}
+                  </TD>
                   <TD>
                     <Badge variant={DELIVERY_STATUS[d.status].variant}>{DELIVERY_STATUS[d.status].label}</Badge>
                     <span className="block text-xs text-subtle">{d.status === "failed" ? FAILURE_REASONS[d.failureReason ?? ""] : d.receiverName ? `Received by ${d.receiverName}` : ""}</span>
                   </TD>
-                  <TD className="text-right tabular-nums">{formatMoney(d.deliveredValue)}</TD>
+                  <TD className="text-right tabular-nums">{d.status === "failed" ? <span className="text-subtle">—</span> : formatMoney(d.billValue)}</TD>
                   <TD className="text-right tabular-nums">{d.status === "failed" ? <span className="text-subtle">—</span> : formatMoney(d.collectedAmount)}</TD>
-                  <TD className={cn("text-right font-semibold tabular-nums", d.deliveredValue - d.collectedAmount > 0.005 && "text-destructive")}>
-                    {d.status === "failed" ? <span className="font-normal text-subtle">—</span> : formatMoney(Math.max(0, d.deliveredValue - d.collectedAmount))}
+                  <TD className={cn("text-right font-semibold tabular-nums", d.status !== "failed" && d.remaining > 0.005 && "text-destructive")}>
+                    {d.status === "failed" ? <span className="font-normal text-subtle">—</span> : formatMoney(d.remaining)}
                     {d.status !== "failed" && (
                       <Link href={`/deliveries/${d.id}/bill`} className="block text-xs font-normal text-primary hover:underline">
                         Bill
@@ -418,8 +433,6 @@ async function DailyReport({ params, searchParams }: Props) {
                 <th className="num">Loaded</th>
                 <th className="num">Sold</th>
                 <th className="num">Returned</th>
-                <th className="num">Price</th>
-                <th className="num">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -433,18 +446,9 @@ async function DailyReport({ params, searchParams }: Props) {
                   <td className="num">{r.loaded ? formatQty(r.loaded, r.unit) : "—"}</td>
                   <td className="num font-semibold">{r.sold ? formatQty(r.sold, r.unit) : "—"}</td>
                   <td className="num">{r.returned ? formatQty(r.returned, r.unit) : "—"}</td>
-                  <td className="num">{formatMoney(r.price)}</td>
-                  <td className="num font-bold">{r.value ? formatMoney(r.value) : "—"}</td>
                 </tr>
               ))}
             </tbody>
-            <tfoot>
-              <tr>
-                <td />
-                <td colSpan={5}>Total</td>
-                <td className="num">{formatMoney(productTotal)}</td>
-              </tr>
-            </tfoot>
           </table>
           <div className="mb-5 grid grid-cols-2 gap-5 break-inside-avoid">
             <table className="doc-table">
@@ -530,11 +534,14 @@ async function DailyReport({ params, searchParams }: Props) {
                       <td className="idx">{i + 1}</td>
                       <td className="font-mono">{d.number}</td>
                       <td className="font-mono">{d.orderNumber}</td>
-                      <td>{d.businessName ?? d.customerName}</td>
+                      <td>
+                        {d.businessName ?? d.customerName}
+                        {d.status !== "failed" && d.plan && <span className="sub">{planNote(d)}</span>}
+                      </td>
                       <td>{DELIVERY_STATUS[d.status].label}</td>
-                      <td className="num">{formatMoney(d.deliveredValue)}</td>
-                      <td className="num">{formatMoney(d.collectedAmount)}</td>
-                      <td className="num">{formatMoney(Math.max(0, d.deliveredValue - d.collectedAmount))}</td>
+                      <td className="num">{d.status === "failed" ? "—" : formatMoney(d.billValue)}</td>
+                      <td className="num">{d.status === "failed" ? "—" : formatMoney(d.collectedAmount)}</td>
+                      <td className="num">{d.status === "failed" ? "—" : formatMoney(d.remaining)}</td>
                     </tr>
                   ))}
                 </tbody>

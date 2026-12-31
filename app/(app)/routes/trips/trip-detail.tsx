@@ -77,7 +77,7 @@ export function TripDetail({ trip, date }: { trip: FullTripReport; date: string 
                     <span className="block text-xs text-subtle"><Badge variant={DELIVERY_STATUS[d.status].variant}>{DELIVERY_STATUS[d.status].label}</Badge> {d.status === "failed" ? FAILURE_REASONS[d.failureReason ?? ""] : d.receiverName ? `received by ${d.receiverName}` : ""}</span>
                   </span>
                   <span className="shrink-0 text-right text-xs tabular-nums">
-                    <strong className="block text-sm">{formatMoney(d.deliveredValue)}</strong>
+                    <strong className="block text-sm">{formatMoney(d.billValue)}</strong>
                     paid {formatMoney(d.collectedAmount)}
                   </span>
                 </li>
@@ -135,7 +135,7 @@ export function TripDetailPrint({ trip }: { trip: FullTripReport }) {
       {trip.deliveries.length > 0 && (
         <table className="doc-table text-[9pt]">
           <thead><tr><th className="idx">#</th><th>Delivery</th><th>Customer</th><th>Status</th><th className="num">Total</th><th className="num">Paid</th><th className="num">Remaining</th></tr></thead>
-          <tbody>{trip.deliveries.map((d, i) => <tr key={d.id}><td className="idx">{i + 1}</td><td className="font-mono">{d.number}</td><td>{d.businessName ?? d.customerName}</td><td>{DELIVERY_STATUS[d.status].label}</td><td className="num">{formatMoney(d.deliveredValue)}</td><td className="num">{formatMoney(d.collectedAmount)}</td><td className="num">{formatMoney(Math.max(0, d.deliveredValue - d.collectedAmount))}</td></tr>)}</tbody>
+          <tbody>{trip.deliveries.map((d, i) => <tr key={d.id}><td className="idx">{i + 1}</td><td className="font-mono">{d.number}</td><td>{d.businessName ?? d.customerName}</td><td>{DELIVERY_STATUS[d.status].label}</td><td className="num">{formatMoney(d.billValue)}</td><td className="num">{formatMoney(d.collectedAmount)}</td><td className="num">{formatMoney(d.remaining)}</td></tr>)}</tbody>
         </table>
       )}
     </section>

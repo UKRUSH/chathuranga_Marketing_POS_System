@@ -17,6 +17,7 @@ import { formatPhone } from "@/lib/phone";
 import { formatQty } from "@/lib/products";
 import { ServiceStepButton } from "../controls";
 import { ScrollNav } from "@/components/scroll-nav";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata = { title: "Damage" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -64,13 +65,13 @@ async function DamageList({ searchParams }: Props) {
 
   return (
     <section className="surface min-w-0 overflow-hidden rounded-xl">
-      <form key={href({})} action="/inquiries/damage" className="flex flex-wrap gap-2 p-4">
+      <LiveForm action="/inquiries/damage" className="flex flex-wrap gap-2 p-4">
         <Input name="q" defaultValue={q} maxLength={100} className="min-w-40 flex-1" aria-label="Search damaged items" placeholder="Customer, phone, product, order or route" />
         {action && <input type="hidden" name="action" value={action} />}
         {stage && <input type="hidden" name="stage" value={stage} />}
         <Button type="submit" variant="outline"><Search /> Search</Button>
         {(q || stage || action) && <Link href="/inquiries/damage" className={buttonVariants({ variant: "ghost" })}>Clear</Link>}
-      </form>
+      </LiveForm>
       <ScrollNav current={action} aria-label="Replace or repair" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
         {[{ value: "", label: "Replace & repair" }, { value: "replace", label: "Replace" }, { value: "repair", label: "Repair" }].map((x) => {
           const active = action === x.value;

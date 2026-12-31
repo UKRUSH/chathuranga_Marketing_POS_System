@@ -18,6 +18,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { DELIVERY_STATUS } from "@/lib/delivery-labels";
 import { formatPhone } from "@/lib/phone";
 import { NewInquiry, ServiceStepButton, StatusButton } from "./controls";
+import { LiveForm } from "@/components/live-form";
 
 const STAGE: Record<string, { label: string; variant: "warning" | "default" | "muted" | "success" }> = {
   deliver_new: { label: "New product on next visit", variant: "warning" },
@@ -64,14 +65,14 @@ async function InquiryList({searchParams}: Props) {
   return <>
     {manage && <NewInquiry/>}
     <section className="surface min-w-0 rounded-xl">
-      <form key={url(page)} action="/inquiries" className="flex flex-wrap gap-2 p-4">
+      <LiveForm action="/inquiries" className="flex flex-wrap gap-2 p-4">
         <Input name="q" defaultValue={q} maxLength={100} className="min-w-40 flex-1" aria-label="Search inquiries" placeholder="Search customer, phone or inquiry"/>
         <Select name="status" aria-label="Status" defaultValue={status} className="w-auto">
           <option value="">All statuses</option><option value="open">Open</option><option value="resolved">Resolved</option>
         </Select>
         <Button type="submit" variant="outline"><Search/> Search</Button>
         {(q || status) && <Link href="/inquiries" className={buttonVariants({variant:"ghost"})}>Clear</Link>}
-      </form>
+      </LiveForm>
       {!rows.length && <div className="grid justify-items-center gap-3 border-t border-border p-10 text-sm text-subtle">
         <MessagesSquare className="size-7 text-primary"/>{q || status || page>1?"No matching inquiries.":"No inquiries yet."}
       </div>}

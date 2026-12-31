@@ -1,6 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import { Activity, LogIn, PencilLine, RotateCcw, ScrollText, Search, ShieldAlert, SlidersHorizontal, X } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
@@ -19,6 +18,7 @@ import { firstParam, parsePage } from "@/lib/data/search";
 import { addDaysIso, formatDate, formatRelative, todayIso } from "@/lib/format";
 import { requestTime } from "@/lib/now";
 import { StockTiles, type StockTile } from "../transfers/stock-ui";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Audit Log" };
 
@@ -180,7 +180,7 @@ async function AuditContent({ searchParams }: Pick<PageProps<"/audit-logs">, "se
       </div>
 
       <Card className="animate-in overflow-hidden">
-        <Form action="/audit-logs" className="aud-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_1fr_0.8fr_0.8fr_auto]">
+        <LiveForm action="/audit-logs" className="aud-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_1fr_0.8fr_0.8fr_auto]">
           <div className="col-span-2 grid gap-1.5 xl:col-span-1">
             <Label htmlFor="q" className="text-xs">
               Search
@@ -249,7 +249,7 @@ async function AuditContent({ searchParams }: Pick<PageProps<"/audit-logs">, "se
               );
             })}
           </div>
-        </Form>
+        </LiveForm>
 
         {total > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 text-sm text-subtle sm:px-5">

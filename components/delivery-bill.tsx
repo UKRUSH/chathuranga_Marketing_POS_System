@@ -82,9 +82,9 @@ export function DeliveryBillDoc({ data, width }: { data: DeliveryBill; width: Re
       <div className="text-center">
         {/* eslint-disable-next-line @next/next/no-img-element -- plain, eager <img> so it is loaded before the print dialog opens */}
         <img src={BUSINESS.logo} alt="" width={64} height={64} className={cn("mx-auto mb-1", width === "58" ? "size-[12mm]" : "size-[16mm]")} />
-        <p className="font-sans text-[1.15em] leading-tight font-extrabold">{BUSINESS.nameSi}</p>
         <p className="font-sans text-[1.15em] leading-tight font-extrabold">{BUSINESS.name}</p>
-        {BUSINESS.address && <p className="text-[0.9em]">{BUSINESS.address}</p>}
+        {/* English only on the delivery bill: no Sinhala name, and the address only when it isn't in Sinhala. */}
+        {BUSINESS.address && !/[඀-෿]/.test(BUSINESS.address) && <p className="text-[0.9em]">{BUSINESS.address}</p>}
         {BUSINESS.phone && (
           <p className="text-[0.9em]">
             Tel{" "}

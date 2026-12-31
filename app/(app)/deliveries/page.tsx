@@ -1,6 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import { CalendarClock, ClipboardList, Gauge, PackageCheck, RotateCcw, Search, SlidersHorizontal, Truck, X, type LucideIcon } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
@@ -20,6 +19,7 @@ import { DELIVERY_STATUS } from "@/lib/delivery-labels";
 import { addDaysIso, formatDate, formatMoney, todayIso } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DELIVERY_TONE, DeliveryTable, teamHue } from "./delivery-table";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Deliveries" };
 
@@ -232,7 +232,7 @@ async function Deliveries({ searchParams }: Pick<Props, "searchParams">) {
           ))}
         </nav>
 
-        <Form action="/deliveries" className={cn("dlv-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5", scoped ? "xl:grid-cols-[1.4fr_0.8fr_0.8fr_auto]" : "xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]")}>
+        <LiveForm action="/deliveries" className={cn("dlv-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5", scoped ? "xl:grid-cols-[1.4fr_0.8fr_0.8fr_auto]" : "xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]")}>
           {status !== "active" && <input type="hidden" name="status" value={status} />}
           <div className={cn("col-span-2 grid gap-1.5", !scoped && "md:col-span-1")}>
             <Label htmlFor="dq" className="text-xs">
@@ -299,7 +299,7 @@ async function Deliveries({ searchParams }: Pick<Props, "searchParams">) {
               );
             })}
           </div>
-        </Form>
+        </LiveForm>
 
         {total > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">

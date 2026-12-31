@@ -2,7 +2,6 @@ import { PackageSummary } from "./free-packages";
 import { customerPackageStates } from "@/lib/sample-rewards";
 import { cache, Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import {
   ArrowDownUp,
@@ -51,6 +50,7 @@ import { requestTime } from "@/lib/now";
 import { CUSTOMER_TYPES } from "@/lib/order-labels";
 import { formatPhone } from "@/lib/phone";
 import { cn } from "@/lib/utils";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Customers" };
 
@@ -446,7 +446,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
 
   return (
     <Card className="animate-in overflow-hidden">
-      <Form
+      <LiveForm
         action="/customers"
         className="cus-toolbar grid gap-3 border-b border-border p-4 sm:p-5"
       >
@@ -524,7 +524,7 @@ async function CustomerTable({ searchParams }: Pick<Props, "searchParams">) {
             </Select>
           </div>
         </div>
-      </Form>
+      </LiveForm>
 
       <nav
         aria-label="Customer type"

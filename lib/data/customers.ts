@@ -189,6 +189,39 @@ export async function getCustomer(id: string) {
   return { ...row, stats };
 }
 
+/**
+ * Every product the customer has received, from all their completed deliveries (monthly
+ * sub-orders included): in how many completed orders it came, how much was delivered, and when last.
+ */
+export async function customerProducts(customerId: string) {
+  const db = await getDb();
+  const { deliveryItems: di, products: p } = schema;
+  const rows = await db
+    .select({
+      productId: di.productId,
+      name: sql<string>`max(${di.productName})`,
+      sku: sql<string | null>`max(${p.sku})`,
+      unit: di.unit,
+      orders: sql<number>`count(distinct ${d.orderId})`.mapWith(Number),
+      quantity: sql<number>`sum(${di.deliveredQuantity})`.mapWith(Number),
+      lastAt: sql<Date | null>`max(${d.completedAt})`.mapWith((v) => (v ? new Date(v) : null)),
+    })
+    .from(di)
+    .innerJoin(d, eq(d.id, di.deliveryId))
+    .innerJoin(o, eq(o.id, d.orderId))
+    .leftJoin(p, eq(p.id, di.productId))
+    .where(and(eq(o.customerId, customerId), sql`${d.status} in ('delivered','partially_delivered')`, sql`${di.deliveredQuantity} > 0`))
+    .groupBy(di.productId, di.unit)
+    .orderBy(sql`count(distinct ${d.orderId}) desc`, sql`max(${di.productName})`);
+  // Completed orders across all products (an order with several products counts once).
+  const [all] = await db
+    .select({ orders: sql<number>`count(distinct ${d.orderId})`.mapWith(Number) })
+    .from(d)
+    .innerJoin(o, eq(o.id, d.orderId))
+    .where(and(eq(o.customerId, customerId), sql`${d.status} in ('delivered','partially_delivered')`));
+  return { rows, orders: all?.orders ?? 0 };
+}
+
 export type CustomerPick = {
   routeId?: string | null;
   id: string;

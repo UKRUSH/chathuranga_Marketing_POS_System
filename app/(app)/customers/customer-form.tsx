@@ -37,6 +37,8 @@ export function CustomerForm({
   const [state, formAction, pending, formKey] = useFormAction(action);
   const errors = state.fieldErrors ?? {};
   const v = (k: keyof CustomerFormValues) => state.values?.[k] ?? defaults[k];
+  // Only the "new customer" page passes a code preview; a new customer must have an address.
+  const isNew = suggestedCode !== undefined;
   const invalid = (k: string) => ({ "aria-invalid": !!errors[k], "aria-describedby": errors[k] ? `${k}-error` : undefined });
 
   return (
@@ -71,8 +73,8 @@ export function CustomerForm({
             <Field id="businessName" label="Shop / business name" error={errors.businessName}>
               <Input id="businessName" name="businessName" defaultValue={v("businessName")} {...invalid("businessName")} />
             </Field>
-            <Field id="address" label="Delivery address" error={errors.address} className="sm:col-span-2">
-              <Textarea id="address" name="address" rows={2} defaultValue={v("address")} className="min-h-20" {...invalid("address")} />
+            <Field id="address" label="Delivery address" error={errors.address} className="sm:col-span-2" required={isNew}>
+              <Textarea id="address" name="address" rows={2} defaultValue={v("address")} className="min-h-20" required={isNew} {...invalid("address")} />
             </Field>
             <Field id="areaName" label="Area" error={errors.areaName} hint="Type the area, or pick one from the list. A new name is added to your areas.">
               <Input id="areaName" name="areaName" list="area-options" defaultValue={v("areaName")} autoComplete="off" placeholder="e.g. Malabe" {...invalid("areaName")} />

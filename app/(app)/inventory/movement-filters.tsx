@@ -1,9 +1,9 @@
-import Form from "next/form";
 import Link from "next/link";
 import { RotateCcw, Search } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
 import { MOVEMENT_LABELS } from "@/lib/inventory-labels";
+import { LiveForm } from "@/components/live-form";
 
 /** GET filter bar for ledger views. */
 export function MovementFilters({
@@ -19,7 +19,7 @@ export function MovementFilters({
 }) {
   const filtered = Boolean(values.q || values.type || values.from || values.to);
   return (
-    <Form
+    <LiveForm
       action={action}
       className={`grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-2 ${withSearch ? "xl:grid-cols-[1.3fr_1fr_0.8fr_0.8fr_auto]" : "xl:grid-cols-[1fr_0.8fr_0.8fr_auto]"}`}
     >
@@ -69,6 +69,6 @@ export function MovementFilters({
           </Link>
         )}
       </div>
-    </Form>
+    </LiveForm>
   );
 }

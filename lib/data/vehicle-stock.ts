@@ -5,6 +5,7 @@ import { can } from "@/lib/auth/permissions";
 import { getDb, schema, type Database, type Transaction } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import { getMyTeam, isTeamScoped, myTeamIdSql } from "./delivery";
+import { tripBills } from "./plan-months";
 
 export const STOCK_DOC_PAGE_SIZE = 25;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -539,11 +540,14 @@ export async function dailyVehicleReport(vehicleId: string, date: string) {
         id: d.id,
         number: d.number,
         status: d.status,
+        orderId: d.orderId,
+        deliveryDate: d.deliveryDate,
         orderNumber: o.number,
         customerName: c.name,
         businessName: c.businessName,
         deliveredValue: d.deliveredValue,
         collectedAmount: d.collectedAmount,
+        planRemaining: d.planRemaining,
         receiverName: d.receiverName,
         failureReason: d.failureReason,
       })
@@ -582,7 +586,13 @@ export async function dailyVehicleReport(vehicleId: string, date: string) {
   const products = [...byProduct.values()]
     .map((r) => ({ ...r, closing: Math.round((r.opening + r.loaded + r.delivered + r.sold + r.returned + r.damaged + r.discrepancy) * 1000) / 1000 }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { ...vehicle, products, deliveries, discrepancies, loadings: documents[0], returns: documents[1] };
+  // What each delivery billed on this trip (a monthly plan bills only that month's installment).
+  const bills = await tripBills(deliveries.filter((x) => x.status !== "failed"));
+  const billed = deliveries.map((x) => {
+    const b = bills.get(x.id);
+    return { ...x, billValue: b?.bill ?? 0, remaining: b?.remaining ?? 0, plan: b?.plan ?? null };
+  });
+  return { ...vehicle, products, deliveries: billed, discrepancies, loadings: documents[0], returns: documents[1] };
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import { AlarmClock, CalendarClock, CircleCheck, Coins, Search } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
@@ -20,6 +19,7 @@ import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { INSTALLMENT_FREQUENCIES, PLAN_STATE } from "@/lib/installment-labels";
 import { cn } from "@/lib/utils";
 import { StockTabs, StockTiles, type StockTile } from "../../transfers/stock-ui";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Installments" };
 
@@ -93,7 +93,7 @@ async function Plans({ searchParams }: Pick<Props, "searchParams">) {
             { key: "all", href: href("all"), label: "All", count: counts.all },
           ]}
         />
-        <Form action="/payments/installments" className="flex gap-2 border-b border-border p-4 sm:px-5">
+        <LiveForm action="/payments/installments" className="flex gap-2 border-b border-border p-4 sm:px-5">
           {tab !== "running" && <input type="hidden" name="tab" value={tab} />}
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
@@ -102,7 +102,7 @@ async function Plans({ searchParams }: Pick<Props, "searchParams">) {
           <Button type="submit" variant="secondary">
             Search
           </Button>
-        </Form>
+        </LiveForm>
         {rows.length === 0 ? (
           <EmptyState
             icon={CalendarClock}

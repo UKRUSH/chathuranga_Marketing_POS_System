@@ -27,7 +27,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "pg", "pdfkit"],
   // The PDF report export reads the company logo from public/ at runtime.
   outputFileTracingIncludes: {
-    "/samples/report": ["./public/brand/letterhead.png"],
+    "/samples/report": ["./public/brand/letterhead-header.png"],
     "/outlat/financial-report": ["./public/brand/letterhead-header.png"],
     "/api/reports/*": ["./public/brand/cms-logo.png"],
   },

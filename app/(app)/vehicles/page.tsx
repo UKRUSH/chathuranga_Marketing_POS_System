@@ -1,6 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import {
   Bike,
@@ -43,6 +42,7 @@ import { expiryState, VEHICLE_STATUS, VEHICLE_TYPES, type ExpiryState } from "@/
 import { formatDate, todayIso } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { teamHue } from "../deliveries/delivery-table";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Vehicles" };
 
@@ -228,7 +228,7 @@ async function Vehicles({ searchParams }: Pick<Props, "searchParams">) {
       </div>
 
       <Card className="animate-in overflow-hidden">
-        <Form action="/vehicles" className="veh-toolbar grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_11rem_12rem_auto]">
+        <LiveForm action="/vehicles" className="veh-toolbar grid gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_11rem_12rem_auto]">
           {status && <input type="hidden" name="status" value={status} />}
           {view === "grid" && <input type="hidden" name="view" value="grid" />}
           <div className="relative">
@@ -251,7 +251,7 @@ async function Vehicles({ searchParams }: Pick<Props, "searchParams">) {
           <Button type="submit" variant="secondary">
             <Search /> Apply
           </Button>
-        </Form>
+        </LiveForm>
         <nav aria-label="Filter vehicles" className="flex flex-wrap gap-1.5 border-b border-border bg-[var(--surface-muted-bg)] px-4 py-2.5 sm:px-5">
           {FILTERS.map((x) => {
             return (

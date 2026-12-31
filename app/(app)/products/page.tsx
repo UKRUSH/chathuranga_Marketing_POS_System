@@ -40,6 +40,7 @@ import { firstParam, parsePage } from "@/lib/data/search";
 import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ScrollNav } from "@/components/scroll-nav";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Products" };
 
@@ -266,7 +267,7 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
   return (
     <Card className="animate-in overflow-hidden">
       {/* Filters */}
-      <Form action="/products" className="prod-toolbar grid gap-3 border-b border-border p-4 sm:p-5">
+      <LiveForm action="/products" className="prod-toolbar grid gap-3 border-b border-border p-4 sm:p-5">
         {view === "table" && <input type="hidden" name="view" value="table" />}
         <div className="flex flex-col gap-3 sm:flex-row">
           <div className="relative flex-1">
@@ -326,7 +327,7 @@ async function ProductResults({ searchParams }: Pick<Props, "searchParams">) {
               ))}
           </Select>
         </div>
-      </Form>
+      </LiveForm>
 
       {/* Category quick chips */}
       {chips.length > 0 && (

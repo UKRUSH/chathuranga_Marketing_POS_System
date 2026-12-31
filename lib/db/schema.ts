@@ -1808,3 +1808,32 @@ export const sampleRewards = pgTable("sample_rewards", {
   releasedAt: timestamp("released_at",{withTimezone:true}),
   releasedBy: uuid("released_by").references(()=>users.id),
 }, t=>[check("sample_reward_release_pair",sql`(${t.releasedAt} is null) = (${t.releasedBy} is null)`)]);
+
+/**
+ * Unload check after a route day: what the store counted coming back, kept apart for the
+ * delivery products (one row per product) and the samples (one row per sample: returned to
+ * inventory, or missing). A product counted short, or a missing sample, is shown as missing.
+ */
+export const routeUnloadChecks = pgTable("route_unload_checks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  routeId: uuid("route_id").notNull().references(()=>routes.id,{onDelete:"cascade"}),
+  visitDate: date("visit_date").notNull(),
+  kind: text("kind",{enum:["product","sample"]}).notNull(),
+  productId: uuid("product_id").references(()=>products.id,{onDelete:"restrict"}),
+  unit: text("unit"),
+  sampleId: uuid("sample_id").references(()=>samples.id,{onDelete:"cascade"}),
+  /** Should have come back / was counted (products). */
+  expected: qty("expected").notNull().default(0),
+  counted: qty("counted").notNull().default(0),
+  /** Samples: returned to inventory, or not found at the unload. */
+  sampleResult: text("sample_result",{enum:["returned","missing"]}),
+  checkedById: uuid("checked_by_id").references(()=>users.id,{onDelete:"set null"}),
+  checkedByName: text("checked_by_name").notNull(),
+  checkedAt: timestamp("checked_at",{withTimezone:true}).notNull().defaultNow(),
+}, t=>[
+  uniqueIndex("route_unload_product_key").on(t.routeId,t.visitDate,t.productId,t.unit).where(sql`${t.kind} = 'product'`),
+  uniqueIndex("route_unload_sample_key").on(t.routeId,t.visitDate,t.sampleId).where(sql`${t.kind} = 'sample'`),
+  check("route_unload_kind",sql`(${t.kind} = 'product' and ${t.productId} is not null and ${t.sampleId} is null)
+    or (${t.kind} = 'sample' and ${t.sampleId} is not null and ${t.sampleResult} is not null)`),
+  check("route_unload_counted_nonneg",sql`${t.counted} >= 0 and ${t.expected} >= 0`),
+]);

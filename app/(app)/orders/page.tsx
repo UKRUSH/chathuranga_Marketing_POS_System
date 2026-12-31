@@ -1,6 +1,5 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import { CalendarCheck, CalendarClock, ChevronRight, ClipboardCheck, ClipboardList, Plus, RotateCcw, Search, SlidersHorizontal, Truck, Wallet, X, type LucideIcon } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
@@ -26,6 +25,7 @@ import { cn } from "@/lib/utils";
 import { OrderTable, STATUS_TONE } from "./order-table";
 import { OrderTabsFor } from "./order-tabs";
 import { getRoute } from "@/lib/data/routes";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Orders and samples" };
 
@@ -208,7 +208,7 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
           {statusLink("all", "All")}
         </nav>
 
-        <Form action="/orders" className="ord-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
+        <LiveForm action="/orders" className="ord-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
           {status !== "open" && <input type="hidden" name="status" value={status} />}
           {f.routeId && <input type="hidden" name="route" value={f.routeId} />}
           <div className="col-span-2 grid gap-1.5 md:col-span-1">
@@ -274,7 +274,7 @@ async function Orders({ searchParams }: Pick<Props, "searchParams">) {
               );
             })}
           </div>
-        </Form>
+        </LiveForm>
 
         {total > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">

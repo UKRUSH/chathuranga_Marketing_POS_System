@@ -120,11 +120,47 @@ async function main() {
     const [dB] = await db.select().from(s.deliveries).where(eq(s.deliveries.number, "DEL-B"));
     await db.update(s.deliveries).set({ status: "failed", failureReason: "shop_closed" }).where(eq(s.deliveries.id, dB.id));
     const back = routeDayReturns((await routeDay(route.id, D))!);
-    // Rice: 2.5 (A, delivered) + 1 (B, failed) + 5 (PLAN-02, not finished) loaded → 6 back. Soap: 3 (A) + 99 (Far, open) + 2 sample → 101 back.
-    assert.deepEqual(back.toReturn.map((x) => [x.name, x.loaded, x.delivered, x.back]), [["Rice", 8.5, 2.5, 6], ["Soap", 104, 3, 101]]);
+    // Rice: 2.5 (A, delivered) + 1 (B, failed) + 5 (PLAN-02, not finished) loaded → 6 back. Soap: 3 (A) + 99 (Far, open) → 99 back.
+    // Samples are checked on their own, so the sample's 2 soap are not in the product list.
+    assert.deepEqual(back.toReturn.map((x) => [x.name, x.loaded, x.delivered, x.back]), [["Rice", 8.5, 2.5, 6], ["Soap", 102, 3, 99]]);
     assert.deepEqual(back.drops.map((x) => x.number).sort(), ["DEL-B", "DEL-Far", "DEL-PLAN"]);
     assert.equal(back.samples.length, 1);
     assert.equal(back.open, 2);
+
+    // Unload check: products counted (short → missing), samples returned to inventory or missing.
+    const { unloadChecks, unloadResult } = await import("../lib/data/route-day");
+    const { saveProductCounts, checkSample } = await import("../lib/unload-check");
+    const unloadDay = (await routeDay(route.id, D))!;
+    const store = { id: user.id, fullName: "Store" };
+    await db.transaction((tx) => saveProductCounts(tx, unloadDay, back, [{ productId: rice.id, unit: rice.unit, counted: 6 }, { productId: soap.id, unit: soap.unit, counted: 97 }], store));
+    let check = unloadResult(back, await unloadChecks(route.id, D));
+    assert.deepEqual(check.products.map((x) => [x.name, x.check?.counted, x.missing]), [["Rice", 6, 0], ["Soap", 97, 2]]);
+    assert.deepEqual(check.missing.map((m) => [m.name, m.quantity, m.from]), [["Soap", 2, "Deliveries"]]);
+    assert.equal(check.productsChecked, true);
+    assert.equal(check.samplesChecked, false);
+    // A recount replaces the first count.
+    await db.transaction((tx) => saveProductCounts(tx, unloadDay, back, [{ productId: soap.id, unit: soap.unit, counted: 99 }], store));
+    check = unloadResult(back, await unloadChecks(route.id, D));
+    assert.equal(check.missing.length, 0);
+    await assert.rejects(db.transaction((tx) => saveProductCounts(tx, unloadDay, back, [{ productId: crypto.randomUUID(), unit: "pcs", counted: 1 }], store)), /not on this trip/);
+    await assert.rejects(db.transaction((tx) => saveProductCounts(tx, unloadDay, back, [{ productId: rice.id, unit: rice.unit, counted: -1 }], store)), /counted quantity/);
+    // The sample: first not found (missing), then found and returned to inventory.
+    const smp = back.samples[0];
+    await db.transaction((tx) => checkSample(tx, unloadDay, back, smp.id, "missing", store));
+    check = unloadResult(back, await unloadChecks(route.id, D));
+    assert.deepEqual(check.missing.map((m) => [m.name, m.quantity, m.from]), [["Soap", 2, `Sample SMP-${smp.number}`]]);
+    const stockOf = async () => Number((await db.select().from(s.warehouseStock).where(eq(s.warehouseStock.productId, soap.id)))[0]?.onHand ?? 0);
+    const soapBefore = await stockOf();
+    await db.transaction((tx) => checkSample(tx, unloadDay, back, smp.id, "returned", store));
+    const [returned] = await db.select().from(s.samples).where(eq(s.samples.id, smp.id));
+    assert.equal(returned.status, "returned", "the Samples page shows it as returned");
+    assert.equal(await stockOf(), soapBefore + 2, "its products are back in stock");
+    const back2 = routeDayReturns((await routeDay(route.id, D))!);
+    check = unloadResult(back2, await unloadChecks(route.id, D));
+    assert.equal(check.samples.find((x) => x.id === smp.id)?.state, "returned");
+    assert.equal(check.missing.length, 0);
+    assert.equal(check.samplesChecked, true);
+    await assert.rejects(db.transaction((tx) => checkSample(tx, unloadDay, back2, smp.id, "returned", store)), /already back in inventory/);
 
     // A sample of a customer with no route counts on the route of their monthly plan.
     const [noRoute] = await db.insert(s.customers).values({ name: "NoRoute", code: "NR", phone: "0775550001" }).returning();

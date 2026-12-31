@@ -154,8 +154,8 @@ export async function routeDay(routeId: string, date: string) {
 export type RouteDay = NonNullable<Awaited<ReturnType<typeof routeDay>>>;
 
 /**
- * What should come back to the warehouse after the trip: every loaded product not handed over —
- * the undelivered part of each delivery (failed, short or never finished) and the samples not delivered.
+ * What should come back to the warehouse after the trip, kept apart: the delivery products not
+ * handed over (failed, short or never finished deliveries) and the samples not delivered.
  */
 export function routeDayReturns(day: RouteDay) {
   type Back = { productId: string; name: string; sku: string | null; unit: string; loaded: number; delivered: number; back: number };
@@ -175,17 +175,62 @@ export function routeDayReturns(day: RouteDay) {
     for (const l of lines) add(l, l.quantity, l.handed);
     return { ...x, missing: lines.filter((l) => l.quantity - l.handed > 0.0005).map((l) => ({ name: l.name, unit: l.unit, quantity: roundQty(l.quantity - l.handed) })) };
   });
-  const samples = day.samples.map((s) => {
-    const handed = !!s.deliveredAt;
-    for (const l of s.lines) add({ ...l, sku: null }, l.quantity, handed ? l.quantity : 0);
-    return { ...s, handed };
-  });
   const products = [...byProduct.values()].sort((a, b) => a.name.localeCompare(b.name));
   return {
     products,
+    /** Delivery products to count back (samples are checked on their own). */
     toReturn: products.filter((x) => x.back > 0.0005),
     drops: drops.filter((x) => x.missing.length),
-    samples: samples.filter((x) => !x.handed && x.status !== "returned"),
+    /** Samples not handed to the customer: still out, or already returned to inventory. */
+    samples: day.samples.filter((s) => !s.deliveredAt && (s.status === "issued" || s.status === "returned")),
     open: drops.filter((x) => !finished(x.status)).length,
+  };
+}
+
+/** What the store recorded at the unload of a route day (see `route_unload_checks`). */
+export async function unloadChecks(routeId: string, date: string) {
+  if (!UUID_RE.test(routeId) || !DATE_RE.test(date)) return { products: new Map<string, UnloadProductCheck>(), samples: new Map<string, UnloadSampleCheck>() };
+  const db = await getDb();
+  const u = schema.routeUnloadChecks;
+  const rows = await db.select().from(u).where(and(eq(u.routeId, routeId), eq(u.visitDate, date)));
+  const products = new Map<string, UnloadProductCheck>();
+  const samples = new Map<string, UnloadSampleCheck>();
+  for (const r of rows) {
+    const by = { name: r.checkedByName, at: r.checkedAt };
+    if (r.kind === "product" && r.productId) products.set(r.productId + "|" + r.unit, { counted: r.counted, expected: r.expected, by });
+    if (r.kind === "sample" && r.sampleId && r.sampleResult) samples.set(r.sampleId, { result: r.sampleResult, by });
+  }
+  return { products, samples };
+}
+export type UnloadProductCheck = { counted: number; expected: number; by: { name: string; at: Date } };
+export type UnloadSampleCheck = { result: "returned" | "missing"; by: { name: string; at: Date } };
+
+/**
+ * The unload check put together: each delivery product with what was counted (and how many are
+ * missing), each sample returned / missing / not checked yet, and the list of what is missing.
+ */
+export function unloadResult(back: ReturnType<typeof routeDayReturns>, checks: Awaited<ReturnType<typeof unloadChecks>>) {
+  const products = back.toReturn.map((x) => {
+    const check = checks.products.get(x.productId + "|" + x.unit) ?? null;
+    const missing = check ? roundQty(Math.max(0, x.back - check.counted)) : 0;
+    const extra = check ? roundQty(Math.max(0, check.counted - x.back)) : 0;
+    return { ...x, check, missing, extra };
+  });
+  const samples = back.samples.map((s) => {
+    const check = checks.samples.get(s.id) ?? null;
+    // Returned from anywhere (here or the Samples page) counts as back in inventory.
+    const state = s.status === "returned" ? ("returned" as const) : check?.result === "missing" ? ("missing" as const) : ("pending" as const);
+    return { ...s, check, state };
+  });
+  const missing = [
+    ...products.filter((x) => x.missing > 0).map((x) => ({ kind: "product" as const, key: x.productId + x.unit, name: x.name, sku: x.sku, unit: x.unit, quantity: x.missing, from: "Deliveries" })),
+    ...samples.filter((s) => s.state === "missing").flatMap((s) => s.lines.map((l) => ({ kind: "sample" as const, key: s.id + l.productId, name: l.name, sku: null, unit: l.unit, quantity: l.quantity, from: `Sample SMP-${s.number}` }))),
+  ];
+  return {
+    products,
+    samples,
+    missing,
+    productsChecked: products.length > 0 && products.every((x) => x.check),
+    samplesChecked: samples.every((s) => s.state !== "pending"),
   };
 }

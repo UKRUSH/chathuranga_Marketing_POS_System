@@ -17,6 +17,7 @@ import { sampleOrders, listSamples, sampleStatusCounts } from "@/lib/samples";
 import { orderPackageOptions } from "@/lib/inventory-packages";
 import { AssignOrder, IssueForm, SampleActions, SampleRow } from "./controls";
 import { ScrollNav } from "@/components/scroll-nav";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata = {title:"Sample"};
 const monthName=(date:string)=>new Date(date+"T00:00:00Z").toLocaleDateString("en-GB",{month:"long",year:"numeric",timeZone:"UTC"});
@@ -56,7 +57,7 @@ async function List({searchParams}:Props) {
   if (f.id && rows[0]?.sample.status==="first") redirect("/customers/"+rows[0].sample.customerId+"#free-packages");
   return <>
     <IssueForm packages={packages}/>
-    <form key={query} action="/samples" className="surface flex flex-wrap items-end gap-3 rounded-xl p-4 text-sm">
+    <LiveForm action="/samples" className="surface flex flex-wrap items-end gap-3 rounded-xl p-4 text-sm">
       <label className="grid min-w-44 flex-1 gap-1">Search<Input name="q" maxLength={100} defaultValue={f.q} placeholder="Customer, route, package or bill"/></label>
       <label className="grid gap-1">From<Input type="date" name="from" defaultValue={f.from}/></label>
       <label className="grid gap-1">To<Input type="date" name="to" defaultValue={f.to}/></label>
@@ -64,7 +65,7 @@ async function List({searchParams}:Props) {
       <Button type="submit" variant="outline"><Search/> Apply</Button>
       <Link href="/samples" className={buttonVariants({variant:"ghost"})}>{f.id?"All samples":"Clear"}</Link>
       <a href={"/samples/report?"+query} className={buttonVariants()}><Download/> Sample PDF</a>
-    </form>
+    </LiveForm>
     <section className="surface min-w-0 overflow-hidden rounded-xl">
       <ScrollNav current={f.status ?? ""} aria-label="Filter by status" className="prod-chips flex gap-1.5 overflow-x-auto border-b border-border px-4 py-2.5">
         {chips.map(c=>{

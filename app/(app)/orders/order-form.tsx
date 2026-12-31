@@ -463,8 +463,8 @@ function QuickCustomer({
           ))}
         </Select>
       </Field>
-      <Field id="qc-address" label="Address" error={errors.address} className="sm:col-span-2">
-        <Textarea id="qc-address" value={values.address} onChange={set("address")} rows={2} className="min-h-16" />
+      <Field id="qc-address" label="Address" error={errors.address} className="sm:col-span-2" required>
+        <Textarea id="qc-address" value={values.address} onChange={set("address")} rows={2} className="min-h-16" required aria-invalid={!!errors.address} />
       </Field>
       <div className="flex items-end justify-end gap-2 sm:col-span-2">
         <Button variant="ghost" onClick={onCancel} disabled={pending}>

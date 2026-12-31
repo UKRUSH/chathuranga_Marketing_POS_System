@@ -72,6 +72,16 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
   const sampleMonths=calls.filter(c=>c.sampleId).length;
   const children=calls.filter(c=>c.childId);
   const dates=plan?.rows.map(row => row.date) ?? scheduleDates(order,skipped);
+  // Months are assigned one at a time, in order: only the first month still waiting for its
+  // call shows "Assign". The next month's button appears once this one is assigned.
+  const isWaiting=(index:number)=>{
+    const month=plan?.rows[index].month ?? dates[index].slice(0,7);
+    if(calls.some(c=>c.month.startsWith(month))) return false;
+    const original=(plan?.rows[index].seq ?? index + 1)===1;
+    return !original || order.status==="confirmed";
+  };
+  const nextIndex=dates.findIndex((_,index)=>isWaiting(index));
+  const nextSeq=nextIndex<0?null:(plan?.rows[nextIndex].seq ?? nextIndex + 1);
 
   return <Card id="monthly" className="overflow-hidden">
     <CardHeader>
@@ -100,7 +110,9 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
         const row=original?order:call;
         const attempts=trips.filter(t=>t.orderId===row?.id && t.status!=="cancelled");
         const waiting=!call && (!original || order.status==="confirmed");
-        const canCall=waiting && manage && (original || order.status!=="confirmed");
+        // A later month waits until the months before it are assigned.
+        const later=waiting && index!==nextIndex;
+        const canCall=waiting && !later && manage && (original || order.status!=="confirmed");
         const sampleUsed=!!call?.sampleId;
         const skipped=!!call&&!call.childId&&!sampleUsed;
         const name=row?.shipmentPackage??"Original package";
@@ -134,13 +146,14 @@ export async function MonthlyOrders({order,user}:{order:typeof schema.orders.$in
               canCall?(routes.some(r=>r.booked)?"Visit scheduled":"Schedule on assign"):"-"}
               {trip?.sent && <div className="text-xs text-subtle">Sent {formatDate(trip.sent)}</div>}
               {completed && <div className="text-xs text-subtle">Delivered {formatDate(trip.done)}</div>}</TD>
-            <TD><Badge variant={skipped?"muted":waiting?"warning":status?.variant??"muted"}>{skipped?"Skipped":waiting?"Awaiting call":status?.label??"Scheduled"}</Badge>
+            <TD><Badge variant={skipped||later?"muted":waiting?"warning":status?.variant??"muted"}>{skipped?"Skipped":later?"Upcoming":waiting?"Awaiting call":status?.label??"Scheduled"}</Badge>
               {call && <div className="mt-1 text-xs text-subtle" title={call.calledBy}>{formatDateTime(call.calledAt)}</div>}</TD>
             <TD className="whitespace-nowrap">{i===0?paidCell(month,skipped):null}</TD>
             <TD className="text-right">{canCall || change?<MonthlyCall id={order.id} date={date} month={month} routes={routes} vehicles={vehicles} originalVehicle={originalVehicle} phone={order.contactPhone}
               first={original} packages={packages} current={name} childId={change?call?.id??undefined:undefined} samples={original?[]:samples}/>:
               completed?<Link className="font-semibold text-primary" href={"/deliveries/"+trip.id+"/bill"}>View bill</Link>:
-              trip?<Link className="text-primary" href={"/deliveries/"+trip.id}>View</Link>:"-"}</TD>
+              trip?<Link className="text-primary" href={"/deliveries/"+trip.id}>View</Link>:
+              later && manage && nextSeq?<span className="text-xs text-subtle">Assign month {nextSeq} first</span>:"-"}</TD>
           </TR>;
         });
       })}</TBody>

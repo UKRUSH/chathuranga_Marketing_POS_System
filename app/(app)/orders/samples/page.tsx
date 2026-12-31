@@ -23,6 +23,7 @@ import { getMyTeam, isTeamScoped } from "@/lib/data/delivery";
 import { getDb, schema } from "@/lib/db";
 import { eq } from "drizzle-orm";
 import { ScrollNav } from "@/components/scroll-nav";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Sample deliveries" };
 type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -79,7 +80,7 @@ async function SampleDeliveries({ searchParams }: Props) {
 
   return (
     <section className="surface min-w-0 overflow-hidden rounded-xl">
-      <form key={href({})} action="/orders/samples" className="flex flex-wrap items-end gap-3 p-4 text-sm">
+      <LiveForm action="/orders/samples" className="flex flex-wrap items-end gap-3 p-4 text-sm">
         <label className="grid min-w-44 flex-1 gap-1">Search<Input name="q" maxLength={100} defaultValue={f.q} placeholder="Sample, customer, phone, route, package or bill" /></label>
         <label className="grid gap-1">Issued from<Input type="date" name="from" defaultValue={f.from} /></label>
         <label className="grid gap-1">To<Input type="date" name="to" defaultValue={f.to} /></label>
@@ -90,7 +91,7 @@ async function SampleDeliveries({ searchParams }: Props) {
         {routeRow && <Link href={href({ route: "", page: "" })} className="ord-filter-pill self-center" title="Remove route filter">Route {routeRow.route.code} {routeRow.route.name} ✕</Link>}
         {(f.q || f.from || f.to || f.status || f.route) && <Link href="/orders/samples" className={buttonVariants({ variant: "ghost" })}>Clear</Link>}
         {allowed && <a href={"/samples/report?" + new URLSearchParams(Object.entries(parsed.data).filter(([, v]) => v) as [string, string][])} className={buttonVariants({ variant: "ghost" })}>Sample PDF</a>}
-      </form>
+      </LiveForm>
       <ScrollNav current={f.delivered ?? ""} aria-label="Delivered or not" className="prod-chips flex gap-1.5 overflow-x-auto border-t border-border px-4 pt-2.5">
         {[{ value: "", label: "Delivered and not" }, { value: "no", label: "Not delivered yet" }, { value: "yes", label: "Delivered" }].map((x) => {
           const active = (f.delivered ?? "") === x.value;

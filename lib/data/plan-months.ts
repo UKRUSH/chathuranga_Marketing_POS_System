@@ -26,6 +26,40 @@ export function deliveryInstallment(plan: MonthlyPlan, deliveryId: string, date:
   };
 }
 
+export type TripBill = {
+  /** What this trip billed: the order's value, or — on a monthly plan — that month's installment. */
+  bill: number;
+  /** Still owed on this bill after the trip (0 when the month was paid now or in advance). */
+  remaining: number;
+  /** Monthly plan only: month number, plan length and what was left on the plan after this trip. */
+  plan: { seq: number | null; months: number; balance: number } | null;
+};
+
+/**
+ * What each completed delivery billed on its trip. A monthly plan's first delivery carries the
+ * whole plan as its delivered value (and later months carry 0), but the crew only collects that
+ * month's installment — the rest is future months, not money owed on the day.
+ */
+export async function tripBills(rows: { id: string; orderId: string; deliveryDate: string; deliveredValue: number; collectedAmount: number; planRemaining: number | null }[]) {
+  const out = new Map<string, TripBill>();
+  const plans = new Map<string, MonthlyPlan | null>();
+  for (const r of rows) {
+    if (r.planRemaining == null) {
+      out.set(r.id, { bill: r.deliveredValue, remaining: round2(Math.max(0, r.deliveredValue - r.collectedAmount)), plan: null });
+      continue;
+    }
+    const rootId = await planRootOf(r.orderId);
+    if (rootId && !plans.has(rootId)) plans.set(rootId, await planMonths(rootId));
+    const plan = rootId ? plans.get(rootId) : null;
+    const row = plan?.rows.find((x) => x.trip?.id === r.id) ?? plan?.rows.find((x) => x.month === r.deliveryDate.slice(0, 7));
+    const usable = row && row.kind !== "skipped" && row.kind !== "sample";
+    const bill = usable ? row.expected : r.collectedAmount;
+    const remaining = usable ? round2(Math.max(0, row.expected - row.paid - row.pending)) : 0;
+    out.set(r.id, { bill, remaining, plan: plan ? { seq: row?.seq ?? null, months: plan.months, balance: r.planRemaining } : null });
+  }
+  return out;
+}
+
 /** The monthly plan an order belongs to (itself, or the original order of a monthly sub-order). */
 export async function planRootOf(orderId: string) {
   const db = await getDb();

@@ -1,6 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import { ChevronRight, FileUp, KeyRound, Lock, Plus, RotateCcw, Search, ShieldAlert, SlidersHorizontal, Truck, UserPlus, UserRound, Users, X } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
@@ -24,6 +23,7 @@ import { requestTime } from "@/lib/now";
 import { cn } from "@/lib/utils";
 import { teamHue } from "../deliveries/delivery-table";
 import { StockTiles, type StockTile } from "../transfers/stock-ui";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Employees" };
 
@@ -176,7 +176,7 @@ async function Employees({ searchParams }: Pick<PageProps<"/employees">, "search
       )}
 
       <Card className="animate-in overflow-hidden">
-        <Form action="/employees" className="emp-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_11rem_12rem_auto]">
+        <LiveForm action="/employees" className="emp-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 md:grid-cols-[1fr_11rem_12rem_auto]">
           <div className="relative col-span-2 md:col-span-1">
             <Search className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-subtle" aria-hidden />
             <Input name="q" type="search" defaultValue={q} placeholder="Search name, code, phone, NIC, username…" aria-label="Search employees" className="pl-11" autoComplete="off" />
@@ -206,7 +206,7 @@ async function Employees({ searchParams }: Pick<PageProps<"/employees">, "search
               </Link>
             )}
           </div>
-        </Form>
+        </LiveForm>
 
         {total > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">

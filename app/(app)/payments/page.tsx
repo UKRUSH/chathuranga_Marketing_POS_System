@@ -1,6 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
 import type { Metadata } from "next";
-import Form from "next/form";
 import Link from "next/link";
 import {
   Banknote,
@@ -43,6 +42,7 @@ import { requestTime } from "@/lib/now";
 import { PAYMENT_METHODS, PAYMENT_SOURCE, PAYMENT_STATUS } from "@/lib/payment-labels";
 import { cn } from "@/lib/utils";
 import { duration, StockTiles, type StockTile, type StockTone } from "../transfers/stock-ui";
+import { LiveForm } from "@/components/live-form";
 
 export const metadata: Metadata = { title: "Payments" };
 
@@ -243,7 +243,7 @@ async function Payments({ searchParams }: Pick<Props, "searchParams">) {
             );
           })}
         </nav>
-        <Form action="/payments" className="pay-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
+        <LiveForm action="/payments" className="pay-toolbar grid grid-cols-2 gap-3 border-b border-border p-4 sm:p-5 xl:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
           {f.status && <input type="hidden" name="status" value={f.status} />}
           <div className="col-span-2 grid gap-1.5 md:col-span-1">
             <Label htmlFor="pq" className="text-xs">
@@ -300,7 +300,7 @@ async function Payments({ searchParams }: Pick<Props, "searchParams">) {
               );
             })}
           </div>
-        </Form>
+        </LiveForm>
 
         {total > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-4 pt-4 text-sm text-subtle sm:px-5">

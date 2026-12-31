@@ -31,6 +31,14 @@ function readCustomer(input: Record<string, unknown>) {
   });
 }
 
+/** A new customer must have an address (older customers without one can still be edited). */
+function newCustomerAddressError(data: CustomerInput): Record<string, string[]> | null {
+  const address = (data.address ?? "").trim();
+  if (!address) return { address: ["Enter the customer's address"] };
+  if (address.length < 5) return { address: ["Enter the full address"] };
+  return null;
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -142,7 +150,10 @@ export async function createCustomer(_prev: FormState, formData: FormData): Prom
   if (!parsed.success) return validationError(parsed.error, values);
   const route = readRoute(auth.user, values);
   const problems =
-    (await checkCustomer(parsed.data)) ?? (route.error ? { routeId: [route.error] } : null) ?? (await checkRoute(route.routeId));
+    newCustomerAddressError(parsed.data) ??
+    (await checkCustomer(parsed.data)) ??
+    (route.error ? { routeId: [route.error] } : null) ??
+    (await checkRoute(route.routeId));
   if (problems) return { status: "error", message: "Please fix the highlighted fields.", fieldErrors: problems, values };
 
   const area = await resolveArea(auth.user, values);
@@ -254,7 +265,7 @@ export async function quickCreateCustomer(
   if (!parsed.success) {
     return { ok: false, fieldErrors: validationError(parsed.error).fieldErrors };
   }
-  const problems = await checkCustomer(parsed.data);
+  const problems = newCustomerAddressError(parsed.data) ?? (await checkCustomer(parsed.data));
   if (problems) return { ok: false, fieldErrors: problems };
   const id = await insertCustomer(auth.user, parsed.data);
   invalidate("customers");

@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ClipboardList, CreditCard, Hash, IdCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, Route as RouteIcon, StickyNote, Store, UserRound, Wallet } from "lucide-react";
+import { CircleCheck, ClipboardList, CreditCard, PackageCheck, Hash, IdCard, MapPin, Pencil, Phone, Plus, Power, PowerOff, Route as RouteIcon, StickyNote, Store, UserRound, Wallet } from "lucide-react";
 import { AccessDenied } from "@/components/access-denied";
 import { ActionButton } from "@/components/action-button";
 import { Alert } from "@/components/ui/alert";
@@ -17,7 +17,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { CardSkeleton, Skeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { authorize } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
-import { customerDeliveryBills, customerTotals, getCustomer } from "@/lib/data/customers";
+import { customerDeliveryBills, customerProducts, customerTotals, getCustomer } from "@/lib/data/customers";
 import { customerRoute } from "@/lib/data/routes";
 import { listOrders, ORDER_PAGE_SIZE } from "@/lib/data/orders";
 import { customerPlans } from "@/lib/data/installments";
@@ -26,6 +26,8 @@ import { firstParam, parsePage } from "@/lib/data/search";
 import { formatDate, formatMoney, todayIso } from "@/lib/format";
 import { PLAN_STATE } from "@/lib/installment-labels";
 import { formatPhone } from "@/lib/phone";
+import { formatQty } from "@/lib/products";
+import { Table, TBody, TD, TH, THead, TR } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { describeVisit } from "@/lib/route-labels";
 import { setCustomerActive } from "../actions";
@@ -87,6 +89,7 @@ async function Customer({ params, searchParams }: Props) {
   const remaining = totals ? Math.round((totals.billed - totals.paid) * 100) / 100 : 0;
   const tiles: { label: string; value: string; icon: typeof Phone; tone?: "bad" | "good" }[] = [
     { label: "Orders", value: String(stats.orders), icon: ClipboardList },
+    { label: `Completed orders (of ${stats.orders})`, value: String(stats.delivered), icon: CircleCheck, tone: stats.delivered ? ("good" as const) : undefined },
     ...(totals
       ? [
           // Billed − paid = remaining, so the three always add up.
@@ -149,7 +152,7 @@ async function Customer({ params, searchParams }: Props) {
 
       <PackageHistory state={packages} manage={can(user.role,"samples.manage")}/>
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={cn("grid grid-cols-2 gap-4", tiles.length > 4 ? "lg:grid-cols-5" : "lg:grid-cols-4")}>
         {tiles.map(({ label, value, icon: Icon, tone }) => (
           <Card key={label} className="animate-in">
             <CardContent className="flex items-center gap-3 p-4">
@@ -239,6 +242,11 @@ async function Customer({ params, searchParams }: Props) {
           <Suspense fallback={<TableSkeleton rows={4} />}>
             <CustomerOrders customerId={c.id} page={parsePage(sp.page)} canSeeOrders={can(user.role, "orders.view")} />
           </Suspense>
+          {can(user.role, "orders.view") && (
+            <Suspense fallback={<TableSkeleton rows={4} />}>
+              <CustomerProducts customerId={c.id} />
+            </Suspense>
+          )}
           {(can(user.role, "delivery.view") || can(user.role, "payments.view") || can(user.role, "orders.view")) && (
             <Suspense fallback={<TableSkeleton rows={3} />}>
               <DeliveryBills customerId={c.id} showMoney={can(user.role, "payments.view") || can(user.role, "payments.collect")} />
@@ -277,6 +285,57 @@ async function CustomerOrders({ customerId, page, canSeeOrders }: { customerId: 
   );
 }
 
+/** All products the customer received, with how many completed orders each came in. */
+async function CustomerProducts({ customerId }: { customerId: string }) {
+  const { rows, orders } = await customerProducts(customerId);
+  const items = rows.length;
+  return (
+    <Card className="animate-in overflow-hidden">
+      <CardHeader className="pb-4 sm:pb-4">
+        <CardTitle className="flex items-center gap-2">
+          <PackageCheck className="size-4 text-primary" aria-hidden /> Products bought · completed orders
+        </CardTitle>
+        <CardDescription>
+          Every product delivered to this customer (monthly deliveries included): in how many completed orders it came and how much in total.
+        </CardDescription>
+      </CardHeader>
+      {items === 0 ? (
+        <EmptyState icon={PackageCheck} title="No completed orders yet" />
+      ) : (
+        <Table aria-label="Products bought">
+          <THead>
+            <TR className="hover:bg-transparent">
+              <TH>Product</TH>
+              <TH className="text-right">Completed orders</TH>
+              <TH className="text-right">Quantity</TH>
+              <TH className="text-right">Last delivered</TH>
+            </TR>
+          </THead>
+          <TBody>
+            {rows.map((r) => (
+              <TR key={r.productId + r.unit}>
+                <TD>
+                  <span className="font-semibold">{r.name}</span>
+                  {r.sku && <span className="block font-mono text-xs text-subtle">{r.sku}</span>}
+                </TD>
+                <TD className="text-right font-bold tabular-nums">{r.orders}</TD>
+                <TD className="text-right tabular-nums">{formatQty(r.quantity, r.unit)}</TD>
+                <TD className="text-right whitespace-nowrap">{r.lastAt ? formatDate(r.lastAt) : "—"}</TD>
+              </TR>
+            ))}
+          </TBody>
+          <tfoot>
+            <tr className="border-t-2 border-border bg-(--surface-muted-bg) font-bold">
+              <td className="px-4 py-3 first:pl-6">All products · {items} product{items === 1 ? "" : "s"}</td>
+              <td className="px-4 py-3 text-right tabular-nums">{orders} completed order{orders === 1 ? "" : "s"}</td>
+              <td className="px-4 py-3 last:pr-6" colSpan={2} />
+            </tr>
+          </tfoot>
+        </Table>
+      )}
+    </Card>
+  );
+}
 
 async function DeliveryBills({ customerId, showMoney }: { customerId: string; showMoney: boolean }) {
   const bills = await customerDeliveryBills(customerId, 10);

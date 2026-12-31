@@ -41,7 +41,7 @@ export async function fullTripReport(vehicleId: string, date: string) {
     })
     .filter((r) => r.loaded || r.sold || r.returned)
     .sort((a, b) => a.name.localeCompare(b.name));
-  const deliveredValue = r2(deliveries.reduce((s, d) => s + d.deliveredValue, 0));
+  const deliveredValue = r2(deliveries.reduce((s, d) => s + d.billValue, 0));
   const completed = deliveries.filter((d) => d.status !== "failed").length;
   const paid = r2(deliveries.reduce((t, d) => t + d.collectedAmount, 0));
   const by = (c: "food" | "fuel" | "other") => r2(expenses.filter((e) => e.category === c).reduce((t, e) => t + e.amount, 0));
@@ -58,7 +58,7 @@ export async function fullTripReport(vehicleId: string, date: string) {
     failed: deliveries.length - completed,
     deliveredValue,
     paid,
-    remaining: r2(deliveredValue - paid),
+    remaining: r2(deliveries.reduce((t, d) => t + (d.status === "failed" ? 0 : d.remaining), 0)),
     expenses,
     expenseBy: { fuel: by("fuel"), food: by("food"), other: by("other") },
     expenseTotal,
