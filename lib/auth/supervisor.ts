@@ -9,11 +9,12 @@ import { can } from "./permissions";
 /**
  * On-the-spot approval by a supervisor: the team leader (or an admin) types their own username
  * and password on the seller's phone. Wrong passwords count towards the normal sign-in lockout,
- * so this can't be used to guess passwords.
+ * so this can't be used to guess passwords. With no team (office counter sales) only an admin
+ * can approve.
  */
 export async function verifySupervisor(
   input: { username: string; password: string },
-  teamId: string,
+  teamId: string | null,
   purpose: string,
 ): Promise<{ ok: true; user: { id: string; fullName: string } } | { ok: false; error: string }> {
   const username = String(input.username ?? "").trim().toLowerCase();
@@ -64,6 +65,7 @@ export async function verifySupervisor(
   if (!can(user.role, "discounts.authorize")) return { ok: false, error: `${user.fullName} can't approve this.` };
   // Admins can approve for any team; a team leader only for their own team.
   if (!can(user.role, "users.manage")) {
+    if (!teamId) return { ok: false, error: `${user.fullName} can't approve this — an admin must.` };
     const [member] = await db
       .select({ role: schema.teamMembers.role })
       .from(schema.teamMembers)

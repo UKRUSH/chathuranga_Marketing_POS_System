@@ -12,6 +12,7 @@ import {
   Route,
   ScrollText,
   ShieldCheck,
+  ShoppingCart,
   Store,
   Truck,
   UserRound,
@@ -67,6 +68,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     title: "Sales & Money",
     items: [
+      { label: "Counter Sale", href: "/counter-sale", icon: ShoppingCart, permissions: ["counter.sell"], part: 7 },
       { label: "Payments", href: "/payments", icon: CreditCard, permissions: ["payments.view", "payments.collect"], part: 8, match: ["/cash-handovers", "/refunds"] },
       // The delivery team (delivery.update) sees the reports about their own vehicle.
       { label: "Reports", href: "/reports", icon: FileBarChart2, permissions: ["reports.view", "reports.financial", "delivery.update"], part: 9 },

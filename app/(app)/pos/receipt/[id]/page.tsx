@@ -25,7 +25,7 @@ export default function ReceiptPage({ params }: Props) {
 
 async function ReceiptScreen({ params }: Pick<Props, "params">) {
   const user = await requireUser();
-  if (!can(user.role, "pos.use") && !can(user.role, "sales.view")) return <AccessDenied />;
+  if (!can(user.role, "pos.use") && !can(user.role, "sales.view") && !can(user.role, "counter.sell")) return <AccessDenied />;
   const { id } = await params;
   const sale = await getSale(id, user);
   if (!sale) notFound();

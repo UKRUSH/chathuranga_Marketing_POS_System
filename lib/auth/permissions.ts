@@ -110,6 +110,7 @@ export const PERMISSION_GROUPS = [
     part: 7,
     permissions: {
       "pos.use": "Sell with the POS",
+      "counter.sell": "Sell from warehouse stock at the office counter",
       "discounts.authorize": "Authorize discounts above the rep limit",
       "sales.view": "View sales and invoices",
     },
@@ -160,6 +161,7 @@ const DEFAULT_ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
     "orders.manage",
     "delivery.view",
     "delivery.manage",
+    "counter.sell",
     "sales.view",
     "payments.view",
     "payments.manage",

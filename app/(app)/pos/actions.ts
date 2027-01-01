@@ -11,7 +11,7 @@ import { verifySupervisor } from "@/lib/auth/supervisor";
 import { getMyTeam } from "@/lib/data/delivery";
 import { getDb, schema, type Transaction } from "@/lib/db";
 import { formatMoney, todayIso } from "@/lib/format";
-import { StockError } from "@/lib/inventory";
+import { postMovement, StockError } from "@/lib/inventory";
 import { assertCreditLimit, createPayment, PaymentError, salePayments } from "@/lib/payments";
 import { formatPhone } from "@/lib/phone";
 import { lineFloor, round2, saleTotals } from "@/lib/pos-pricing";
@@ -25,15 +25,20 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 class SaleError extends Error {}
 
-function refresh(vehicleId: string, saleId?: string) {
+function refresh(vehicleId: string | null, saleId?: string) {
   invalidate("money", "stock", "customers", "notifications");
   revalidatePath("/pos", "layout");
   revalidatePath("/sales", "layout");
-  revalidatePath("/vehicles", "layout");
-  revalidatePath("/teams", "layout");
   revalidatePath("/customers", "layout");
   revalidatePath("/dashboard");
-  revalidatePath(`/vehicles/${vehicleId}/stock`);
+  if (vehicleId) {
+    revalidatePath("/vehicles", "layout");
+    revalidatePath("/teams", "layout");
+    revalidatePath(`/vehicles/${vehicleId}/stock`);
+  } else {
+    revalidatePath("/counter-sale");
+    revalidatePath("/inventory", "layout");
+  }
   if (saleId) revalidatePath(`/sales/${saleId}`);
 }
 
@@ -56,7 +61,8 @@ async function sellingVehicle(user: CurrentUser, vehicleId: string) {
 /* ------------------------------------------------------------------ */
 
 export type SaleInput = {
-  vehicleId: string;
+  /** Null = office counter sale from warehouse stock (needs "counter.sell"). */
+  vehicleId: string | null;
   customerId: string | null;
   walkInName: string;
   lines: { productId: string; quantity: string; unitPrice: string; discount: string }[];
@@ -75,18 +81,24 @@ export type SaleInput = {
 };
 
 /**
- * Completes a sale from the vehicle's stock in one transaction: prices and discounts are checked
- * again here, every product row on the vehicle is locked, nothing held for orders can be sold,
- * and the stock leaves the vehicle. A discount over the seller's limit needs a team leader.
- * Returns `data.code = "approval"` when the team leader's approval is missing.
+ * Completes a sale in one transaction: prices and discounts are checked again here, every product
+ * row is locked, nothing held for orders can be sold, and the stock leaves the vehicle — or, for
+ * an office counter sale (no vehicle), the warehouse. A discount over the seller's limit needs a
+ * team leader (counter sales: an admin). Returns `data.code = "approval"` when that approval is missing.
  */
 export async function completeSale(input: SaleInput): Promise<FormState> {
-  const auth = await authorizeAction("pos.use");
+  const counter = input.vehicleId == null;
+  const auth = await authorizeAction(counter ? "counter.sell" : "pos.use");
   if (!auth.ok) return { status: "error", message: auth.error };
   const user = auth.user;
-  if (!UUID_RE.test(String(input.vehicleId))) return { status: "error", message: "Choose the vehicle you're selling from." };
-  const vehicle = await sellingVehicle(user, input.vehicleId);
-  if (!vehicle) return { status: "error", message: "You can only sell from your own team's vehicle." };
+  let vehicle: Awaited<ReturnType<typeof sellingVehicle>> = null;
+  if (input.vehicleId != null) {
+    if (!UUID_RE.test(String(input.vehicleId))) return { status: "error", message: "Choose the vehicle you're selling from." };
+    vehicle = await sellingVehicle(user, input.vehicleId);
+    if (!vehicle) return { status: "error", message: "You can only sell from your own team's vehicle." };
+  }
+  const vehicleId = vehicle ? input.vehicleId : null;
+  const approverName = counter ? "an admin" : "your team leader";
 
   const raw = Array.isArray(input.lines) ? input.lines : [];
   if (!raw.length) return { status: "error", message: "The cart is empty." };
@@ -243,11 +255,11 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
       if (!input.approval?.username) {
         return {
           status: "error",
-          message: `A ${totals.discountPercent}% discount is over your ${settings.repDiscountLimitPercent}% limit — your team leader must approve it.`,
+          message: `A ${totals.discountPercent}% discount is over your ${settings.repDiscountLimitPercent}% limit — ${approverName} must approve it.`,
           data: { code: "approval" },
         };
       }
-      const check = await verifySupervisor(input.approval, vehicle.teamId, `a ${totals.discountPercent}% discount`);
+      const check = await verifySupervisor(input.approval, vehicle?.teamId ?? null, `a ${totals.discountPercent}% discount`);
       if (!check.ok) return { status: "error", message: check.error, data: { code: "approval" } };
       approver = check.user;
     }
@@ -258,24 +270,35 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
   let saleId = "";
   try {
     saleId = await db.transaction(async (tx) => {
-      const [pendingReturn] = await tx
-        .select({ number: schema.vehicleReturns.number })
-        .from(schema.vehicleReturns)
-        .where(and(eq(schema.vehicleReturns.vehicleId, input.vehicleId), eq(schema.vehicleReturns.status, "pending")));
-      if (pendingReturn) throw new SaleError(`The end-of-day return ${pendingReturn.number} is being checked — no more sales from this vehicle today.`);
+      if (vehicleId) {
+        const [pendingReturn] = await tx
+          .select({ number: schema.vehicleReturns.number })
+          .from(schema.vehicleReturns)
+          .where(and(eq(schema.vehicleReturns.vehicleId, vehicleId), eq(schema.vehicleReturns.status, "pending")));
+        if (pendingReturn) throw new SaleError(`The end-of-day return ${pendingReturn.number} is being checked — no more sales from this vehicle today.`);
+      }
 
       // Lock every product row first and check free stock, so a refused sale doesn't use up an invoice number.
       const sorted = [...lines].sort((a, b) => a.productId.localeCompare(b.productId));
-      const stock = await tx
-        .select({ productId: schema.vehicleStock.productId, onHand: schema.vehicleStock.onHand, reserved: schema.vehicleStock.reserved })
-        .from(schema.vehicleStock)
-        .where(and(eq(schema.vehicleStock.vehicleId, input.vehicleId), inArray(schema.vehicleStock.productId, sorted.map((l) => l.productId))))
-        .orderBy(asc(schema.vehicleStock.productId))
-        .for("update");
+      const productIds = sorted.map((l) => l.productId);
+      const stock = vehicleId
+        ? await tx
+            .select({ productId: schema.vehicleStock.productId, onHand: schema.vehicleStock.onHand, reserved: schema.vehicleStock.reserved })
+            .from(schema.vehicleStock)
+            .where(and(eq(schema.vehicleStock.vehicleId, vehicleId), inArray(schema.vehicleStock.productId, productIds)))
+            .orderBy(asc(schema.vehicleStock.productId))
+            .for("update")
+        : await tx
+            .select({ productId: schema.warehouseStock.productId, onHand: schema.warehouseStock.onHand, reserved: schema.warehouseStock.reserved })
+            .from(schema.warehouseStock)
+            .where(inArray(schema.warehouseStock.productId, productIds))
+            .orderBy(asc(schema.warehouseStock.productId))
+            .for("update");
+      const place = vehicle ? `on ${vehicle.registrationNo}` : "in the warehouse";
       const free = new Map(stock.map((r) => [r.productId, roundQty(r.onHand - r.reserved)]));
       const short = sorted
         .filter((l) => (free.get(l.productId) ?? 0) < l.quantity)
-        .map((l) => `"${l.productName}" — only ${formatQty(Math.max(0, free.get(l.productId) ?? 0), l.unit)} free on ${vehicle.registrationNo}`);
+        .map((l) => `"${l.productName}" — only ${formatQty(Math.max(0, free.get(l.productId) ?? 0), l.unit)} free ${place}`);
       if (short.length) throw new StockError(`Not enough stock: ${short.join("; ")}.`);
 
       const number = await nextInvoiceNumber(tx);
@@ -284,8 +307,8 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
         .insert(schema.sales)
         .values({
           number,
-          vehicleId: input.vehicleId,
-          teamId: vehicle.teamId,
+          vehicleId,
+          teamId: vehicle?.teamId ?? null,
           sellerId: user.id,
           sellerName: user.fullName,
           customerId: customer?.id ?? null,
@@ -320,15 +343,16 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
         })),
       );
       for (const l of sorted) {
-        await postVehicleMovement(tx, {
-          vehicleId: input.vehicleId,
+        const movement = {
           productId: l.productId,
-          type: "sale",
+          type: "sale" as const,
           quantity: -l.quantity,
           reference: { type: "sale", id: sale.id, number },
           note: customer?.name ?? (walkIn || null),
           actor: user,
-        });
+        };
+        if (vehicleId) await postVehicleMovement(tx, { ...movement, vehicleId });
+        else await postMovement(tx, movement);
       }
       if (customer && onAccount > 0.005) await assertCreditLimit(tx, customer.id, onAccount);
       if (paidNow > 0) {
@@ -336,10 +360,11 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
           customerId: customer?.id ?? null,
           method: method === "card" ? "card" : "cash",
           amount: paidNow,
-          source: "pos",
+          // Counter takings are received at the office, so there's no cash hand-over.
+          source: counter ? "office" : "pos",
           collector: user,
-          teamId: vehicle.teamId,
-          vehicleId: input.vehicleId,
+          teamId: vehicle?.teamId ?? null,
+          vehicleId,
           referenceNo: method === "card" ? String(input.cardReference ?? "").trim().slice(0, 60) || null : null,
           allocations: [{ saleId: sale.id, amount: paidNow }],
         });
@@ -363,10 +388,10 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
           entityId: sale.id,
           summary: `Sold ${number} to ${customer?.name ?? (walkIn || "a walk-in customer")} for ${formatMoney(totals.total)} (${
             onAccount > 0.005 ? `${paidNow > 0 ? `${formatMoney(paidNow)} ${method} + ` : ""}${formatMoney(onAccount)} on account` : method
-          }) from ${vehicle.registrationNo}${
+          }) ${vehicle ? `from ${vehicle.registrationNo}` : "at the office counter"}${
             approver ? ` — ${totals.discountPercent}% discount approved by ${approver.fullName}` : ""
           }`,
-          metadata: { total: totals.total, discountPercent: totals.discountPercent, lines: lines.length, approvedBy: approver?.id ?? null, customerPhone: customer ? formatPhone(customer.phone) : null },
+          metadata: { counter, total: totals.total, discountPercent: totals.discountPercent, lines: lines.length, approvedBy: approver?.id ?? null, customerPhone: customer ? formatPhone(customer.phone) : null },
         },
         tx,
       );
@@ -376,7 +401,7 @@ export async function completeSale(input: SaleInput): Promise<FormState> {
     if (error instanceof SaleError || error instanceof StockError || error instanceof PaymentError) return { status: "error", message: error.message };
     throw error;
   }
-  refresh(input.vehicleId, saleId);
+  refresh(vehicleId, saleId);
   return { status: "success", message: "Sale complete.", data: { saleId } };
 }
 
@@ -398,7 +423,9 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
   const auth = await authorizeAction();
   if (!auth.ok) return { status: "error", message: auth.error };
   const user = auth.user;
-  if (!can(user.role, "pos.use") && !can(user.role, "discounts.authorize")) return { status: "error", message: "You don't have permission to do this." };
+  if (!can(user.role, "pos.use") && !can(user.role, "discounts.authorize") && !can(user.role, "counter.sell")) {
+    return { status: "error", message: "You don't have permission to do this." };
+  }
   const reason = String(reasonInput ?? "").trim();
   if (reason.length < 3) return { status: "error", message: "Give a reason for voiding." };
   if (!UUID_RE.test(id)) return { status: "error", message: "Sale not found." };
@@ -406,16 +433,23 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
   const [sale] = await db.select().from(schema.sales).where(eq(schema.sales.id, id));
   if (!sale) return { status: "error", message: "Sale not found." };
 
-  // Who may ask: the seller, the team (leader) or an admin.
+  // Who may ask: the seller, the team (leader) or an admin. Counter sales: the seller or an admin.
+  const counter = sale.vehicleId == null;
+  const admin = can(user.role, "users.manage");
   const mine = await getMyTeam(user);
-  const allowed = sale.sellerId === user.id || mine?.teamId === sale.teamId || can(user.role, "users.manage");
-  if (!allowed) return { status: "error", message: "You can only void your own team's sales." };
+  const ownTeam = sale.teamId != null && mine?.teamId === sale.teamId;
+  const allowed = counter
+    ? admin || (can(user.role, "counter.sell") && sale.sellerId === user.id)
+    : (can(user.role, "pos.use") || can(user.role, "discounts.authorize")) && (sale.sellerId === user.id || ownTeam || admin);
+  if (!allowed) return { status: "error", message: counter ? "You can only void your own counter sales." : "You can only void your own team's sales." };
 
   let approver: { id: string; fullName: string };
-  if (can(user.role, "discounts.authorize") && (can(user.role, "users.manage") || (mine?.teamId === sale.teamId && mine.role === "leader"))) {
+  if (can(user.role, "discounts.authorize") && (admin || (ownTeam && mine?.role === "leader"))) {
     approver = { id: user.id, fullName: user.fullName };
   } else {
-    if (!approval?.username) return { status: "error", message: "Your team leader must approve voiding this sale.", data: { code: "approval" } };
+    if (!approval?.username) {
+      return { status: "error", message: `${counter ? "An admin" : "Your team leader"} must approve voiding this sale.`, data: { code: "approval" } };
+    }
     const check = await verifySupervisor(approval, sale.teamId, `voiding ${sale.number}`);
     if (!check.ok) return { status: "error", message: check.error, data: { code: "approval" } };
     approver = check.user;
@@ -427,7 +461,7 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
       if (locked.status !== "completed") throw new SaleError("This sale is already voided.");
       const saleDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo" }).format(locked.createdAt);
       if (saleDay !== todayIso()) throw new SaleError("Only today's sales can be voided. Older sales are handled as customer returns (Part 8).");
-      const [returnAfter] = await tx
+      const [returnAfter] = !locked.vehicleId ? [] : await tx
         .select({ number: schema.vehicleReturns.number, status: schema.vehicleReturns.status })
         .from(schema.vehicleReturns)
         .where(
@@ -445,21 +479,24 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
       }
       // The till payment is handed back with the void; anything paid later must be refunded instead.
       for (const { payment } of await salePayments(tx, id)) {
-        if (payment.source !== "pos") throw new SaleError(`Payment ${payment.number} was recorded against this invoice later — refund it instead of voiding.`);
+        // A counter sale's till payment was written in the sale's own transaction (same now()).
+        const tillPayment = locked.vehicleId ? payment.source === "pos" : payment.source === "office" && payment.createdAt.getTime() === locked.createdAt.getTime();
+        if (!tillPayment) throw new SaleError(`Payment ${payment.number} was recorded against this invoice later — refund it instead of voiding.`);
         if (payment.handoverId) throw new SaleError(`Its cash is already in hand-over — refund the customer instead of voiding.`);
         await tx.update(schema.payments).set({ status: "voided", verificationNote: `Sale ${locked.number} voided` }).where(eq(schema.payments.id, payment.id));
       }
       const items = await tx.select().from(schema.saleItems).where(eq(schema.saleItems.saleId, id));
       for (const item of [...items].sort((a, b) => a.productId.localeCompare(b.productId))) {
-        await postVehicleMovement(tx, {
-          vehicleId: locked.vehicleId,
+        const movement = {
           productId: item.productId,
-          type: "sale_void",
+          type: "sale_void" as const,
           quantity: item.quantity,
           reference: { type: "sale", id, number: locked.number },
           note: `Voided: ${reason.slice(0, 200)}`,
           actor: user,
-        });
+        };
+        if (locked.vehicleId) await postVehicleMovement(tx, { ...movement, vehicleId: locked.vehicleId });
+        else await postMovement(tx, movement);
       }
       const now = new Date();
       await tx
@@ -485,5 +522,5 @@ export async function voidSale(id: string, reasonInput: string, approval?: { use
   refresh(sale.vehicleId, id);
   invalidate("money", "stock", "customers", "notifications");
   revalidatePath("/payments", "layout");
-  return { status: "success", message: `${sale.number} voided — the goods are back on the vehicle.` };
+  return { status: "success", message: `${sale.number} voided — the goods are back ${sale.vehicleId ? "on the vehicle" : "in the warehouse"}.` };
 }

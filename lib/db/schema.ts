@@ -1244,12 +1244,10 @@ export const sales = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     /** INV-2026-000001 */
     number: text("number").notNull(),
-    vehicleId: uuid("vehicle_id")
-      .notNull()
-      .references(() => vehicles.id, { onDelete: "restrict" }),
-    teamId: uuid("team_id")
-      .notNull()
-      .references(() => teams.id, { onDelete: "restrict" }),
+    /** Null for an office counter sale (sold from the warehouse). */
+    vehicleId: uuid("vehicle_id").references(() => vehicles.id, { onDelete: "restrict" }),
+    /** Null for an office counter sale. */
+    teamId: uuid("team_id").references(() => teams.id, { onDelete: "restrict" }),
     sellerId: uuid("seller_id").references(() => users.id, { onDelete: "set null" }),
     sellerName: text("seller_name").notNull(),
     /** Null for a walk-in customer. */

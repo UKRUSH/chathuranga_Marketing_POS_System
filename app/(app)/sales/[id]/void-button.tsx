@@ -11,7 +11,8 @@ import { Input, Textarea } from "@/components/ui/input";
 import { voidSale } from "../../pos/actions";
 
 /** Void today's sale: a reason, and the team leader's approval unless you are the approver. */
-export function VoidButton({ id, number, needsApproval }: { id: string; number: string; needsApproval: boolean }) {
+export function VoidButton({ id, number, needsApproval, counter = false }: { id: string; number: string; needsApproval: boolean; counter?: boolean }) {
+  const approver = counter ? "Admin" : "Team leader";
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [showApproval, setShowApproval] = useState(needsApproval);
@@ -42,7 +43,7 @@ export function VoidButton({ id, number, needsApproval }: { id: string; number: 
       <Button variant="destructive-outline" size="sm" onClick={() => setOpen(true)}>
         <Ban /> Void
       </Button>
-      <Dialog open={open} onClose={() => !pending && setOpen(false)} title={`Void ${number}?`} description="The goods go back on the vehicle and the invoice is marked VOID. Only today's sales can be voided.">
+      <Dialog open={open} onClose={() => !pending && setOpen(false)} title={`Void ${number}?`} description={`The goods go back ${counter ? "to the warehouse" : "on the vehicle"} and the invoice is marked VOID. Only today's sales can be voided.`}>
         <div className="grid gap-4">
           {error && <Alert variant="error">{error}</Alert>}
           <Field id="void-reason" label="Reason" required>
@@ -51,11 +52,11 @@ export function VoidButton({ id, number, needsApproval }: { id: string; number: 
           {showApproval && (
             <div className="grid gap-3 rounded-lg border border-warning/50 bg-warning/10 p-3">
               <p className="flex items-center gap-2 text-sm font-semibold">
-                <ShieldCheck className="size-4" /> Team leader approval
+                <ShieldCheck className="size-4" /> {approver} approval
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
-                <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Leader's username" aria-label="Team leader username" autoComplete="off" autoCapitalize="none" />
-                <Input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" aria-label="Team leader password" autoComplete="off" />
+                <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={`${approver}'s username`} aria-label={`${approver} username`} autoComplete="off" autoCapitalize="none" />
+                <Input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder="Password" aria-label={`${approver} password`} autoComplete="off" />
               </div>
             </div>
           )}

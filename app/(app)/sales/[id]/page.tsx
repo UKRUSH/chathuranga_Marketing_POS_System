@@ -54,15 +54,23 @@ async function Sale({ params }: Pick<Props, "params">) {
   const voided = s.status === "voided";
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Colombo" }).format(s.createdAt) === todayIso();
   const mine = await getMyTeam(user);
-  const selfApprove = can(user.role, "discounts.authorize") && (can(user.role, "users.manage") || (mine?.teamId === s.teamId && mine.role === "leader"));
-  const canVoid = !voided && today && (can(user.role, "pos.use") || selfApprove) && (s.sellerId === user.id || mine?.teamId === s.teamId || can(user.role, "users.manage"));
+  const counter = !s.vehicleId;
+  const admin = can(user.role, "users.manage");
+  const ownTeam = !!s.teamId && mine?.teamId === s.teamId;
+  const selfApprove = can(user.role, "discounts.authorize") && (admin || (ownTeam && mine?.role === "leader"));
+  const canVoid =
+    !voided &&
+    today &&
+    (counter
+      ? admin || (can(user.role, "counter.sell") && s.sellerId === user.id)
+      : (can(user.role, "pos.use") || selfApprove) && (s.sellerId === user.id || ownTeam || admin));
   const showCost = canSeeCost(user.role);
 
   return (
     <>
       {voided && (
         <Alert variant="error" title="Voided">
-          {s.voidReason} — by {s.voidedByName}, approved by {s.voidApprovedByName}, {formatDateTime(s.voidedAt)}. The goods went back on the vehicle.
+          {s.voidReason} — by {s.voidedByName}, approved by {s.voidApprovedByName}, {formatDateTime(s.voidedAt)}. {counter ? "The goods went back to the warehouse." : "The goods went back on the vehicle."}
         </Alert>
       )}
       <Card className="animate-in">
@@ -75,7 +83,7 @@ async function Sale({ params }: Pick<Props, "params">) {
             <p className="text-sm text-subtle">{formatDateTime(s.createdAt)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {canVoid && <VoidButton id={s.id} number={s.number} needsApproval={!selfApprove} />}
+            {canVoid && <VoidButton id={s.id} number={s.number} needsApproval={!selfApprove} counter={counter} />}
             <Link href={`/pos/receipt/${s.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
               <Printer /> Receipt
             </Link>
@@ -191,9 +199,15 @@ async function Sale({ params }: Pick<Props, "params">) {
               <div className="flex gap-3">
                 <Truck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
                 <div>
-                  <dt className="text-xs font-semibold text-subtle">Team & vehicle</dt>
+                  <dt className="text-xs font-semibold text-subtle">{registrationNo ? "Team & vehicle" : "Sold from"}</dt>
                   <dd>
-                    {teamName} · <span className="font-mono">{registrationNo}</span>
+                    {registrationNo ? (
+                      <>
+                        {teamName} · <span className="font-mono">{registrationNo}</span>
+                      </>
+                    ) : (
+                      "Office counter (warehouse stock)"
+                    )}
                   </dd>
                 </div>
               </div>

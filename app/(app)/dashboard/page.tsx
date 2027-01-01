@@ -23,6 +23,8 @@ import {
   PackageX,
   TriangleAlert,
   ShieldAlert,
+  ShoppingCart,
+  Store,
   UserCheck,
   Users,
   Wifi,
@@ -49,6 +51,7 @@ import { can, PERMISSION_GROUPS, ROLE_INFO } from "@/lib/auth/permissions";
 import { viewerOf } from "@/lib/cache";
 import * as cached from "@/lib/data/cached";
 import { isTeamScoped } from "@/lib/data/delivery";
+import { counterDaySales } from "@/lib/data/pos";
 import { canUseVehicleStock } from "@/lib/vehicle-stock-labels";
 import { formatMoney, todayIso } from "@/lib/format";
 import { formatQty, roundQty } from "@/lib/products";
@@ -178,6 +181,9 @@ async function LiveDashboard() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
           <div className="grid min-w-0 content-start gap-6 lg:col-span-3">
             <Suspense fallback={null}>
+              <CounterSaleCard />
+            </Suspense>
+            <Suspense fallback={null}>
               <SalesCard />
             </Suspense>
             <Suspense fallback={null}>
@@ -224,6 +230,12 @@ function quickActions(role: Parameters<typeof can>[0]): QuickAction[] {
       href: "/orders/new",
       label: "New order",
       icon: Plus,
+    },
+    {
+      show: can(role, "counter.sell"),
+      href: "/counter-sale",
+      label: "Counter sale",
+      icon: ShoppingCart,
     },
     {
       show: can(role, "delivery.manage"),
@@ -711,6 +723,39 @@ async function DeliverySummary() {
             ))}
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Office counter: sell products straight from warehouse stock (permission "counter.sell"). */
+async function CounterSaleCard() {
+  const user = await requireUser();
+  if (!can(user.role, "counter.sell")) return null;
+  const day = await counterDaySales(todayIso());
+  return (
+    <Card className="animate-in">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div className="grid gap-1">
+          <CardTitle>Counter sale</CardTitle>
+          <CardDescription>Sell products from inventory at the office</CardDescription>
+        </div>
+        <Link href="/counter-sale" className={buttonVariants({ size: "sm" })}>
+          <ShoppingCart /> Sell now
+        </Link>
+      </CardHeader>
+      <CardContent className="grid gap-3 sm:grid-cols-2">
+        <div className="surface-muted flex items-center gap-3 rounded-lg p-3.5">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
+            <Store className="size-5" aria-hidden />
+          </span>
+          <span className="grid leading-tight">
+            <span className="text-2xl font-extrabold tabular-nums">{formatMoney(day.value)}</span>
+            <span className="text-xs text-subtle">
+              sold at the counter today · {day.count} invoice{day.count === 1 ? "" : "s"}
+            </span>
+          </span>
+        </div>
       </CardContent>
     </Card>
   );

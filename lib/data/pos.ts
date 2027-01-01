@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, ilike, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 import type { CurrentUser, UserScope } from "@/lib/auth/dal";
 import { can } from "@/lib/auth/permissions";
 import { getDb, schema } from "@/lib/db";
@@ -67,6 +67,170 @@ export async function posProducts(vehicleId: string) {
 
 export type PosProduct = Awaited<ReturnType<typeof posProducts>>[number];
 
+/** Office counter: active products with free warehouse stock (on hand − reserved for orders). */
+export async function counterProducts() {
+  const db = await getDb();
+  const ws = schema.warehouseStock;
+  const rows = await db
+    .select({
+      id: p.id,
+      name: p.name,
+      sku: p.sku,
+      barcode: p.barcode,
+      unit: p.unit,
+      sellingPrice: p.sellingPrice,
+      minSellingPrice: p.minSellingPrice,
+      free: sql<number>`${ws.onHand} - ${ws.reserved}`.mapWith(Number),
+      coverFileId: sql<string | null>`(select ${schema.productImages.fileId} from ${schema.productImages} where ${schema.productImages.productId} = ${p.id} order by ${schema.productImages.sortOrder} limit 1)`,
+    })
+    .from(ws)
+    .innerJoin(p, eq(p.id, ws.productId))
+    .where(and(gt(sql`${ws.onHand} - ${ws.reserved}`, 0), eq(p.isActive, true)))
+    .orderBy(asc(p.name));
+  const ranges = await unitRangesFor(rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, unitRanges: ranges.get(r.id) ?? [] }));
+}
+
+/** Today's counter sales (no vehicle) — for the counter page header. */
+export async function counterDaySales(date: string) {
+  const db = await getDb();
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)`.mapWith(Number),
+      value: sql<number>`coalesce(sum(${s.total}), 0)`.mapWith(Number),
+      cash: sql<number>`coalesce(sum(${s.total}) filter (where ${s.paymentMethod} = 'cash'), 0)`.mapWith(Number),
+    })
+    .from(s)
+    .where(and(sql`${s.vehicleId} is null`, eq(s.status, "completed"), sql`${colomboDay(s.createdAt)} = ${date}::date`));
+  return row;
+}
+
+export const COUNTER_PAGE_SIZE = 25;
+
+export type CounterFilters = { q?: string; status?: string; method?: string; seller?: string; from?: string; to?: string; page: number };
+
+function counterWhere(f: Omit<CounterFilters, "page">, withStatus = true) {
+  const where: SQL[] = [sql`${s.vehicleId} is null`];
+  if (withStatus && (f.status === "completed" || f.status === "voided")) where.push(eq(s.status, f.status));
+  if (f.method === "cash" || f.method === "card" || f.method === "credit") where.push(eq(s.paymentMethod, f.method));
+  if (f.seller && UUID_RE.test(f.seller)) where.push(eq(s.sellerId, f.seller));
+  if (f.from && DATE_RE.test(f.from)) where.push(gte(colomboDay(s.createdAt), sql`${f.from}::date`));
+  if (f.to && DATE_RE.test(f.to)) where.push(lte(colomboDay(s.createdAt), sql`${f.to}::date`));
+  if (f.q) {
+    const digits = f.q.replace(/\D/g, "");
+    where.push(
+      or(
+        ilike(s.number, likePattern(f.q)),
+        ilike(s.customerName, likePattern(f.q)),
+        ilike(s.sellerName, likePattern(f.q)),
+        ilike(s.notes, likePattern(f.q)),
+        ...(digits.length >= 3 ? [ilike(s.customerPhone, likePattern(digits))] : []),
+        sql`exists (select 1 from ${si} where ${si.saleId} = ${s.id} and (${si.productName} ilike ${likePattern(f.q)} or ${si.sku} ilike ${likePattern(f.q)}))`,
+      )!,
+    );
+  }
+  return and(...where);
+}
+
+/**
+ * Counter-sale history (sales with no vehicle) with every detail for the table: items, discounts,
+ * paid at the till, what went on account, cost and the void details. Totals count completed sales only.
+ */
+export async function listCounterSales(f: CounterFilters) {
+  const db = await getDb();
+  const where = counterWhere(f);
+  const [rows, [totals], [units], statusCounts, sellers] = await Promise.all([
+    db
+      .select({
+        id: s.id,
+        number: s.number,
+        status: s.status,
+        createdAt: s.createdAt,
+        customerId: s.customerId,
+        customerName: s.customerName,
+        customerPhone: s.customerPhone,
+        sellerName: s.sellerName,
+        paymentMethod: s.paymentMethod,
+        subtotal: s.subtotal,
+        lineDiscountTotal: s.lineDiscountTotal,
+        saleDiscount: s.saleDiscount,
+        discountPercent: s.discountPercent,
+        total: s.total,
+        paidAtSale: s.paidAtSale,
+        cashReceived: s.cashReceived,
+        changeGiven: s.changeGiven,
+        costTotal: s.costTotal,
+        notes: s.notes,
+        voidedAt: s.voidedAt,
+        voidedByName: s.voidedByName,
+        voidReason: s.voidReason,
+        approvedBy: sql<string | null>`(select ${da.approvedByName} from ${da} where ${da.saleId} = ${s.id} limit 1)`,
+      })
+      .from(s)
+      .where(where)
+      .orderBy(desc(s.createdAt))
+      .limit(COUNTER_PAGE_SIZE)
+      .offset((f.page - 1) * COUNTER_PAGE_SIZE),
+    db
+      .select({
+        total: count(),
+        value: sql<number>`coalesce(sum(${s.total}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
+        paid: sql<number>`coalesce(sum(${s.paidAtSale}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
+        cost: sql<number>`coalesce(sum(${s.costTotal}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
+        discounts: sql<number>`coalesce(sum(${s.lineDiscountTotal} + ${s.saleDiscount}) filter (where ${s.status} = 'completed'), 0)`.mapWith(Number),
+        completed: sql<number>`count(*) filter (where ${s.status} = 'completed')`.mapWith(Number),
+      })
+      .from(s)
+      .where(where),
+    db
+      .select({ units: sql<number>`coalesce(sum(${si.quantity}), 0)`.mapWith(Number) })
+      .from(si)
+      .innerJoin(s, eq(s.id, si.saleId))
+      .where(and(where, eq(s.status, "completed"))),
+    db
+      .select({ status: s.status, n: count() })
+      .from(s)
+      .where(counterWhere(f, false))
+      .groupBy(s.status),
+    db
+      .selectDistinct({ id: s.sellerId, name: s.sellerName })
+      .from(s)
+      .where(and(sql`${s.vehicleId} is null`, sql`${s.sellerId} is not null`))
+      .orderBy(asc(s.sellerName)),
+  ]);
+  const ids = rows.map((r) => r.id);
+  const items = ids.length
+    ? await db
+        .select({ saleId: si.saleId, productName: si.productName, sku: si.sku, unit: si.unit, quantity: si.quantity, unitPrice: si.unitPrice, discount: si.discount, lineTotal: si.lineTotal })
+        .from(si)
+        .where(inArray(si.saleId, ids))
+        .orderBy(asc(si.productName))
+    : [];
+  const bySale = new Map<string, typeof items>();
+  for (const it of items) bySale.set(it.saleId, [...(bySale.get(it.saleId) ?? []), it]);
+  const counts = { completed: 0, voided: 0 };
+  for (const c of statusCounts) counts[c.status] = c.n;
+  return {
+    rows: rows.map((r) => ({ ...r, items: bySale.get(r.id) ?? [], onAccount: r.status === "completed" ? Math.max(0, Math.round((r.total - r.paidAtSale) * 100) / 100) : 0 })),
+    totals: { ...totals, units: units?.units ?? 0 },
+    counts,
+    sellers: sellers.filter((x): x is { id: string; name: string } => !!x.id),
+  };
+}
+
+export type CounterSaleRow = Awaited<ReturnType<typeof listCounterSales>>["rows"][number];
+
+/** The latest counter sales (no vehicle), newest first. */
+export async function recentCounterSales(limit = 8) {
+  const db = await getDb();
+  return db
+    .select({ id: s.id, number: s.number, status: s.status, createdAt: s.createdAt, total: s.total, customerName: s.customerName, sellerName: s.sellerName, paymentMethod: s.paymentMethod })
+    .from(s)
+    .where(sql`${s.vehicleId} is null`)
+    .orderBy(desc(s.createdAt))
+    .limit(limit);
+}
+
 /* ------------------------------------------------------------------ */
 /* Sales                                                               */
 /* ------------------------------------------------------------------ */
@@ -118,8 +282,8 @@ export async function listSales(f: SaleFilters, user: CurrentUser) {
         items: sql<number>`(select count(*) from ${si} where ${si.saleId} = ${s.id})`.mapWith(Number),
       })
       .from(s)
-      .innerJoin(t, eq(t.id, s.teamId))
-      .innerJoin(v, eq(v.id, s.vehicleId))
+      .leftJoin(t, eq(t.id, s.teamId))
+      .leftJoin(v, eq(v.id, s.vehicleId))
       .where(where)
       .orderBy(desc(s.createdAt))
       .limit(size)
@@ -185,8 +349,8 @@ export async function getSale(id: string, user: CurrentUser) {
   const [row] = await db
     .select({ sale: s, teamName: t.name, registrationNo: v.registrationNo })
     .from(s)
-    .innerJoin(t, eq(t.id, s.teamId))
-    .innerJoin(v, eq(v.id, s.vehicleId))
+    .leftJoin(t, eq(t.id, s.teamId))
+    .leftJoin(v, eq(v.id, s.vehicleId))
     .where(and(eq(s.id, id), saleScope(user)));
   if (!row) return null;
   const [items, approvals] = await Promise.all([
@@ -219,7 +383,7 @@ export async function getSaleByToken(token: string) {
       registrationNo: v.registrationNo,
     })
     .from(s)
-    .innerJoin(v, eq(v.id, s.vehicleId))
+    .leftJoin(v, eq(v.id, s.vehicleId))
     .where(eq(s.publicToken, token));
   if (!sale) return null;
   const items = await db
